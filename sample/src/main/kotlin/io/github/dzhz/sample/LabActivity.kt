@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,11 +40,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.Brush
+import io.github.dzhz.nav.ButtonZoom
+import io.github.dzhz.nav.RecedePage
+import io.github.dzhz.nav.RecedingContent
 import io.github.dzhz.ui.components.AppChipTabRow
 import io.github.dzhz.ui.components.AppDatePickerDialog
 import io.github.dzhz.ui.components.AppFilterChip
 import io.github.dzhz.ui.components.AppRangeSlider
 import io.github.dzhz.ui.components.AppSlider
+import io.github.dzhz.ui.components.OnSheet
 import io.github.dzhz.ui.glass.coui.LocalCouiToolbarBackdrop
 import io.github.dzhz.ui.glass.coui.couiBackdrop
 import io.github.dzhz.ui.glass.coui.rememberCouiBackdrop
@@ -88,7 +93,6 @@ import io.github.dzhz.ui.components.CardPager
 import io.github.dzhz.ui.components.ContinuousRoundedShape
 import io.github.dzhz.ui.components.GlowField
 import io.github.dzhz.ui.components.LayerColors
-import io.github.dzhz.ui.components.LocalOnSheet
 import io.github.dzhz.ui.components.PillButton
 import io.github.dzhz.ui.components.fingertipGlow
 import io.github.dzhz.ui.glass.CouiIconMenu
@@ -114,6 +118,8 @@ import io.github.dzhz.ui.components.LiquidPalettes
 import io.github.dzhz.ui.components.SilkLight
 import io.github.dzhz.ui.components.SilkPalettes
 import io.github.dzhz.ui.overlay.WelcomeVeil
+import io.github.dzhz.ui.components.AppToastHost
+import io.github.dzhz.ui.overlay.TopBannerHost
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.theme.DzhzTheme
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -122,6 +128,7 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -156,6 +163,7 @@ private fun LabApp(corner: Float) {
     val oldTabs = remember(corner) { expandFromOrigin(Route.SchoolCourse::class, corner) }
     val oldWide = remember(corner) { expandFromOrigin(Route.CampusBus::class, corner) }
     val oldRound = remember(corner) { expandFromOrigin(Route.Fitness::class, corner) }
+    val swipe = remember(corner) { expandFromOrigin(Route.Inbox::class, corner) }
     fun go(route: Route) {
         ExpandOrigins.onPush(route, aboveRoot = stack.size == 1)
         stack.add(route)
@@ -165,7 +173,12 @@ private fun LabApp(corner: Float) {
     }
     Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
         NavDisplay(backStack = stack, onBack = ::back) {
-            entry<Route.Main> { Home(::go) }
+            entry<Route.Main> {
+                val scope = LocalNavTransitionScope.current
+                RecedePage({ ButtonZoom.contentDepth(scope.relativeDepth, null, ExpandOrigins.coveredFromOrigin.value) }) {
+                    RecedingContent(Modifier.fillMaxSize()) { Home(::go) }
+                }
+            }
             entry<Route.Library>(transition = card) { Detail("新返回", Color(0xFFDDEBFF), NewBackNotes) }
             entry<Route.Judge>(transition = oldCard) {
                 // 旧做法：普通返回拦在前面，手势滑动时页面不跟手
@@ -180,8 +193,17 @@ private fun LabApp(corner: Float) {
             entry<Route.Venue>(transition = plain) { Detail("普通滑入的页", Color(0xFFF1E8FF), listOf("没有改动，用来对比")) }
             entry<Route.Attendance>(transition = tabs) { TabsPage() }
             entry<Route.Community> { DockPage(::back) }
+            entry<Route.Tips> { SecondBatch(::go) }
+            entry<Route.Inbox>(transition = swipe) { SwipePage() }
+            entry<Route.SchoolLinks> { RefreshPage(old = true) }
+            entry<Route.Feedback> { RefreshPage(old = false) }
+            entry<Route.Accounts> { HeaderPage(old = true) }
+            entry<Route.Faculty> { HeaderPage(old = false) }
+            entry<Route.Games> { LettersPage() }
         }
         OriginContentOverlay(corner, MiuixTheme.colorScheme.surfaceContainer)
+        TopBannerHost(LabBanner)
+        AppToastHost(LabToast)
     }
 }
 
@@ -197,6 +219,9 @@ private fun Home(go: (Route) -> Unit) {
             Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Label("第二批：输入框、提交按钮、消息条、左滑、下拉刷新、图表等十一样")
+            New("打开第二批", Modifier.fillMaxWidth()) { go(Route.Tips) }
+
             Label("装完大版本第一次打开：新的全屏流光，随时轻触进入，光会收进下面右边那张卡片")
             Pair("第一次打开", { sheet = Sheet.OldWelcome }, { sheet = Sheet.NewWelcome })
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -210,7 +235,7 @@ private fun Home(go: (Route) -> Unit) {
             Label("底栏和换页：进去后上下两条，旧的一条、新的一条")
             New("打开底栏演示", Modifier.fillMaxWidth()) { go(Route.Community) }
 
-            Label("返回：在页面任何地方往右滑；再试甩一下、滑一半放弃")
+            Label("返回：在页面任何地方往右滑；再试甩一下、滑一半放弃。背景一直铺满，只有内容往后退，四周不露边")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Card(Route.Judge, "旧返回", Color(0xFFE2E2E6), Modifier.weight(1f).height(96.dp), 24, go = go)
                 Card(Route.Library, "新返回", Color(0xFFDDEBFF), Modifier.weight(1f).height(96.dp), 24, go = go)
@@ -238,8 +263,10 @@ private fun Home(go: (Route) -> Unit) {
             Pair("选日期", { sheet = Sheet.OldDate }, { sheet = Sheet.NewDate })
             Pair("改名", { sheet = Sheet.OldName }, { sheet = Sheet.NewName })
 
+            Label("浅色配色（这一块固定用浅色显示）：旧的灰按钮、灰卡片和底色混在一起")
+            LayerCompare(dark = false)
             Label("深色配色（这一块固定用深色显示）")
-            DarkCompare()
+            LayerCompare(dark = true)
 
             Label("卡片按压：按住一张，轻轻移动")
             GlowCards()
@@ -252,7 +279,7 @@ private fun Home(go: (Route) -> Unit) {
             OldPrimary("旧确定")
             PreviousPillButton("上一版确定（整圈亮边）", {}, Modifier.fillMaxWidth(), primary = true)
             PillButton("新确定", {}, Modifier.fillMaxWidth(), primary = true)
-            TextButton("旧取消", {}, Modifier.fillMaxWidth())
+            TextButton("旧取消", {}, Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColors(color = oldGray))
             PreviousPillButton("上一版取消（整圈亮边）", {}, Modifier.fillMaxWidth())
             PillButton("新取消", {}, Modifier.fillMaxWidth())
 
@@ -419,36 +446,35 @@ private fun NewsPager() = CardPager(News.size, 200.dp) { page ->
     }
 }
 
-private val OldGray = Color(0xFF434343)
+/** MIUIX 原来的灰。 */
+internal val oldGray: Color @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF434343) else Color(0xFFF0F0F0)
 private val OldCard = Color(0xFF242424)
 
-/** 深色下旧、新两套底色：页面上的卡片和按钮、面板里的卡片和按钮。 */
+/** 旧、新两套底色：页面上的卡片和按钮、面板里的卡片和按钮。 */
 @Composable
-private fun DarkCompare() = DzhzTheme(darkModeOverride = "dark", applySystemBars = false) {
+private fun LayerCompare(dark: Boolean) = DzhzTheme(darkModeOverride = if (dark) "dark" else "light", applySystemBars = false) {
     Column(
-        Modifier.fillMaxWidth().clip(ContinuousRoundedShape(28.dp)).background(Color.Black).padding(12.dp),
+        Modifier.fillMaxWidth().clip(ContinuousRoundedShape(28.dp)).background(MiuixTheme.colorScheme.surface).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Swatch("旧卡片", "MIUIX 灰", OldGray, Modifier.weight(1f))
-            Swatch("旧卡片", "盒子以前", OldCard, Modifier.weight(1f))
+            Swatch("旧卡片", "MIUIX 灰", oldGray, Modifier.weight(1f))
+            Swatch("旧卡片", "盒子以前", if (dark) OldCard else Color.White, Modifier.weight(1f))
             Swatch("新卡片", "", LayerColors.card, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton("旧取消", {}, Modifier.weight(1f), colors = ButtonDefaults.textButtonColors(color = OldGray))
+            TextButton("旧取消", {}, Modifier.weight(1f), colors = ButtonDefaults.textButtonColors(color = oldGray))
             PillButton("新取消", {}, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SheetSwatch("旧面板", OldCard, Modifier.weight(1f)) {
-                Swatch("旧面板卡片", "", OldGray, Modifier.fillMaxWidth())
-                TextButton("旧取消", {}, Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColors(color = OldGray))
+            SheetSwatch("旧面板", if (dark) OldCard else Color(0xFFF0F1F2), Modifier.weight(1f)) {
+                Swatch("旧面板卡片", "", oldGray, Modifier.fillMaxWidth())
+                TextButton("旧取消", {}, Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColors(color = oldGray))
             }
-            CompositionLocalProvider(LocalOnSheet provides false) {
-                SheetSwatch("新面板", LayerColors.sheet, Modifier.weight(1f)) {
-                    CompositionLocalProvider(LocalOnSheet provides true) {
-                        Swatch("新面板卡片", "", LayerColors.card, Modifier.fillMaxWidth())
-                        PillButton("新取消", {}, Modifier.fillMaxWidth())
-                    }
+            SheetSwatch("新面板", LayerColors.sheet, Modifier.weight(1f)) {
+                OnSheet {
+                    Swatch("新面板卡片", "", LayerColors.card, Modifier.fillMaxWidth())
+                    PillButton("新取消", {}, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -515,7 +541,7 @@ private fun CornerSwatch(name: String, shape: Shape, modifier: Modifier) =
     Box(modifier.height(120.dp).clip(shape).background(Color(0xFFBFD8FF)), Alignment.Center) { Text(name, color = Color(0xFF222222)) }
 
 @Composable
-private fun Label(text: String) =
+internal fun Label(text: String) =
     Text(text, Modifier.padding(top = 8.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = MiuixTheme.textStyles.footnote1)
 
 @Composable
@@ -525,10 +551,10 @@ private fun Pair(name: String, old: () -> Unit, new: () -> Unit) = Row(horizonta
 }
 
 @Composable
-private fun Old(text: String, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) = TextButton(text, onClick, modifier)
+private fun Old(text: String, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) = TextButton(text, onClick, modifier, colors = ButtonDefaults.textButtonColors())
 
 @Composable
-private fun New(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
+internal fun New(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
     PillButton(text, onClick, modifier, primary = true)
 
 @Composable
@@ -565,9 +591,9 @@ private fun LongBody(old: Boolean = false) = LazyColumn(verticalArrangement = Ar
 }
 
 @Composable
-private fun Item(text: String, old: Boolean = false) = Box(
+internal fun Item(text: String, old: Boolean = false) = Box(
     Modifier.fillMaxWidth().clip(if (old) RoundedCornerShape(18.dp) else ContinuousRoundedShape(22.dp))
-        .background(if (old) MiuixTheme.colorScheme.secondaryContainer else LayerColors.card).padding(16.dp),
+        .background(if (old) oldGray else LayerColors.card).padding(16.dp),
 ) { Text(text) }
 
 @Composable
@@ -579,7 +605,12 @@ private fun OldButtons(confirm: String, close: () -> Unit) = Row(horizontalArran
 @Composable
 private fun InputBody(button: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     var text by remember { mutableStateOf("") }
-    TextField(text, { text = it }, Modifier.fillMaxWidth(), label = "点这里，看面板给键盘让位")
+    var more by remember { mutableStateOf(false) }
+    TextField(text, { text = it }, Modifier.fillMaxWidth(), label = "点这里，看面板跟着键盘升降")
+    PillButton(if (more) "收起时间" else "展开时间", { more = !more }, Modifier.fillMaxWidth())
+    AnimatedVisibility(more) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Item("展开、收起时底边不动，只有上沿升降"); Item("键盘升降时不抖、不回弹") }
+    }
     button()
 }
 
@@ -591,7 +622,7 @@ private fun NameBody(buttons: @Composable () -> Unit) = Column(verticalArrangeme
 }
 
 @Composable
-private fun OldPrimary(text: String, onClick: () -> Unit = {}) =
+internal fun OldPrimary(text: String, onClick: () -> Unit = {}) =
     TextButton(text, onClick, Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColorsPrimary())
 
 @Composable
@@ -641,7 +672,7 @@ private fun DockPage(back: () -> Unit) {
             ) { page ->
                 Column(Modifier.fillMaxSize().background(surface)) {
                     Box(Modifier.tabSwipeZone()) {
-                        SmallTopAppBar(names[page], navigationIcon = { TextButton("退出", back) })
+                        SmallTopAppBar(names[page], navigationIcon = { TextButton("退出", back, colors = ButtonDefaults.textButtonColors()) })
                     }
                     when (page) {
                         1 -> DockInnerTabs()
@@ -680,7 +711,7 @@ private fun DockList(color: Color) = LazyColumn(
 ) {
     val notes = listOf(
         "这页没有别的左右滑：任何地方都能滑着换页", "按住“新”那条左右拖：只有滑块变形，整条略微跟着走",
-        "按住滑块不动：变白、上下压扁，松手弹回", "按住“旧”那条左右拖：整条一起拉伸", "点“旧”：平移换页；点“新”：渐隐换页",
+        "按住滑块不动：只会变亮，不先发灰；上下轻轻压一点，松手弹回", "按住“旧”那条左右拖：整条一起拉伸", "点“旧”：平移换页；点“新”：渐隐换页",
     )
     items(notes + List(10) { "第 ${it + 1} 行" }) {
         Box(Modifier.fillMaxWidth().clip(ContinuousRoundedShape(24.dp)).background(color).padding(24.dp), Alignment.Center) {

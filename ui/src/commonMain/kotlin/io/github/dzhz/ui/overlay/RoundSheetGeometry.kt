@@ -91,9 +91,9 @@ internal object RoundSheetGeometry {
      * @param content 内容的自然高度 @param available 容器底到状态栏下沿的高度。
      * 内容超过大半屏的先停在中档，往上拉才到顶。
      */
-    fun detents(content: Float, available: Float): RoundSheetDetents {
+    fun detents(content: Float, available: Float, halfFirst: Boolean = true): RoundSheetDetents {
         val large = min(content, available).coerceAtLeast(1f)
-        val medium = (available * MEDIUM_RATIO).takeIf { large > available * 0.72f }
+        val medium = (available * MEDIUM_RATIO).takeIf { halfFirst && large > available * 0.72f }
         return RoundSheetDetents(large, medium, reachesTop = large >= available - 1f, headroom = (available - large).coerceAtLeast(0f))
     }
 

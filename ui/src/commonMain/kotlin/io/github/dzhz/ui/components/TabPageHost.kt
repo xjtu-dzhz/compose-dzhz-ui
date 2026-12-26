@@ -17,20 +17,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -42,6 +48,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.Job
@@ -52,12 +59,178 @@ import kotlinx.coroutines.launch
 enum class TabPageStyle { Depth, Slide }
 
 /**
- * 底栏各页的宿主：去过的页留在组合里，点底栏或左右滑换页，新旧两页各自缩一点、淡一点交接。
- *
- * 左右滑归谁（[swipeEnabled] 时）：
+ * 并排几页之间换页的进度：每页各记一份「显出多少」，点底栏、左右滑、滑一半放弃都改它。
+ * 只管进度，页面怎么摆由宿主决定，绘制时用 [TabPageMotion.draw]。
+ */
+@Stable
+class TabPageMotion(private val count: Int, first: Int) {
+    private val pages = List(count) { mutableFloatStateOf(if (it == first) 1f else 0f) }
+    private var job: Job? = null
+
+    /** 松手时的速度（页 / 秒），接下来那一程从它走起。 */
+    private var speed = 0f
+
+    /** 画在上面的那页：正要显出来的，滑一半放弃时是正要退回去的。 */
+    var top by mutableIntStateOf(first)
+        private set
+
+    /** [index] 这页显出了多少，0 = 看不见，1 = 到位。绘制时读。 */
+    fun shown(index: Int): Float = pages.getOrNull(index)?.floatValue?.coerceIn(0f, 1f) ?: 0f
+
+    /** 换到 [target]：从此刻的样子接着走。 */
+    suspend fun settle(target: Int) = coroutineScope {
+        job?.cancel()
+        // 滑了一小段又放弃：退回去的那页还在上面淡掉，底下这页不动
+        if (shown(target) < 0.5f) top = target
+        val start = speed
+        speed = 0f
+        job = launch {
+            pages.forEachIndexed { i, page ->
+                val to = if (i == target) 1f else 0f
+                val from = page.floatValue
+                if (from != to) launch {
+                    animate(from, to, if (to > from) start else -start, spring(1f, 320f, 0.001f)) { v, _ -> page.floatValue = v }
+                }
+            }
+        }
+    }
+
+    fun snapTo(target: Int) {
+        job?.cancel()
+        top = target
+        pages.forEachIndexed { i, page -> page.floatValue = if (i == target) 1f else 0f }
+    }
+
+    internal fun grab() {
+        job?.cancel()
+    }
+
+    internal fun letGo(pagesPerSecond: Float) {
+        speed = pagesPerSecond
+    }
+
+    /** 从 [from] 往旁边拖了 [moved] 页（向右为正）。没有下一页时只让一点点。 */
+    internal fun drag(from: Int, moved: Float) {
+        val next = from - moved.sign.toInt()
+        val far = abs(moved).coerceAtMost(1f)
+        val real = next in 0 until count && next != from
+        val away = if (real) far else 0.12f * (1f - 1f / (far * 0.55f / 0.12f + 1f))
+        if (real) top = next
+        pages.forEachIndexed { i, page ->
+            page.floatValue = when { i == from -> 1f - away; real && i == next -> away; else -> 0f }
+        }
+    }
+
+    /**
+     * 把 [index] 这页画成此刻的样子：缩一点、淡一点，两页在中途都很淡，不会叠着两层字。
+     *
+     * @param dissolve 页面后面铺着壁纸时用：两页都变淡会闪出底色，改成下面那页不动、上面那页淡入淡出
+     */
+    fun draw(scope: GraphicsLayerScope, index: Int, dissolve: Boolean = false) = with(scope) {
+        val v = shown(index)
+        if (v <= 0f) {
+            // 看不见的页挪出屏幕：它还留在组合里，不挪开会接到点击
+            alpha = 0f
+            translationX = size.width
+            return@with
+        }
+        alpha = if (!dissolve) depthAlpha(v) else if (index == top) v * v * (3f - 2f * v) else 1f
+        val s = if (dissolve) 1f else MIN_SCALE + (1f - MIN_SCALE) * v
+        scaleX = s
+        scaleY = s
+        // 整页一起变淡，里面叠着的卡片不会各淡各的
+        compositingStrategy = if (alpha > 0f && alpha < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }
+}
+
+/** 一页里各块地方归谁滑，见 [tabPageSwipe]。每页各记各的：藏着的页上也有切换条，不能挡住当前页。 */
+@Stable
+class TabSwipeRegions {
+    internal class Region(val prefersTabs: Boolean) { var coordinates: LayoutCoordinates? = null }
+
+    internal val all = mutableListOf<Region>()
+
+    internal fun hit(at: Offset, prefersTabs: Boolean) = all.any {
+        it.prefersTabs == prefersTabs && it.coordinates?.takeIf { c -> c.isAttached }?.boundsInWindow()?.contains(at) == true
+    }
+}
+
+/** 页面内容包在里面，里头的 [tabSwipeZone]、[ownsHorizontalDrag] 才登记得上。 */
+@Composable
+fun ProvideTabSwipeRegions(regions: TabSwipeRegions, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalTabSwipeRegions provides regions, content = content)
+
+/**
+ * 左右滑换页，挂在各页外面那一层。滑动归谁：
  * - 从 [tabSwipeZone]（顶栏）或屏幕两侧 [EdgeBand] 内起手，归换页，哪怕页面里有能横滑的内容；
  * - 其他地方页面里的横滑优先，没人要才换页；
- * - [ownsHorizontalDrag]（切换条、滑杆）上起手，永远归它自己。
+ * - [ownsHorizontalDrag]（切换条、滑杆、左滑出操作的行）上起手，永远归它自己；
+ * - 按住超过长按的时间再动，是长按拖动（排序），不换页。
+ *
+ * @param regions 此刻这一页的 [TabSwipeRegions]
+ */
+fun Modifier.tabPageSwipe(
+    motion: TabPageMotion,
+    enabled: Boolean,
+    pageCount: Int,
+    current: () -> Int,
+    regions: () -> TabSwipeRegions?,
+    onSelect: (Int) -> Unit,
+): Modifier = composed {
+    val page by rememberUpdatedState(current)
+    val here by rememberUpdatedState(regions)
+    val select by rememberUpdatedState(onSelect)
+    val scope = rememberCoroutineScope()
+    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    if (!enabled) return@composed this
+    onGloballyPositioned { place[0] = it }.pointerInput(motion, pageCount) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            // 鼠标拖页面是选字、拖东西，不换页
+            if (down.type == PointerType.Mouse) return@awaitEachGesture
+            val from = page()
+            if (from !in 0 until pageCount) return@awaitEachGesture
+            val at = place[0]?.takeIf { it.isAttached }?.localToWindow(down.position) ?: return@awaitEachGesture
+            val marks = here()
+            if (marks?.hit(at, prefersTabs = false) == true) return@awaitEachGesture
+            val first = marks?.hit(at, prefersTabs = true) == true ||
+                down.position.x < EdgeBand.toPx() || down.position.x > size.width - EdgeBand.toPx()
+            var claimed: Float? = null
+            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                claimed = if (first) awaitClaim(down.id, viewConfiguration.touchSlop)
+                else awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }?.position?.x
+            }
+            val origin = claimed ?: return@awaitEachGesture
+            val tracker = VelocityTracker()
+            val width = size.width.toFloat().coerceAtLeast(1f)
+            motion.grab()
+            var moved = 0f
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                tracker.addPosition(change.uptimeMillis, change.position)
+                change.consume()
+                if (!change.pressed) break
+                moved = (change.position.x - origin) / width
+                motion.drag(from, moved)
+            }
+            val speed = tracker.calculateVelocity().x / width
+            val next = from - moved.sign.toInt()
+            val go = next in 0 until pageCount && moved != 0f &&
+                (abs(moved) > 0.5f || abs(speed) > FLING_PAGES_PER_SECOND && speed.sign == moved.sign)
+            motion.letGo(if (go) abs(speed) else 0f)
+            if (go) select(next)
+            // 没换成（滑得不够，或宿主没答应）就回原页。答应了的话选中项要过一帧才变
+            scope.launch {
+                if (go) repeat(2) { withFrameNanos { } }
+                if (page() == from) motion.settle(from)
+            }
+        }
+    }
+}
+
+/**
+ * 底栏各页的宿主：去过的页留在组合里，点底栏或左右滑换页，新旧两页各自缩一点、淡一点交接。
+ * 手势规则见 [tabPageSwipe]。
  */
 @Composable
 fun TabPageHost(
@@ -69,79 +242,36 @@ fun TabPageHost(
     swipeEnabled: Boolean = true,
     page: @Composable (Int) -> Unit,
 ) {
-    val state = remember(pageCount) { TabPageState(pageCount, selected) }
-    // 每页各记各的：藏着的页上也有切换条，不能挡住当前页
-    val regions = remember(pageCount) { List(pageCount) { SwipeRegions() } }
-    val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val motion = remember(pageCount) { TabPageMotion(pageCount, selected) }
+    val regions = remember(pageCount) { List(pageCount) { TabSwipeRegions() } }
+    val visited = remember(pageCount) { mutableStateListOf(selected) }
+    val slide = remember(pageCount) { Animatable(selected.toFloat()) }
     val saved = rememberSaveableStateHolder()
-    val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(selected)
-    val select by rememberUpdatedState(onSelect)
-    LaunchedEffect(state, selected, style) { state.settle(selected, style) }
-    Box(
-        modifier.fillMaxSize()
-            .onGloballyPositioned { place[0] = it }
-            .then(if (!swipeEnabled) Modifier else Modifier.pointerInput(state) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    // 鼠标拖页面是选字、拖东西，不换页
-                    if (down.type == PointerType.Mouse) return@awaitEachGesture
-                    val here = regions[current]
-                    val at = place[0]?.takeIf { it.isAttached }?.localToWindow(down.position) ?: return@awaitEachGesture
-                    if (here.hit(at, prefersTabs = false)) return@awaitEachGesture
-                    val first = here.hit(at, prefersTabs = true) ||
-                        down.position.x < EdgeBand.toPx() || down.position.x > size.width - EdgeBand.toPx()
-                    val claimed = (
-                        if (first) awaitClaim(down.id, viewConfiguration.touchSlop)
-                        else awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }?.position?.x
-                    ) ?: return@awaitEachGesture
-                    val tracker = VelocityTracker()
-                    val width = size.width.toFloat().coerceAtLeast(1f)
-                    val from = current
-                    state.grab(from)
-                    var moved = 0f
-                    while (true) {
-                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        change.consume()
-                        if (!change.pressed) break
-                        moved = (change.position.x - claimed) / width
-                        state.drag(from, moved)
-                    }
-                    val speed = tracker.calculateVelocity().x / width
-                    val next = from - moved.sign.toInt()
-                    val go = next in 0 until pageCount && moved != 0f &&
-                        (abs(moved) > 0.5f || abs(speed) > FLING_PAGES_PER_SECOND && speed.sign == moved.sign)
-                    state.letGo(if (go) abs(speed) else 0f)
-                    if (go) select(next) else scope.launch { state.settle(from, TabPageStyle.Depth) }
-                }
-            }),
-    ) {
-        for (index in state.alive) key(index) {
-            Box(
-                Modifier.fillMaxSize().graphicsLayer {
-                    when (style) {
-                        TabPageStyle.Depth -> {
-                            val v = state.shown(index)
-                            alpha = depthAlpha(v)
-                            val s = MIN_SCALE + (1f - MIN_SCALE) * v
-                            scaleX = s
-                            scaleY = s
-                            // 整页一起变淡，里面叠着的卡片不会各淡各的
-                            compositingStrategy = if (alpha > 0f && alpha < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                        }
-                        TabPageStyle.Slide -> {
-                            val at = index - state.slide.value
-                            translationX = at * size.width
-                            alpha = if (abs(at) >= 1f) 0f else 1f
-                        }
+    LaunchedEffect(motion, selected, style) {
+        if (style == TabPageStyle.Slide) {
+            motion.snapTo(selected)
+            slide.animateTo(selected.toFloat(), tween(360, easing = SlideEasing))
+        } else {
+            slide.snapTo(selected.toFloat())
+            motion.settle(selected)
+        }
+    }
+    Box(modifier.fillMaxSize().tabPageSwipe(motion, swipeEnabled, pageCount, { current }, { regions.getOrNull(current) }, onSelect)) {
+        for (index in 0 until pageCount) key(index) {
+            val showing by remember(motion) { derivedStateOf { motion.shown(index) > 0f } }
+            if (showing || index == selected) SideEffect { if (index !in visited) visited += index }
+            if (index in visited || showing || index == selected) Box(
+                Modifier.fillMaxSize().zIndex(if (index == motion.top) 1f else 0f).graphicsLayer {
+                    if (style == TabPageStyle.Depth) motion.draw(this, index) else {
+                        val at = index - slide.value
+                        translationX = at * size.width
+                        alpha = if (abs(at) >= 1f) 0f else 1f
                     }
                 },
             ) {
-                CompositionLocalProvider(LocalSwipeRegions provides regions[index]) {
-                    saved.SaveableStateProvider(index) { page(index) }
-                }
-                // 不是当前页就盖一层：它还留在组合里，上面那页的空白处点下去会漏到它身上
+                ProvideTabSwipeRegions(regions[index]) { saved.SaveableStateProvider(index) { page(index) } }
+                // 换页途中不是当前页就盖一层：上面那页的空白处点下去会漏到它身上
                 if (index != selected) Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } })
             }
         }
@@ -151,12 +281,12 @@ fun TabPageHost(
 /** 顶栏之类：在这上面左右滑一律是换页。 */
 fun Modifier.tabSwipeZone(): Modifier = swipeRegion(prefersTabs = true)
 
-/** 自己要横着拖的控件（切换条、滑杆）：在它上面起手，换页不抢。 */
+/** 自己要横着拖的东西（切换条、滑杆、左滑出操作的行、能平移的图）：在它上面起手，换页不抢。 */
 fun Modifier.ownsHorizontalDrag(): Modifier = swipeRegion(prefersTabs = false)
 
 private fun Modifier.swipeRegion(prefersTabs: Boolean): Modifier = composed {
-    val regions = LocalSwipeRegions.current ?: return@composed this
-    val place = remember { SwipeRegions.Region(prefersTabs) }
+    val regions = LocalTabSwipeRegions.current ?: return@composed this
+    val place = remember { TabSwipeRegions.Region(prefersTabs) }
     DisposableEffect(regions) {
         regions.all += place
         onDispose { regions.all -= place }
@@ -180,83 +310,7 @@ private suspend fun AwaitPointerEventScope.awaitClaim(id: PointerId, slop: Float
     }
 }
 
-internal val LocalSwipeRegions = staticCompositionLocalOf<SwipeRegions?> { null }
-
-internal class SwipeRegions {
-    class Region(val prefersTabs: Boolean) { var coordinates: LayoutCoordinates? = null }
-
-    val all = mutableListOf<Region>()
-
-    fun hit(at: Offset, prefersTabs: Boolean) = all.any {
-        it.prefersTabs == prefersTabs && it.coordinates?.takeIf { c -> c.isAttached }?.boundsInWindow()?.contains(at) == true
-    }
-}
-
-@Stable
-private class TabPageState(private val count: Int, first: Int) {
-    private val pages = List(count) { mutableFloatStateOf(if (it == first) 1f else 0f) }
-
-    /** 整排平移的位置（旧样子）。 */
-    val slide = Animatable(first.toFloat())
-
-    /** 去过的、正要露出来的页，最后一个画在最上面。 */
-    val alive = mutableStateListOf(first)
-    private var job: Job? = null
-
-    /** 松手时的速度（页 / 秒），接下来那一程从它走起。 */
-    private var speed = 0f
-
-    fun shown(index: Int): Float = pages[index].floatValue.coerceIn(0f, 1f)
-
-    suspend fun settle(target: Int, style: TabPageStyle) = coroutineScope {
-        job?.cancel()
-        raise(target)
-        val start = speed
-        speed = 0f
-        job = launch {
-            if (style == TabPageStyle.Slide) {
-                pages.forEachIndexed { i, page -> page.floatValue = if (i == target) 1f else 0f }
-                slide.animateTo(target.toFloat(), tween(360, easing = SlideEasing))
-            } else {
-                slide.snapTo(target.toFloat())
-                pages.forEachIndexed { i, page ->
-                    val to = if (i == target) 1f else 0f
-                    val from = page.floatValue
-                    if (from != to) launch {
-                        animate(from, to, if (to > from) start else -start, spring(1f, 320f, 0.001f)) { v, _ -> page.floatValue = v }
-                    }
-                }
-            }
-        }
-    }
-
-    fun grab(from: Int) {
-        job?.cancel()
-        raise(from)
-    }
-
-    fun letGo(pagesPerSecond: Float) {
-        speed = pagesPerSecond
-    }
-
-    /** 从 [from] 往旁边拖了 [moved] 页（向右为正）。没有下一页时只让一点点。 */
-    fun drag(from: Int, moved: Float) {
-        val next = from - moved.sign.toInt()
-        val far = abs(moved).coerceAtMost(1f)
-        val real = next in 0 until count && next != from
-        val away = if (real) far else 0.12f * (1f - 1f / (far * 0.55f / 0.12f + 1f))
-        if (real) raise(next)
-        pages.forEachIndexed { i, page ->
-            page.floatValue = when { i == from -> 1f - away; real && i == next -> away; else -> 0f }
-        }
-    }
-
-    private fun raise(index: Int) {
-        if (alive.lastOrNull() == index) return
-        alive.remove(index)
-        alive.add(index)
-    }
-}
+private val LocalTabSwipeRegions = staticCompositionLocalOf<TabSwipeRegions?> { null }
 
 /** 离到位还剩这么多时才开始显出：中途两页都很淡，不会叠着两层字。 */
 internal fun depthAlpha(shown: Float): Float {

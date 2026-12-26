@@ -106,6 +106,9 @@ object ExpandOrigins {
         var full by mutableStateOf(full)
             internal set
 
+        /** 开始返回那一刻，这一页的内容已经往后退了多深（见 [ButtonZoom.contentDepth]）。 */
+        internal var receded = 0f
+
         // 弹簧每走一步加一：读 [window] / [grown] 的图层跟着重画
         private var tick by mutableIntStateOf(0)
         private var ticks = 0
@@ -361,11 +364,13 @@ object ExpandOrigins {
             val motion = when {
                 ButtonZoom.isCircle(origin) -> null
                 carried?.motion != null -> carried.motion
-                // 被顶掉的那次返回还没落地：这一页正被它压着往后退，从退着的大小起步收，不先跳回全屏
-                popping -> CardMotion(receded(full, if (current?.popping == true && !current.ending) ButtonZoom.recedeDepth(1f) else 0f))
+                popping -> CardMotion(Rect(0f, 0f, full.width, full.height))
                 else -> CardMotion(pressed(origin))
             }
+            // 被顶掉的那次返回还没落地：这一页的内容正被它压着往后退，接着从那个深度回来，不先跳回原大
+            val receded = if (popping && current?.popping == true && !current.ending) ButtonZoom.recedeDepth(1f).coerceIn(0f, 1f) else 0f
             ContentTransition(origin, progress, full, popping, motion).also {
+                it.receded = if (carried != null) carried.receded else receded
                 if (carried != null) it.overlayReady = carried.overlayReady
                 contentState.value = it
             }
@@ -383,15 +388,6 @@ object ExpandOrigins {
         // 弹簧不在这里推：这里是绘制阶段，推一步就要改状态，而读这个状态的正是当前这一层——
         // 它会被立刻判成要重画、重画又推一步，同一帧里没完没了。弹簧只由叠加层在每帧开头推（见 OriginContentOverlay）
         return Frame.Draw
-    }
-
-    /** 整页按 [depth] 往后退时的矩形：绕中心缩到 [ButtonZoom.RECEDE_SCALE]，同被盖住那一页的画法。 */
-    internal fun receded(full: Size, depth: Float): Rect {
-        val s = lerp(1f, ButtonZoom.RECEDE_SCALE, depth.coerceIn(0f, 1f))
-        return Rect(
-            full.width * (1f - s) / 2f, full.height * (1f - s) / 2f,
-            full.width * (1f + s) / 2f, full.height * (1f + s) / 2f,
-        )
     }
 
     /** 点开那一刻卡片被按下去的样子：打开从它出发，不跳回原大。 */
@@ -526,7 +522,7 @@ object ExpandOrigins {
 object ButtonZoom {
     private const val FADE_END = 0.05f
 
-    /** 页面放大时，底下那页退到的比例。 */
+    /** 页面放大时，底下那页的内容退到的比例。 */
     const val RECEDE_SCALE = 0.9f
 
     /**
@@ -560,6 +556,18 @@ object ButtonZoom {
         val depth = recedeDepth(1f)
         val blur = blurDepth(1f)
         return (depth to blur).takeIf { depth > 0f || blur > 0f }
+    }
+
+    /**
+     * 一页的内容此刻该退多深（给 [RecedePage]，绘制阶段读）。[navDepth] 是它在返回栈里的位置，
+     * [own] 是它自己的起点，[coveredFromOrigin] 说盖在它上面的那页是不是从起点放大出来的。
+     */
+    fun contentDepth(navDepth: Float, own: ExpandOrigins.Origin?, coveredFromOrigin: Boolean): Float = when {
+        navDepth > 0f -> if (coveredFromOrigin) recedeDepth(navDepth.coerceAtMost(1f)) else 0f
+        navDepth == 0f -> 0f
+        own == null -> landingRecede()?.first ?: 0f
+        // 退到一半自己就开始往卡片上收：随卡面收小回到原样
+        else -> ExpandOrigins.contentTransition.value?.takeIf { it.origin === own }?.let { it.receded * it.grown } ?: 0f
     }
 
     /** 底下那页压暗的最大程度。 */
@@ -768,11 +776,8 @@ fun expandFromOrigin(type: KClass<out Route>, screenCornerPx: Float): NavTransit
                 // 有起点那一支给底下这页加了模糊，本来就整层离屏，这里并不更贵
                 alpha = 1f - 0.1f * cover
             } else {
-                // 上面那页放大时，底下这页慢慢往后退一点（压暗由主界面按深度自己画）
-                recede(
-                    ButtonZoom.recedeDepth(d), ButtonZoom.blurDepth(d),
-                    Size(width, scope.layoutSize.height.toFloat()), screenCornerPx,
-                )
+                // 上面那页放大时，底下这页整页糊掉；内容往后退由页面自己画（见 PageRecede），压暗由主界面按深度画
+                blurBehind(ButtonZoom.blurDepth(d))
             }
             // 完全被盖住：这一页不用画了
             if (d >= 1f) alpha = 0f
@@ -788,11 +793,8 @@ fun expandFromOrigin(type: KClass<out Route>, screenCornerPx: Float): NavTransit
             }
             translationX = kotlin.math.round((if (rtl) -1f else 1f) * offset * width)
             // 上面那张卡还在往这一页上收，这一页就开始退场了（返回途中又按了返回）：被盖着时它的后退由
-            // 上面那页的转场画，换成自己的转场后接着按同一个深度画，不在换手那一帧跳回原大、清晰——
-            // 卡片的落点跟着这一页一下变大，收着的卡面会被拉着反向放大
-            ButtonZoom.landingRecede()?.let { (depth, blur) ->
-                recede(depth, blur, Size(width, scope.layoutSize.height.toFloat()), screenCornerPx)
-            }
+            // 上面那页的转场画，换成自己的转场后接着按同一个深度糊，不在换手那一帧跳回清晰（内容同理，见 contentDepth）
+            ButtonZoom.landingRecede()?.let { (_, blur) -> blurBehind(blur) }
             return@navGraphicsTransition
         }
         // 停稳在栈顶：在动的是别的页（上面刚压进来或刚退走一页），这一页原样画
@@ -886,19 +888,12 @@ fun expandFromOrigin(type: KClass<out Route>, screenCornerPx: Float): NavTransit
 }
 
 /**
- * 页面往后退：绕中心缩到 [ButtonZoom.RECEDE_SCALE]、按屏幕圆角裁、糊掉。[depth] 管缩放，[blurDepth] 管模糊（各 0..1）。
- *
- * 屏幕上的圆角恒等于物理屏幕圆角：一缩离屏幕边缘，四角就该是那个弧度，不从直角慢慢变圆。
- * 形状写在缩放前的页面坐标里，所以除以缩放（同 ButtonZoom.apply、卡片窗口那段）；不缩时正好接上物理屏幕的裁切（#976）。
- * 退到后面的同时糊掉，和上面那页拉开层次。比压暗来得早：窗口一开始长就看得出糊，退回原位时正好清晰。
+ * 底下那页退到后面时整页糊掉，和上面那页拉开层次。比压暗来得早：窗口一开始长就看得出糊，退回原位时正好清晰。
+ * 页面仍然铺满，糊到屏幕边也不露底。
  */
-private fun GraphicsLayerScope.recede(depth: Float, blurDepth: Float, page: Size, screenCornerPx: Float) {
-    val s = lerp(1f, ButtonZoom.RECEDE_SCALE, depth.coerceIn(0f, 1f))
-    scaleX = s
-    scaleY = s
-    shape = PixelRoundRectShape(Rect(0f, 0f, page.width, page.height), screenCornerPx / s)
+private fun GraphicsLayerScope.blurBehind(depth: Float) {
+    val blur = RECEDE_BLUR.toPx() * depth
     clip = true
-    val blur = RECEDE_BLUR.toPx() * blurDepth
     renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Clamp) else null
 }
 

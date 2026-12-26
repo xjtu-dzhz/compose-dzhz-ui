@@ -3,6 +3,7 @@
 package io.github.dzhz.sample.old
 
 import io.github.dzhz.ui.components.*
+import io.github.dzhz.ui.components.ownsHorizontalDrag
 import io.github.dzhz.ui.glass.*
 import io.github.dzhz.ui.glass.coui.*
 import io.github.dzhz.ui.glass.coui.menu.*
@@ -150,7 +151,7 @@ private fun <K : Any> FilterChipRow(
     multi: Set<K>?,
 ) {
     Row(
-        modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.ownsHorizontalDrag().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEach { option ->

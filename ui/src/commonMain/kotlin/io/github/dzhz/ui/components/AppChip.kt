@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
  * 互斥单选用的胶囊，和屁岱卡片里的胶囊同一套样子。
@@ -112,7 +111,7 @@ fun AppFilterChip(
     }
 }
 
-/** MIUI 风格 SuggestionChip — 无选中态，柔和背景 + SinkFeedback 按压 */
+/** MIUI 风格 SuggestionChip — 无选中态，柔和背景，按下下沉带光 */
 @Composable
 fun AppSuggestionChip(
     onClick: () -> Unit,

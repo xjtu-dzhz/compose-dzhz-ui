@@ -1,5 +1,9 @@
 package io.github.dzhz.ui.overlay
 
+import androidx.compose.foundation.layout.PaddingValues
+import io.github.dzhz.ui.components.LocalPageVisible
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
@@ -20,7 +24,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -44,7 +47,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.dzhz.ui.components.ContinuousRoundedShape
 import io.github.dzhz.ui.components.LayerColors
-import io.github.dzhz.ui.components.LocalOnSheet
+import io.github.dzhz.ui.components.OnSheet
 import io.github.dzhz.ui.components.PillButton
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -72,6 +75,8 @@ fun RoundDialog(
     val dismiss by rememberUpdatedState(onDismissRequest)
     LaunchedEffect(show) { if (show) state.open() else state.close() }
     if (!show && !state.present) return
+    // 覆盖层在窗口根部，页面切走了它不会跟着走
+    if (!LocalPageVisible.current.value) return
 
     val host = rememberOverlayHost()
     // 只在打开那一刻定：开着的时候不换地方
@@ -106,12 +111,12 @@ private fun DialogLayer(
         backGesture = state.back.takeIf { allowDismiss },
     ) {
         Box(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime)).padding(horizontal = 32.dp, vertical = 16.dp),
-            contentAlignment = SlightlyLow,
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime)).padding(horizontal = RoundDialogDefaults.OutsideHorizontal, vertical = RoundDialogDefaults.OutsideVertical),
+            contentAlignment = RoundDialogDefaults.Position,
         ) {
             Column(
                 Modifier
-                    .widthIn(max = 340.dp)
+                    .widthIn(max = RoundDialogDefaults.MaxWidth)
                     .fillMaxWidth()
                     .graphicsLayer {
                         alpha = state.alpha
@@ -125,7 +130,7 @@ private fun DialogLayer(
                     .overlayInitialFocus(show)
                     // 按在框里空白处不算点外部
                     .pointerInput(Unit) { detectTapGestures {} }
-                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
+                    .padding(RoundDialogDefaults.Inside),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (title != null) {
@@ -133,12 +138,13 @@ private fun DialogLayer(
                 }
                 if (summary != null) {
                     Text(
-                        summary, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center,
+                        // 说明太长时它自己滚，下面的按钮一直露着
+                        summary, Modifier.padding(top = 8.dp).weight(1f, fill = false).verticalScroll(rememberScrollState()), textAlign = TextAlign.Center,
                         style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                Box(Modifier.fillMaxWidth().padding(top = if (title != null || summary != null) 20.dp else 0.dp)) {
-                    CompositionLocalProvider(LocalOnSheet provides true, content = content)
+                Column(Modifier.fillMaxWidth().padding(top = if (title != null || summary != null) 20.dp else 0.dp)) {
+                    OnSheet { content() }
                 }
             }
         }
@@ -160,8 +166,22 @@ fun DialogButtons(
     PillButton(confirm, onConfirm, Modifier.weight(1f), primary = true, danger = danger, enabled = enabled)
 }
 
-private val DialogShape = ContinuousRoundedShape(36.dp)
-private val SlightlyLow = BiasAlignment(horizontalBias = 0f, verticalBias = 0.12f)
+private val DialogShape = ContinuousRoundedShape(RoundDialogDefaults.Corner)
+
+/** 居中对话框的尺寸，[RoundDialog] 和 [MorphDialog] 共用。 */
+internal object RoundDialogDefaults {
+    val Corner = 36.dp
+    val MaxWidth = 340.dp
+    val OutsideHorizontal = 32.dp
+    val OutsideVertical = 16.dp
+    val Inside = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp)
+
+    /** 正中略偏下，拇指够得着。 */
+    val Position = BiasAlignment(horizontalBias = 0f, verticalBias = 0.12f)
+
+    /** 从这么大弹出来。 */
+    const val StartScale = 0.88f
+}
 
 @Stable
 private class RoundDialogState {
@@ -174,7 +194,7 @@ private class RoundDialogState {
         private set
 
     val alpha: Float get() = fade.value.coerceIn(0f, 1f)
-    val scale: Float get() = (START_SCALE + (1f - START_SCALE) * shown.value) * (1f - BACK_SHRINK * backed)
+    val scale: Float get() = (RoundDialogDefaults.StartScale + (1f - RoundDialogDefaults.StartScale) * shown.value) * (1f - BACK_SHRINK * backed)
 
     suspend fun open() {
         present = true
@@ -203,7 +223,6 @@ private class RoundDialogState {
     }
 
     private companion object {
-        const val START_SCALE = 0.88f
         const val BACK_SHRINK = 0.08f
     }
 }

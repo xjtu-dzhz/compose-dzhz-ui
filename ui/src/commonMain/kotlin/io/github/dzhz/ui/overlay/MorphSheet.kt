@@ -1,5 +1,7 @@
 package io.github.dzhz.ui.overlay
 
+import io.github.dzhz.platform.LocalWindowCornerRadiusPx
+import io.github.dzhz.ui.components.LayerColors
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animate
@@ -89,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.dzhz.platform.BackHandler
 import io.github.dzhz.ui.components.LocalPageVisible
+import io.github.dzhz.ui.components.OnSheet
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
@@ -102,13 +105,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet as MiuixOverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.SquircleDefaults
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.squircle.isSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
 
 /*
  * 元素长成底部弹层（容器变换）：课格、列表卡片、按钮这类元素点开后，自己长成弹层——
@@ -135,14 +135,14 @@ import top.yukonga.miuix.kmp.window.WindowBottomSheet
  * 弹层白底和下面的正文另算一个外框，从元素长到终态，正文按宽度等比缩放、淡入。
  *
  * 退路：
- * - 这个窗口没有覆盖层宿主（桌面端、调用处在别的窗口里）：退回 MIUIX OverlayBottomSheet，色块直接排在内容上面；
+ * - 这个窗口没有覆盖层宿主（桌面端、调用处在别的窗口里）：由 [RoundSheet] 自己开一个窗口，色块直接排在内容上面；
  * - 有宿主但没有锚点 / 锚点上没有 [MorphAppearance] / 打开那一刻元素没有露在外面：同一个弹层从底边滑上来、滑下去；
  * - 收起那一刻元素已经不在了（翻页回收、被别的布局换掉）：变形当场换成滑出（完全展开时两者同一帧，看不出换手）。
  */
 
 object MorphSheetDefaults {
-    /** 和 MIUIX 底部弹窗一致。 */
-    val CornerRadius: Dp = 28.dp
+    /** 和 [RoundSheet] 一致：浮在屏幕底部，四周留一道边，下面两角跟着屏幕圆角。 */
+    val CornerRadius: Dp = RoundSheetDefaults.TopCorner
     val MaxWidth: Dp = 640.dp
     /** 色块的圆角与它离弹层左右边的距离（和正文左右留白对齐）。 */
     val HeaderCornerRadius: Dp = 22.dp
@@ -154,10 +154,7 @@ object MorphSheetDefaults {
 
     /** 带色块（课程详情）时弹层的底色。 */
     @Composable
-    fun backgroundColor(): Color = MiuixTheme.colorScheme.background
-
-    @Composable
-    fun handleColor(): Color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.2f)
+    fun backgroundColor(): Color = LayerColors.sheet
 
     @Composable
     fun scrimColor(): Color = MiuixTheme.colorScheme.windowDimming
@@ -181,8 +178,6 @@ object MorphSheetDefaults {
  * @param title 弹层标题（和 MIUIX 底部弹窗一样居中，排在拖动条下面）；元素里挂了共享字的那一行飞成它。
  * @param allowDismiss 为 false 时不能拖下、点外部、按返回关掉（必须答完的调查），只能由调用方改 [visible]。
  * @param backgroundColor 弹层底色：有色块时默认 [MorphSheetDefaults.backgroundColor]，没有时和 MIUIX 底部弹窗一样。
- * @param fallbackToWindow 这个窗口没有同窗口宿主（桌面端）时退回哪种弹窗：false = OverlayBottomSheet
- *   （要在 miuix Scaffold 里才画得出来，页面里用）；true = 自带窗口的 WindowBottomSheet（挂在壳上、没有 Scaffold 的用）。
  */
 @Composable
 fun MorphSheet(
@@ -195,24 +190,17 @@ fun MorphSheet(
     title: String? = null,
     allowDismiss: Boolean = true,
     backgroundColor: Color = if (header == null && headerBackground == null) {
-        BottomSheetDefaults.backgroundColor()
+        LayerColors.sheet
     } else {
         MorphSheetDefaults.backgroundColor()
     },
     contentPadding: PaddingValues = MorphSheetDefaults.ContentPadding,
-    fallbackToWindow: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentOnDismissed by rememberUpdatedState(onDismissed)
     val host = rememberOverlayHost()
     if (host == null) {
-        // 没有同窗口宿主时也还是一条底部抽屉；和宿主路径一样登记，剪贴板提醒照样让路。
-        // fallbackToWindow 时退回的是自带独立窗口的 WindowBottomSheet，按「另开窗口」登记
-        TrackOpenDrawer(visible, separateWindow = fallbackToWindow)
-        FallbackSheet(
-            visible, onDismissRequest, onDismissed, title, allowDismiss, backgroundColor, fallbackToWindow,
-            headerBackground, header, content,
-        )
+        FallbackSheet(visible, onDismissRequest, onDismissed, title, allowDismiss, backgroundColor, headerBackground, header, content)
         return
     }
     // 所在页面被切走（换了底栏页、被别的页盖住）：整个移出，不演收起——覆盖层在根部，页面走了它不会跟着走
@@ -288,7 +276,7 @@ fun MorphSheet(
     }
 }
 
-/** 没有同窗口宿主时：MIUIX 底部弹窗（页面里的 / 自带窗口的），色块直接排在内容上面，内容自己滚动。 */
+/** 没有同窗口宿主时：[RoundSheet] 自己开一个窗口，色块直接排在内容上面，内容自己滚动。 */
 @Composable
 private fun FallbackSheet(
     visible: Boolean,
@@ -297,17 +285,15 @@ private fun FallbackSheet(
     title: String?,
     allowDismiss: Boolean,
     backgroundColor: Color,
-    inWindow: Boolean,
     headerBackground: (@Composable BoxScope.() -> Unit)?,
     header: (@Composable BoxScope.() -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentOnDismissed by rememberUpdatedState(onDismissed)
     LaunchedEffect(visible) { if (!visible) currentOnDismissed() }
-    BackHandler(enabled = visible) { if (allowDismiss) onDismissRequest() }
     val smooth = if (isSquircleEnabled()) 1f else 0f
     val radius = with(LocalDensity.current) { MorphSheetDefaults.HeaderCornerRadius.toPx() }
-    val body: @Composable () -> Unit = {
+    RoundSheet(visible, onDismissRequest, title, allowDismiss = allowDismiss, backgroundColor = backgroundColor) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if (header != null || headerBackground != null) {
                 Box(Modifier.fillMaxWidth().clip(MorphCornerShape(radius, radius, smooth))) {
@@ -316,28 +302,7 @@ private fun FallbackSheet(
                 }
             }
             Column(Modifier.padding(top = 14.dp), content = content)
-            Spacer(Modifier.size(16.dp))
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
-    }
-    if (inWindow) {
-        WindowBottomSheet(
-            show = visible,
-            title = title,
-            backgroundColor = backgroundColor,
-            onDismissRequest = { if (allowDismiss) onDismissRequest() },
-            allowDismiss = allowDismiss,
-            content = body,
-        )
-    } else {
-        MiuixOverlayBottomSheet(
-            show = visible,
-            title = title,
-            backgroundColor = backgroundColor,
-            onDismissRequest = { if (allowDismiss) onDismissRequest() },
-            allowDismiss = allowDismiss,
-            content = body,
-        )
     }
 }
 
@@ -357,7 +322,6 @@ private fun MorphSheetLayer(
 ) {
     val density = LocalDensity.current
     val hasHeader = header != null || headerBackground != null
-    val handleColor = MorphSheetDefaults.handleColor()
     val titleColor = MiuixTheme.colorScheme.onSurface
     val topInset = WindowInsets.statusBars
         .union(WindowInsets.captionBar)
@@ -367,11 +331,16 @@ private fun MorphSheetLayer(
     val sheetCorner = with(density) { MorphSheetDefaults.CornerRadius.toPx() }
     // 没有色块时元素长成整张弹层：「色块」就是弹层本身（上圆角、下直角）
     val headerCorner = if (hasHeader) with(density) { MorphSheetDefaults.HeaderCornerRadius.toPx() } else sheetCorner
-    val headerBottomCorner = if (hasHeader) headerCorner else 0f
     val elementTop = with(density) { (appearance?.topCornerRadius ?: 0.dp).toPx() }
     val elementBottom = with(density) { (appearance?.bottomCornerRadius ?: 0.dp).toPx() }
     val elementSmooth = if (appearance?.smoothCorners == true) 1f else 0f
     val maxWidth = with(density) { MorphSheetDefaults.MaxWidth.roundToPx() }
+    val margin = with(density) { RoundSheetGeometry.INSET_DP.dp.roundToPx() }
+    val windowCorner = LocalWindowCornerRadiusPx.current
+    val fallbackCorner = with(density) { RoundSheetDefaults.BottomCorner.toPx() }
+    // 平板、横屏上弹层不挨着屏幕两角
+    val sheetBottomCorner = RoundSheetGeometry.bottomCorner(if (host.size.width > maxWidth + margin * 2) 0f else windowCorner, margin.toFloat(), fallbackCorner)
+    val headerBottomCorner = if (hasHeader) headerCorner else sheetBottomCorner
     val inset = with(density) { MorphSheetDefaults.HeaderInset.roundToPx() }
     val handleHeight = with(density) { MorphSheetDefaults.HandleAreaHeight.roundToPx() }
     val overlayElementTitle = remember { MorphTextSlot() }
@@ -404,9 +373,7 @@ private fun MorphSheetLayer(
     Layout(
         contents = listOf(
             {
-                Box(Modifier.then(dragModifier), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(40.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(handleColor))
-                }
+                Box(dragModifier) { SheetHandle() }
             },
             {
                 Column(
@@ -417,8 +384,7 @@ private fun MorphSheetLayer(
                         .verticalScroll(scroll)
                         .padding(contentPadding)
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
-                    content = content,
-                )
+                ) { OnSheet { content() } }
             },
             { MorphSheetBlock(motion, appearance, blockBackground, dragModifier, overlayElementTitle) },
             {
@@ -475,7 +441,7 @@ private fun MorphSheetLayer(
     ) { (handleM, bodyM, blockM, headerM, titleM), constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val sheetWidth = min(width, maxWidth)
+        val sheetWidth = min(width - margin * 2, maxWidth)
         val left = (width - sheetWidth) / 2
         val headerWidth = if (hasHeader) (sheetWidth - inset * 2).coerceAtLeast(0) else sheetWidth
         val handleP = handleM.first().measure(Constraints.fixed(sheetWidth, handleHeight))
@@ -483,11 +449,11 @@ private fun MorphSheetLayer(
         val headerHeight = headerP?.height ?: 0
         val titleP = titleM.firstOrNull()?.measure(Constraints(minWidth = sheetWidth, maxWidth = sheetWidth))
         val titleHeight = titleP?.height ?: 0
-        val bodyMax = (height - topInset - handleHeight - headerHeight - titleHeight).coerceAtLeast(0)
+        val bodyMax = (height - margin - topInset - handleHeight - headerHeight - titleHeight).coerceAtLeast(0)
         val bodyP = bodyM.first().measure(Constraints(minWidth = sheetWidth, maxWidth = sheetWidth, maxHeight = bodyMax))
         val sheetHeight = handleHeight + headerHeight + titleHeight + bodyP.height
-        val sheetTop = height - sheetHeight
-        val sheetRect = Rect(left.toFloat(), sheetTop.toFloat(), (left + sheetWidth).toFloat(), height.toFloat())
+        val sheetTop = height - margin - sheetHeight
+        val sheetRect = Rect(left.toFloat(), sheetTop.toFloat(), (left + sheetWidth).toFloat(), (height - margin).toFloat())
         val geometry = MorphSheetGeometry(
             sheet = sheetRect,
             header = if (hasHeader) {
@@ -511,6 +477,7 @@ private fun MorphSheetLayer(
             sheetCorner, headerCorner, elementSmooth,
             elementBottomCorner = elementBottom,
             headerBottomCorner = headerBottomCorner,
+            sheetBottomCorner = sheetBottomCorner,
         )
         motion.frame = f
         // 元素露在外面的那块（覆盖层坐标）：只在变形时裁，滑入滑出整张都画
@@ -1102,17 +1069,18 @@ internal class MorphSheetMotion {
         elementSmooth: Float = 0f,
         elementBottomCorner: Float = elementCorner,
         headerBottomCorner: Float = headerCorner,
+        sheetBottomCorner: Float = 0f,
     ): MorphSheetFrame {
         val d = drag
         val sheetTarget = g.sheet.translate(0f, d)
         val headerTarget = g.header.translate(0f, d)
         if (mode != MorphSheetMode.Morph || element == null || element.width <= 0f || element.height <= 0f) {
-            val offset = if (mode == MorphSheetMode.Slide) (1f - slideProgress) * g.sheet.height else 0f
+            val offset = if (mode == MorphSheetMode.Slide) (1f - slideProgress) * (g.host.height - g.sheet.top) else 0f
             val block = headerTarget.translate(0f, offset)
             return MorphSheetFrame(
                 sheet = sheetTarget.translate(0f, offset),
                 sheetTopRadius = sheetCorner,
-                sheetBottomRadius = 0f,
+                sheetBottomRadius = sheetBottomCorner,
                 block = block,
                 boxWidth = block.width,
                 boxHeight = block.height,
@@ -1147,7 +1115,7 @@ internal class MorphSheetMotion {
         return MorphSheetFrame(
             sheet = sheet,
             sheetTopRadius = lerp(elementCorner, sheetCorner, clamped),
-            sheetBottomRadius = lerp(elementBottomCorner, 0f, clamped),
+            sheetBottomRadius = lerp(elementBottomCorner, sheetBottomCorner, clamped),
             block = block,
             boxWidth = boxWidth,
             boxHeight = boxHeight,

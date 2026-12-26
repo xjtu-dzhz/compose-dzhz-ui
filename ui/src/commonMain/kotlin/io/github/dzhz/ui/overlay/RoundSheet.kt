@@ -1,10 +1,17 @@
 package io.github.dzhz.ui.overlay
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.text.style.TextAlign
+import io.github.dzhz.ui.components.LocalPageVisible
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
@@ -27,7 +34,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -74,9 +80,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.dzhz.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.components.LayerColors
-import io.github.dzhz.ui.components.LocalOnSheet
+import io.github.dzhz.ui.components.OnSheet
 import io.github.dzhz.ui.components.addContinuousRoundRect
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -89,33 +96,65 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 圆角底部面板：四周留一道边浮在屏幕底部，下面两角跟着屏幕自己的圆角走。
  * 内容高的先停在大半屏，往上拉时边距收掉、铺到顶；往下拖或甩下去收起，返回手势跟手。
  *
- * 参数和 [OverlayBottomSheet] 对得上，内容要滚动时自己带滚动容器。要在 [OverlayHost] 里用。
- * 屏幕圆角读 [LocalWindowCornerRadiusPx]，没给时用固定圆角。
+ * 内容要滚动时自己带滚动容器。平时画在主窗口的 [OverlayHost] 里；没有宿主时（桌面端、别的窗口里）自己另开一个窗口。
+ * 所在页面被切走时跟着消失，切回来还在。屏幕圆角读 [LocalWindowCornerRadiusPx]，没给时用固定圆角。
+ *
+ * @param modifier 挂在整张面板外面，画出来的东西不会被面板的圆角裁掉
+ * @param halfFirst 内容高时先停在大半屏。底部有固定按钮的、一打开就要打字的给 false，不然按钮在屏幕外面
+ * @param sideMargin 内容离面板左右边多远；内容自己带边距的给 0
+ * @param dim 背后要不要压暗
  */
 @Composable
 fun RoundSheet(
     show: Boolean,
     onDismissRequest: () -> Unit,
     title: String? = null,
+    summary: String? = null,
+    modifier: Modifier = Modifier,
     allowDismiss: Boolean = true,
+    halfFirst: Boolean = true,
     backgroundColor: Color = LayerColors.sheet,
+    sideMargin: Dp = 20.dp,
+    dim: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val state = remember { RoundSheetState() }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismissRequest)
+    val ownWindow = rememberOverlayHost() == null
     SideEffect {
         state.density = density.density
         state.scope = scope
         state.allowDismiss = allowDismiss
+        state.halfFirst = halfFirst
         state.requestDismiss = { dismiss() }
     }
     LaunchedEffect(show) { if (show) state.open() else state.close() }
-    TrackOpenDrawer(show)
+    TrackOpenDrawer(show, separateWindow = ownWindow)
     if (!show && !state.present) return
+    // 覆盖层在窗口根部，页面切走了它不会跟着走
+    if (!LocalPageVisible.current.value) return
 
-    val scrim = MiuixTheme.colorScheme.windowDimming
+    val panel: @Composable BoxScope.() -> Unit = { RoundSheetPanel(state, show, title, summary, backgroundColor, sideMargin, modifier, content) }
+    if (ownWindow) {
+        Dialog({ if (allowDismiss) dismiss() }, DialogProperties(usePlatformDefaultWidth = false)) {
+            OverlayHost { SheetLayer(state, show, allowDismiss, Color.Transparent, { dismiss() }, panel) }
+        }
+    } else {
+        SheetLayer(state, show, allowDismiss, if (dim) MiuixTheme.colorScheme.windowDimming else Color.Transparent, { dismiss() }, panel)
+    }
+}
+
+@Composable
+private fun SheetLayer(
+    state: RoundSheetState,
+    show: Boolean,
+    allowDismiss: Boolean,
+    scrim: Color,
+    dismiss: () -> Unit,
+    panel: @Composable BoxScope.() -> Unit,
+) {
     val back = remember(state) { state.backGesture() }
     OverlayLayer(
         interactive = show,
@@ -123,9 +162,9 @@ fun RoundSheet(
         onOutsideTap = { if (allowDismiss) dismiss() },
         onBack = { if (allowDismiss) dismiss() },
         backGesture = back.takeIf { allowDismiss },
-    ) {
-        RoundSheetPanel(state, show, title, backgroundColor, content)
-    }
+        coversNotices = false,
+        content = panel,
+    )
 }
 
 @Composable
@@ -133,7 +172,10 @@ private fun RoundSheetPanel(
     state: RoundSheetState,
     show: Boolean,
     title: String?,
+    summary: String?,
     backgroundColor: Color,
+    sideMargin: Dp,
+    modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -146,7 +188,7 @@ private fun RoundSheetPanel(
     Layout(
         content = {
             Column(
-                Modifier
+                modifier
                     .graphicsLayer {
                         val f = state.frame
                         alpha = if (f == null) 0f else 1f
@@ -160,7 +202,8 @@ private fun RoundSheetPanel(
                         this.shape = shape
                         clip = true
                     }
-                    .background(backgroundColor)
+                    // 底色铺到面板此刻的高度：内容刚变矮时面板还高一点，不能露出后面
+                    .drawBehind { drawRect(backgroundColor, size = Size(size.width, state.frame?.naturalHeight ?: size.height)) }
                     .semantics { paneTitle = pane }
                     .overlayInitialFocus(show)
                     .pointerInput(state) {
@@ -194,19 +237,30 @@ private fun RoundSheetPanel(
                         }
                     }
                     .nestedScroll(connection)
-                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    // 键盘弹出时整张面板已经让开，里面的内容不用再让一次
+                    .consumeWindowInsets(WindowInsets.ime),
             ) {
                 SheetHandle()
                 if (title != null) {
                     Text(
                         title,
-                        Modifier.align(Alignment.CenterHorizontally).padding(start = 24.dp, end = 24.dp, bottom = 14.dp),
+                        Modifier.align(Alignment.CenterHorizontally).padding(start = 24.dp, end = 24.dp, bottom = if (summary == null) 14.dp else 6.dp),
                         style = MiuixTheme.textStyles.title4,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-                    CompositionLocalProvider(LocalOnSheet provides true, content = content)
+                if (summary != null) {
+                    Text(
+                        summary,
+                        Modifier.align(Alignment.CenterHorizontally).padding(start = 24.dp, end = 24.dp, bottom = 14.dp),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = sideMargin).padding(bottom = 16.dp)) {
+                    OnSheet { content() }
                 }
             }
         },
@@ -226,7 +280,8 @@ private fun RoundSheetPanel(
                 left = (width - panelWidth) / 2f,
                 width = panelWidth.toFloat(),
                 // 平板、横屏上面板不挨着屏幕两角
-                screenCorner = if (wide || ime.getBottom(this@Layout) > 0) 0f else screenCorner,
+                // 键盘升起来下面两角就不挨着屏幕了，随它一点点收成普通圆角
+                screenCorner = if (wide) 0f else screenCorner * (1f - ime.getBottom(this@Layout) / CornerFade.toPx()).coerceIn(0f, 1f),
             )
             placeable.place(0, 0)
         }
@@ -235,7 +290,7 @@ private fun RoundSheetPanel(
 
 /** 顶上的横杠：按住它（接着拖也算）变长、变粗、颜色加深，松手缩回。只看触摸、不拦截，拖动仍归面板。 */
 @Composable
-private fun SheetHandle() {
+internal fun SheetHandle() {
     var held by remember { mutableStateOf(false) }
     // 长和粗各走各的弹簧：按下先鼓起来、慢半拍再伸长；松手先收短，粗细最后弹一小下
     val target = if (held) 1f else 0f
@@ -277,6 +332,9 @@ private fun SheetHandle() {
 /** 手指停了这么久就算停住（毫秒）。 */
 private const val STILL_MS = 40L
 
+/** 键盘升起这么高时，面板下面两角收完。 */
+private val CornerFade = 96.dp
+
 private val HandleArea = 26.dp
 private val HandleWidth = 45.dp
 private val HandleWidthHeld = 50.dp
@@ -297,6 +355,7 @@ internal class RoundSheetState {
     lateinit var scope: CoroutineScope
     var density = 1f
     var allowDismiss = true
+    var halfFirst = true
     var requestDismiss: () -> Unit = {}
 
     private var job: Job? = null
@@ -313,7 +372,7 @@ internal class RoundSheetState {
     private var backFrom = 0f
 
     private data class Place(
-        val detents: RoundSheetDetents, val bottom: Float, val left: Float, val width: Float, val screenCorner: Float,
+        val detents: RoundSheetDetents, val available: Float, val bottom: Float, val left: Float, val width: Float, val screenCorner: Float,
     )
 
     val frame: RoundSheetFrame?
@@ -324,15 +383,61 @@ internal class RoundSheetState {
     val scrimFraction: Float
         get() = place?.let { (rise / it.detents.lowest).coerceIn(0f, 1f) } ?: 0f
 
-    /** 每次布局报一次尺寸；停着时内容变高变矮，面板跟到新的那一档。 */
+    // 内容此刻真正的高度，和面板正按多高来画：内容自己在动时后者紧跟、差一点点
+    private var content = 0f
+    private var shown = 0f
+    private var following: Job? = null
+
+    /**
+     * 每次布局报一次尺寸。面板自己不另演一遍，谁先动听谁的：
+     * - 键盘升降（[bottom] 在变）：高度、位置当场跟上，不加弹簧；
+     * - 内容变高变矮：底边不动，上沿紧跟着内容走（见 [follow]）。
+     */
     fun place(content: Float, available: Float, bottom: Float, left: Float, width: Float, screenCorner: Float) {
         val old = place
-        val next = Place(RoundSheetGeometry.detents(content, available), bottom, left, width, screenCorner)
+        this.content = content
+        if (old == null || !opened || dragging || bottom != old.bottom) {
+            following?.cancel()
+            shown = content
+        } else if (abs(content - shown) > 0.5f && following?.isActive != true) {
+            following = scope.launch { follow() }
+        }
+        update(Place(RoundSheetGeometry.detents(shown, available, halfFirst), available, bottom, left, width, screenCorner))
+    }
+
+    private fun update(next: Place) {
+        val old = place
         if (next == old) return
         place = next
         if (old == null || !opened || dragging || old.detents == next.detents) return
         val stop = if (target == old.detents.large && old.detents.medium != null) next.detents.large else next.detents.lowest
-        if (stop != target) animate(stop, velocity)
+        if (stop == target) return
+        // 正在滑上来或弹回去：接着走，换个终点；停着就直接到
+        if (job?.isActive == true) animate(stop, velocity) else {
+            target = stop
+            rise = stop
+        }
+    }
+
+    /** 临界阻尼地追内容的高度：内容自己在动时稳稳落后 [FOLLOW_LAG_SECONDS]，突然变时是一小段过渡，都不过头。 */
+    private suspend fun follow() {
+        val w = 2f / FOLLOW_LAG_SECONDS
+        var speed = 0f
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f)
+            last = now
+            val gap = shown - content
+            val k = speed + w * gap
+            val fade = exp(-w * dt)
+            val nextGap = (gap + k * dt) * fade
+            speed = (speed - w * k * dt) * fade
+            val done = abs(nextGap) < 0.5f && abs(speed) < 20f
+            shown = if (done) content else content + nextGap
+            place?.let { update(it.copy(detents = RoundSheetGeometry.detents(shown, it.available, halfFirst))) }
+            if (done) return
+        }
     }
 
     suspend fun open() {
@@ -347,6 +452,7 @@ internal class RoundSheetState {
         if (!present) return
         opened = false
         run(0f, velocity.coerceAtMost(0f))
+        following?.cancel()
         present = false
         place = null
     }
@@ -381,12 +487,12 @@ internal class RoundSheetState {
             else RoundSheetGeometry.settle(raw.coerceAtLeast(0f), speed, from, detents, allowDismiss, density)
         val own = speed * (pull?.give(raw) ?: 1f)
         velocity = own
-        if (stop == 0f) requestDismiss() else animate(stop, own)
+        if (stop == 0f) requestDismiss() else animate(stop, own, byHand = true)
     }
 
-    private fun animate(to: Float, speed: Float) {
+    private fun animate(to: Float, speed: Float, byHand: Boolean = false) {
         job?.cancel()
-        job = scope.launch { spring(to, speed) }
+        job = scope.launch { spring(to, speed, byHand) }
     }
 
     private suspend fun run(to: Float, speed: Float) {
@@ -398,14 +504,14 @@ internal class RoundSheetState {
         }
     }
 
-    private suspend fun spring(to: Float, speed: Float) {
+    private suspend fun spring(to: Float, speed: Float, byHand: Boolean = false) {
         target = to
         val top = place?.detents?.large ?: Float.MAX_VALUE
         val lifted = rise > top
-        val fast = !lifted && abs(speed) >= RoundSheetGeometry.FAST_DP * density
+        val fast = byHand && !lifted && abs(speed) >= RoundSheetGeometry.FAST_DP * density
         AnimationState(rise, speed).animateTo(
             to,
-            // 0.344 秒的临界阻尼；甩得快才带一点回弹，收起不回弹
+            // 0.344 秒的临界阻尼；只有手指甩得快才带一点回弹，收起不回弹
             spring(if (fast && to > 0f) 0.8f else 1f, STIFFNESS, 0.5f),
         ) {
             // 甩上去冲过最高一档的那点回弹也有阻尼，不会甩多快冲多高
@@ -466,6 +572,9 @@ internal class RoundSheetState {
         const val STIFFNESS = 333.3f
         const val BACK_REACH = 0.3f
 
+        /** 内容自己在动时面板落后多久（秒）：看得出有分量，又不拖尾。 */
+        const val FOLLOW_LAG_SECONDS = 0.08f
+
         /** 越拉越难的那几种，最多拉出这么远。 */
         const val MAX_PULL_DP = 100f
     }
@@ -476,14 +585,16 @@ private class RoundSheetShape(private val state: RoundSheetState) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
         val frame = state.frame ?: return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
         val height = frame.naturalHeight
-        val top = TopCorner.toPx() / frame.scale
-        val bottom = RoundSheetGeometry.bottomCorner(state.screenCorner, frame.inset, BottomCorner.toPx()) / frame.scale
+        val top = RoundSheetDefaults.TopCorner.toPx() / frame.scale
+        val bottom = RoundSheetGeometry.bottomCorner(state.screenCorner, frame.inset, RoundSheetDefaults.BottomCorner.toPx()) / frame.scale
         // 每次都要新建：安卓按 Path 是不是同一个对象判断轮廓变没变，复用的话裁剪停在第一次的样子
         Outline.Generic(Path().apply { addContinuousRoundRect(Rect(0f, 0f, size.width, height), top, bottom) })
     }
+}
 
-    private companion object {
-        val TopCorner = 38.dp
-        val BottomCorner = 32.dp
-    }
+internal object RoundSheetDefaults {
+    val TopCorner = 38.dp
+
+    /** 读不到屏幕圆角时下面两角用它。 */
+    val BottomCorner = 32.dp
 }

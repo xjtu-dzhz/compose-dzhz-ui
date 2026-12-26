@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,6 +49,10 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** 滑杆三处的颜色；浮在视频画面这类主题色看不清的地方才需要自己给。 */
+@Immutable
+data class AppSliderColors(val fill: Color, val track: Color, val knob: Color)
+
 /**
  * 滑杆。按住时底下的轨道向四周撑开、露出一圈浅边，光跟着手指走，
  * 整条被手指带着轻轻偏过去（和顶栏圆钮同一种阻尼），松手平缓归位。
@@ -63,8 +69,9 @@ fun AppSlider(
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
     precise: Boolean = false,
+    colors: AppSliderColors? = null,
 ) = SliderCore(
-    listOf(value), { onValueChange(it[0]) }, modifier, enabled, valueRange, steps, onValueChangeFinished, precise,
+    listOf(value), { onValueChange(it[0]) }, modifier, enabled, valueRange, steps, onValueChangeFinished, precise, colors,
 )
 
 /** 两头都能拖的滑杆，手感同 [AppSlider]。两头不会互相越过。 */
@@ -79,7 +86,7 @@ fun AppRangeSlider(
     onValueChangeFinished: (() -> Unit)? = null,
 ) = SliderCore(
     listOf(value.start, value.endInclusive), { onValueChange(it[0]..it[1]) },
-    modifier, enabled, valueRange, steps, onValueChangeFinished, precise = false,
+    modifier, enabled, valueRange, steps, onValueChangeFinished, precise = false, custom = null,
 )
 
 @Composable
@@ -92,6 +99,7 @@ private fun SliderCore(
     steps: Int,
     onFinished: (() -> Unit)?,
     precise: Boolean,
+    custom: AppSliderColors?,
 ) {
     val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
     val current by rememberUpdatedState(values.map { ((it - range.start) / span).coerceIn(0f, 1f) })
@@ -131,10 +139,12 @@ private fun SliderCore(
         interactive = enabled && !precise, preset = SpotlightPreset.OpaqueMedium1, dark = LocalIsDarkTheme.current,
     )
     val colors = MiuixTheme.colorScheme
-    val fill = if (enabled) colors.primary else colors.disabledPrimarySlider
+    val fill = custom?.fill ?: if (enabled) colors.primary else colors.disabledPrimarySlider
+    val track = custom?.track ?: colors.sliderBackground
+    val knobColor = custom?.knob ?: colors.onPrimary
     val rest = if (precise) 22.dp else 24.dp
     // 只有轨道撑到这么高，填色那条一直是 [rest]；左右也留出撑开的地方
-    val grown = if (precise) 27.dp else 33.dp
+    val grown = if (precise) 27.dp else AppSliderHeight
 
     fun snap(f: Float) = if (steps <= 0) f else (f * (steps + 1)).roundToInt() / (steps + 1f)
 
@@ -235,7 +245,7 @@ private fun SliderCore(
                         val outer = h / 2f + rim
                         path.addContinuousRoundRect(Rect(pad - outer, top - rim, size.width - pad + outer, top + h + rim), outer, outer)
                         clipPath(path) {
-                            drawRect(colors.sliderBackground)
+                            drawRect(track)
                             val from = x(if (at.size == 2) at[0] else 0f) - h / 2f
                             val to = x(at.last()) + h / 2f
                             drawRoundRect(fill, Offset(from, top), Size(to - from, h), CornerRadius(h / 2f))
@@ -252,7 +262,7 @@ private fun SliderCore(
                             light?.invoke(this)
                         }
                         at.forEachIndexed { i, f ->
-                            drawCircle(colors.onPrimary, rest.toPx() / 2f * KNOB_SHARE * knobs[i].value, Offset(x(f), size.height / 2f))
+                            drawCircle(knobColor, rest.toPx() / 2f * KNOB_SHARE * knobs[i].value, Offset(x(f), size.height / 2f))
                         }
                     }
                 },
@@ -275,6 +285,9 @@ private fun SliderCore(
         }
     }
 }
+
+/** [AppSlider] 占的高度：撑开后也不会超出。 */
+val AppSliderHeight = 33.dp
 
 private const val NONE = -1
 

@@ -67,8 +67,12 @@ private val ItemInset = 8.dp
 private val ItemGap = 4.dp
 
 /** 按住时药丸上下压扁、左右撑开几成。 */
-private const val PressSquash = 0.14f
-private const val PressWiden = 0.08f
+private const val PressSquash = 0.08f
+private const val PressWiden = 0.03f
+
+/** 拖着时药丸跟着拉伸：左右最多撑开自己的几成；上下变高时放大几倍（药丸矮，少了看不出来）。 */
+private const val DragWidenMax = 0.1f
+private const val DragTallen = 2f
 
 /** 手指按着底栏拖时谁变形。[WholeBar] 是以前的样子，只留给试验场对比，定了就删。 */
 enum class DockStretch { Pill, WholeBar }
@@ -185,14 +189,18 @@ internal fun NavigationItems(
                 }
                 val height = size.height - 2 * inset
                 val x = (left / total).let { if (layoutDirection == LayoutDirection.Rtl) size.width - it - unit else it }
-                // 左右拉伸按整条的宽度算：伸缩的那几 dp 全落在药丸上；上下放大一半，药丸矮，少了看不出来
-                val stretch = Offset(size.width * (motion.scaleX.value - 1f), size.height * 1.5f * (motion.scaleY.value - 1f))
+                // 拉伸以上下为主：左右只按药丸自己的宽度算；变矮不放大，免得和按下的压扁叠在一起
+                val tall = height * (motion.scaleY.value - 1f)
+                val stretch = Offset(
+                    (unit * (motion.scaleX.value - 1f)).coerceIn(-unit * DragWidenMax, unit * DragWidenMax),
+                    if (tall > 0f) tall * DragTallen else tall,
+                )
                 val shown = Size(
                     (unit * (1f + PressWiden * press) + stretch.x).coerceIn(unit * 0.6f, unit + 2 * inset),
                     (height * (1f - PressSquash * press) + stretch.y).coerceIn(height * 0.6f, size.height),
                 )
                 val at = Offset(x + (unit - shown.width) / 2f, (size.height - shown.height) / 2f)
-                drawRoundRect(lerp(pill, pressedPill, press.coerceIn(0f, 1f)), at, shown, CornerRadius(shown.minDimension / 2f), alpha = total.coerceAtMost(1f))
+                drawRoundRect(crossFade(pill, pressedPill, press.coerceIn(0f, 1f)), at, shown, CornerRadius(shown.minDimension / 2f), alpha = total.coerceAtMost(1f))
                 // 主题的小装饰站在选中块上沿，跟着它一起滑；高度正好是选中块到胶囊边的那道缝
                 if (perch != null) {
                     val w = inset * perch.aspect
@@ -231,6 +239,18 @@ internal fun NavigationItems(
             }
         }
     }
+}
+
+/**
+ * 两种半透明的颜色交叉淡变：等于一层淡出、一层淡入叠在一起。
+ * 直接 lerp 颜色和透明度的话，淡黑到亮白的半路是一块又浓又灰的，看着先发灰再变白。
+ */
+internal fun crossFade(from: Color, to: Color, t: Float): Color {
+    val a = from.alpha * (1f - t)
+    val b = to.alpha * t
+    val alpha = a + b
+    if (alpha <= 0f) return Color.Transparent
+    return lerp(from.copy(alpha = 1f), to.copy(alpha = 1f), b / alpha).copy(alpha = alpha)
 }
 
 // 对应 Base 的 UP 子项 click, 再接 NavigationBarMenuView 的 pending dispatch。

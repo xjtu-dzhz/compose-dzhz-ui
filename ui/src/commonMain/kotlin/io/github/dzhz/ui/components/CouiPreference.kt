@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,8 +81,16 @@ object CouiPreferenceSpec {
 @Composable
 fun CouiSettingsCard(
     modifier: Modifier = Modifier,
+    /** 按下时用指尖光，光漫在整张卡片里；行不下沉，下沉会露出上下两行之间的缝。 */
+    pressLight: Boolean = false,
+    look: GlowLook = GlowLook.Faint,
     content: @Composable () -> Unit,
 ) {
+    if (pressLight && !LocalPressLight.current) {
+        GlowField(look = look) { CompositionLocalProvider(LocalPressLight provides true) { CouiSettingsCard(modifier, true, look, content) } }
+        return
+    }
+    val shape = remember { ContinuousRoundedShape(CouiPreferenceSpec.cardCorner) }
     val dividerColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val dividers = remember { mutableListOf<Float>() }
     Layout(
@@ -90,6 +100,7 @@ fun CouiSettingsCard(
                 horizontal = CouiPreferenceSpec.cardHorizontalMargin,
                 vertical = CouiPreferenceSpec.cardVerticalMargin,
             )
+            .then(if (pressLight) Modifier.fingertipGlow(shape) else Modifier)
             .clip(RoundedCornerShape(CouiPreferenceSpec.cardCorner))
             .background(MiuixTheme.colorScheme.surfaceVariant)
             .drawBehind {
@@ -123,6 +134,9 @@ fun CouiSettingsCard(
     }
 }
 
+/** 外面的卡片已经用光回应按下，行自己不再变灰、下沉。 */
+private val LocalPressLight = staticCompositionLocalOf { false }
+
 /**
  * 一条设置项。标题 + 可选摘要 + 可选左侧图标 + 右侧内容（值 / 箭头 / 开关 / 自定义）。
  * 给了 [onClick] 才有整行点击与按压反馈。
@@ -149,7 +163,7 @@ fun CouiPreferenceItem(
                 if (onClick != null && enabled) {
                     Modifier.clickable(
                         interactionSource = interaction,
-                        indication = appSinkFeedback(),
+                        indication = if (LocalPressLight.current) null else appSinkFeedback(),
                         onClick = onClick,
                     )
                 } else {
