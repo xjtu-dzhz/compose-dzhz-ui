@@ -77,8 +77,8 @@ fun ListRow(
     noteColor: Color = Color.Unspecified,
     contentPadding: PaddingValues = ListRowPadding,
     onClickLabel: String? = null,
-    onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val scheme = DzhzTheme.colors
     val source = remember { MutableInteractionSource() }

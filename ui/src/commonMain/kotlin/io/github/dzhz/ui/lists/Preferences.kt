@@ -1,5 +1,10 @@
 package io.github.dzhz.ui.lists
 
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.tween
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.surface.addContinuousRoundRect
@@ -227,7 +232,12 @@ fun SwitchPreference(
 ) {
     PreferenceItem(
         title = title,
-        modifier = modifier,
+        // 整行是一个开关：读屏念出开没开，里面那颗不再单独占一站
+        modifier = modifier.semantics(mergeDescendants = true) {
+            role = Role.Switch
+            toggleableState = ToggleableState(checked)
+            if (!enabled || loading) disabled()
+        },
         summary = summary,
         icon = startAction,
         enabled = enabled,
@@ -236,6 +246,7 @@ fun SwitchPreference(
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                modifier = Modifier.clearAndSetSemantics { },
                 enabled = enabled,
                 loading = loading,
             )
