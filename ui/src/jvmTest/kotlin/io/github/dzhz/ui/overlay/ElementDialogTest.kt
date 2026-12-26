@@ -1,0 +1,167 @@
+package io.github.dzhz.ui.overlay
+
+import io.github.dzhz.ui.controls.Text
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.input.InputProfile
+import io.github.dzhz.ui.input.InputScene
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** 从元素长出来的对话框：藏元素、还元素、元素半路没了。 */
+class ElementDialogTest {
+    private var show by mutableStateOf(false)
+    private var there by mutableStateOf(true)
+    private var closed = 0
+    private val anchor = ElementAnchor()
+
+    private fun scene(test: InputScene.() -> Unit) = InputScene.run(InputProfile.Touch, {
+        OverlayHost {
+            Box(Modifier.fillMaxSize().background(Color.White)) {
+                if (there) Box(Modifier.offset(20.dp, 60.dp).morphSource(anchor, cornerRadius = 18.dp).size(120.dp, 48.dp).background(Color.Red))
+            }
+            RoundDialog(show, { show = false }, "删除这条", "删除后无法恢复", anchor = anchor, onClosed = { closed++ }) { Text("内容") }
+        }
+    }, { advance(200); test() })
+
+    @Test fun growsOutAndGoesBack() = scene {
+        assertNull(find("内容"))
+        assertEquals(1f, anchor.presence)
+        show = true
+        frame(); frame(); frame()
+        assertEquals(0f, anchor.presence, "覆盖层画着元素，元素自己还露着")
+        advance(1200)
+        val at = assertNotNull(find("内容"))
+        assertTrue(at.y > 300f && at.x in 60f..340f, "$at")
+        show = false
+        advance(1500)
+        assertNull(find("内容"))
+        assertEquals(1f, anchor.presence)
+        assertEquals(1, closed)
+    }
+
+    /** 展开着时元素被删掉：换成普通退场，照样收干净，也要告诉调用方。 */
+    @Test fun closesWhenTheElementIsGone() = scene {
+        show = true
+        advance(1500)
+        there = false
+        advance(100)
+        assertNotNull(find("内容"))
+        show = false
+        advance(1200)
+        assertNull(find("内容"))
+        assertEquals(1, closed)
+        // 再打开时元素不在了，从中间弹出
+        show = true
+        advance(800)
+        assertNotNull(find("内容"))
+    }
+
+    /** 刚点开就反悔，再点开：不留半截，元素最后要回来。 */
+    @Test fun changingYourMindLeavesNothingBehind() = scene {
+        repeat(3) { show = true; advance(90); show = false; advance(60) }
+        advance(1500)
+        assertNull(find("内容"))
+        assertEquals(1f, anchor.presence)
+        show = true
+        advance(1500)
+        assertNotNull(find("内容"))
+        touchDown(Offset(200f, 780f)); touchUp(Offset(200f, 780f))
+        advance(1500)
+        assertFalse(show)
+        assertEquals(1f, anchor.presence)
+    }
+
+    /** 收起途中再点一下原来的按钮，不能把操作再做一遍。 */
+    @Test fun aClosingDialogTakesNoMoreTaps() = listOf(anchor, null).forEach { from ->
+        show = false
+        var done = 0
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                Box(Modifier.offset(20.dp, 60.dp).morphSource(anchor, cornerRadius = 18.dp).size(120.dp, 48.dp).background(Color.Red))
+                RoundDialog(show, { show = false }, "付款", anchor = from) { DialogButtons("确定", { done++; show = false }) }
+            }
+        }) {
+            show = true
+            advance(1500)
+            val ok = assertNotNull(find("确定"))
+            touchDown(ok); touchUp(ok)
+            frame()
+            touchDown(ok); touchUp(ok)
+            advance(800)
+            assertEquals(1, done)
+        }
+    }
+
+    /** 不许关的对话框：返回键由它拦下，不漏给下面的页面。 */
+    @Test fun aLockedDialogKeepsBackToItself() = listOf(anchor, null).forEach { from ->
+        show = false
+        var left = 0
+        val input = DirectNavigationEventInput()
+        val dispatcher = NavigationEventDispatcher(onBackCompletedFallback = { left++ }).also { it.addInput(input) }
+        val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }
+        InputScene.run(InputProfile.Touch, {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                OverlayHost {
+                    Box(Modifier.offset(20.dp, 60.dp).morphSource(anchor, cornerRadius = 18.dp).size(120.dp, 48.dp).background(Color.Red))
+                    RoundDialog(show, {}, "请稍候", allowDismiss = false, anchor = from) { Text("内容") }
+                }
+            }
+        }) {
+            advance(200); show = true; advance(1500)
+            input.backStarted(NavigationEvent()); input.backCompleted()
+            advance(300)
+            assertEquals(0, left)
+            assertNotNull(find("内容"))
+        }
+    }
+
+    /** 打开一次，里面的内容只组合一遍：取数、上报写在里面不会跑两回。 */
+    @Test fun contentIsComposedOncePerOpening() = listOf(anchor, null).forEach { from ->
+        show = false
+        var built = 0
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                Box(Modifier.offset(20.dp, 60.dp).morphSource(anchor, cornerRadius = 18.dp).size(120.dp, 48.dp).background(Color.Red))
+                RoundDialog(show, { show = false }, "标题", anchor = from) { LaunchedEffect(Unit) { built++ }; Text("内容") }
+            }
+        }) {
+            advance(200)
+            show = true
+            advance(1500)
+            assertEquals(1, built)
+        }
+    }
+
+    /** 元素没了、正淡出时又打开，再关：什么都不留。 */
+    @Test fun switchingWaysHalfwayLeavesNothing() = scene {
+        show = true; advance(60)
+        there = false; show = false; advance(60)
+        show = true; advance(1200)
+        assertNotNull(find("内容"))
+        show = false; advance(1200)
+        assertNull(find("内容"))
+        assertEquals(1, closed)
+    }
+}

@@ -1,0 +1,38 @@
+# 展示应用的 iOS 工程，用 XcodeGen 生成：cd demo-ios && xcodegen && open DzhzDemo.xcodeproj
+name: DzhzDemo
+options:
+  bundleIdPrefix: io.github.dzhz.ui
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  DzhzDemo:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources: [app]
+    info:
+      path: app/Info.plist
+      properties:
+        CFBundleDisplayName: dzhz-ui
+        UILaunchScreen: {}
+        # 高刷屏上按 120 帧画
+        CADisableMinimumFrameDurationOnPhone: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.dzhz.ui.demo
+        TARGETED_DEVICE_FAMILY: "1,2"
+        FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../demo/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"]
+        OTHER_LDFLAGS: ["$(inherited)", "-framework", "DemoKit"]
+    preBuildScripts:
+      - name: Build DemoKit
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ -z "$JAVA_HOME" ]; then export JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null)"; fi
+          cd "$SRCROOT/.." && ./gradlew :demo:embedAndSignAppleFrameworkForXcode

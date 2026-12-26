@@ -1,0 +1,197 @@
+// 来自 ItosEO/COUI-Kit，MPL-2.0，已改名并修改，见 THIRD_PARTY_NOTICES.md。
+package io.github.dzhz.ui.glass.menu
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isFinite
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
+import io.github.dzhz.ui.glass.live.GlassBackdrop
+import io.github.dzhz.ui.glass.live.GlassCornerWeight
+import io.github.dzhz.ui.glass.live.GlassShape
+import io.github.dzhz.ui.glass.live.GlassTouchMotion
+import io.github.dzhz.ui.glass.live.clipTo
+import io.github.dzhz.ui.glass.live.glassEffectsSupported
+import kotlin.math.ceil
+
+/** 材质只处理背景, 菜单文字和状态层保持清晰。 */
+internal data class GlassMenuMaterial(
+    val drawing: Modifier = Modifier,
+    val input: Modifier = Modifier,
+    val source: GlassMenuMaterialSource? = null,
+)
+
+/** 只复用面板材质，不能把父行文字或交互状态录入子面板。 */
+internal class GlassMenuMaterialSource(private val layer: GraphicsLayer, private val shape: Shape) {
+    private val matrix = Matrix()
+    private val path = Path()
+    var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
+
+    fun draw(scope: DrawScope, target: LayoutCoordinates) {
+        val source = coordinates ?: return
+        if (!source.isAttached || !target.isAttached || layer.size == IntSize.Zero) return
+        matrix.reset()
+        target.transformFrom(source, matrix)
+        path.reset()
+        path.addOutline(shape.createOutline(source.size.toSize(), scope.layoutDirection, scope))
+        scope.withTransform({ transform(matrix) }) {
+            clipPath(path) { drawLayer(layer) }
+        }
+    }
+}
+
+@Composable
+internal fun glassMenuMaterial(
+    backdrop: GlassBackdrop,
+    shape: Shape,
+    interactive: Boolean,
+    motion: GlassMenuMotion,
+    touchMotion: GlassTouchMotion,
+    themeTintEnabled: Boolean,
+    inputTarget: ((Offset, Boolean) -> LayoutCoordinates?)? = null,
+    transitionProgress: (() -> Float)? = null,
+    parentTouchMotion: GlassTouchMotion? = null,
+    collapseBlend: (() -> Float)? = null,
+    mergeSource: GlassMenuMaterialSource? = null,
+): GlassMenuMaterial {
+    // 材质组合覆盖进入、退出和反向动画, 不按 expanded 提前释放背景。
+    backdrop.RetainWhileComposed()
+    val surface = LocalGlassMenuStyle.current.colors.surface
+    val dark = LocalGlassMenuStyle.current.isDark
+    // 固定使用 COUI RoundFrameLayout 的普通材质模式 4, 不按 HDR 状态切换。
+    val mix = if (dark) Color(0x99262626) else Color(0x99CDCDCD)
+    val blend = if (dark) Color(0x99262626) else Color(0xBFEEEEEE)
+    val themeTint = LocalGlassMenuStyle.current.themeTint
+    val blurredBackdrop = rememberGlassMenuBlur(backdrop, surface)
+    val backgroundLayer = rememberGraphicsLayer()
+    val source = remember(backgroundLayer, shape) { GlassMenuMaterialSource(backgroundLayer, shape) }
+    val density = LocalDensity.current
+    val mergeLayer = if (mergeSource != null) rememberGraphicsLayer() else null
+    val edgeFadeLayer = if (collapseBlend != null) rememberGraphicsLayer() else null
+    val edgeFadeWidth = GlassMenuDefaults.subMenuEdgeFadeWidth.value * density.density
+    val edgeFadeRadius = GlassMenuDefaults.subMenuEdgeFadeBlurRadius.value * density.density
+    val edgeFadePadding = ceil(edgeFadeWidth + 3f * edgeFadeRadius).toInt()
+    if (edgeFadeLayer != null) {
+        edgeFadeLayer.topLeft = IntOffset(-edgeFadePadding, -edgeFadePadding)
+        edgeFadeLayer.blendMode = BlendMode.DstOut
+        edgeFadeLayer.renderEffect = remember(edgeFadeRadius) {
+            BlurEffect(null, edgeFadeRadius, edgeTreatment = TileMode.Decal)
+        }
+    }
+    val edgeRadiusPx = LocalGlassMenuStyle.current.resolvedRadius.value * density.density
+    val edgeWeight = (LocalGlassMenuStyle.current.shape as? GlassShape)?.cornerWeight ?: GlassCornerWeight
+    val edge = rememberGlassMenuEdge(dark, edgeRadiusPx, edgeWeight, mix, blend)
+    val (spotlightInput, drawSpotlight) = glassMenuSpotlight(interactive, dark, inputTarget)
+    var coordinates: LayoutCoordinates? by remember { mutableStateOf(null, neverEqualPolicy()) }
+    val drawing = Modifier
+        .graphicsLayer {
+            // 显式订阅转场进度，确保动态 Shape（如二级菜单展开裁切）每帧重算轮廓
+            transitionProgress?.invoke()
+            this.shape = shape
+            clip = true
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
+        .onGloballyPositioned {
+            coordinates = it
+            source.coordinates = it
+        }
+        .drawWithContent {
+            transitionProgress?.invoke()
+            val blendProgress = collapseBlend?.invoke()?.coerceIn(0f, 1f) ?: 0f
+            // 订阅外层变换, graphicsLayer 单独更新时也重新映射背景, 避免采样跟着菜单移动。
+            val frame = motion.frame
+            val scaleX = if (parentTouchMotion == null) frame.scale * touchMotion.scaleX.value else
+                frame.scale * parentTouchMotion.scaleX.value + touchMotion.scaleX.value - 1f
+            val scaleY = if (parentTouchMotion == null) frame.scaleY * touchMotion.scaleY.value else
+                frame.scaleY * parentTouchMotion.scaleY.value + touchMotion.scaleY.value - 1f
+            val translation = frame.translation + Offset(
+                touchMotion.translationX.value + (parentTouchMotion?.translationX?.value ?: 0f),
+                touchMotion.translationY.value + (parentTouchMotion?.translationY?.value ?: 0f),
+            )
+            val target = coordinates
+            drawRect(surface)
+            if (target != null && target.isAttached && size.width > 0f && size.height > 0f &&
+                scaleX > 0f && scaleY > 0f && translation.isFinite
+            ) {
+                backgroundLayer.renderEffect = edge.renderEffect(size, density.density)
+                // 背景录制不调用 drawContent, 使用独立 Density 避免作用域密度自引用。
+                backgroundLayer.clipTo(IntSize(size.width.toInt(), size.height.toInt()))
+                backgroundLayer.record(density, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) {
+                    blurredBackdrop.draw(this, target)
+                }
+                drawLayer(backgroundLayer)
+                if (mergeLayer != null && mergeSource != null && blendProgress > 0f) {
+                    mergeLayer.record(density, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) {
+                        mergeSource.draw(this, target)
+                    }
+                    // 子底色仍不透明；尾段用父面板同位置的材质替换，避免移除时整块变色。
+                    mergeLayer.alpha = blendProgress
+                    drawLayer(mergeLayer)
+                }
+            }
+            if (!glassEffectsSupported) {
+                // 着色器里的混色跑不动，用混合模式补上：不然背后是什么颜色菜单就是什么颜色，字看不清
+                drawRect(mix, blendMode = BlendMode.Luminosity)
+                drawRect(blend, blendMode = BlendMode.Overlay)
+            }
+            if (themeTintEnabled) {
+                // 只引入页面色相, 保留材质亮度, 不让前景参与混色。
+                drawRect(themeTint, blendMode = BlendMode.Color)
+            }
+            if (edgeFadeLayer != null && blendProgress > 0f) {
+                val outline = shape.createOutline(size, layoutDirection, density)
+                edgeFadeLayer.record(
+                    density = density,
+                    layoutDirection = layoutDirection,
+                    size = IntSize(size.width.toInt() + edgeFadePadding * 2, size.height.toInt() + edgeFadePadding * 2),
+                ) {
+                    translate(edgeFadePadding.toFloat(), edgeFadePadding.toFloat()) {
+                        drawOutline(outline, Color.Black, style = Stroke(edgeFadeWidth * 2f))
+                    }
+                }
+                edgeFadeLayer.alpha = blendProgress
+                // 只擦除当前离屏背景的轮廓窄带；文字、图标和跟手光在遮罩之后绘制。
+                drawLayer(edgeFadeLayer)
+            }
+            drawContent()
+        }
+        // 跟手光仍沿用 COUI 菜单的透明前景合成, 不进入通知轮廓的背景混色链。
+        .graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
+        .drawWithContent {
+            drawSpotlight?.invoke(this)
+            drawContent()
+        }
+    return GlassMenuMaterial(drawing, spotlightInput, source)
+}

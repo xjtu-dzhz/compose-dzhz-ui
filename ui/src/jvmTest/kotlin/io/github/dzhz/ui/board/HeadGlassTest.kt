@@ -1,0 +1,115 @@
+package io.github.dzhz.ui.board
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.head.HeadContent
+import io.github.dzhz.ui.head.HeadImage
+import io.github.dzhz.ui.head.rememberHead
+import io.github.dzhz.ui.theme.DzhzTheme
+import javax.swing.SwingUtilities
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import org.jetbrains.skia.Bitmap
+
+/**
+ * 头图上的玻璃卡片：蓝色头图盖在红色壁纸上，卡片里透出来的要和旁边空隙里看到的一起渐隐。
+ * 问题和验法来自 xjtu-dzhz/dzhz#1314（JimmyWang0417）。
+ */
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
+class HeadGlassTest {
+    @Test fun frostedCardsShowTheHeadBehindThem() = check(refraction = false)
+    @Test fun refractingCardsShowTheHeadBehindThem() = check(refraction = true)
+
+    private fun check(refraction: Boolean) = SwingUtilities.invokeAndWait {
+        val clock = StandardTestDispatcher()
+        val scroll = ScrollState(0)
+        val image = mutableStateOf<HeadImage>(HeadImage.Solid(Color.Blue))
+        val layout = BoardLayout(listOf(BoardGroup("g", tiles = listOf(BoardTile("a", "a", 0f, 0f, 2f, 4f))), BoardGroup("h", "下面", tiles = List(8) { BoardTile("b$it", "b", 0f, it * 2f, 4f, 2f) })))
+        val faces = listOf("a", "b").associateWith { CardFace(it, Icons.Default.Add, it, colors = CardColors.of(Color.Gray), onClick = {}) }
+        var timeout = 0L
+        val scene = ImageComposeScene(400, 800, Density(1f), coroutineContext = clock) {
+            DzhzTheme(dark = true) {
+                timeout = LocalViewConfiguration.current.longPressTimeoutMillis
+                val look = rememberBoardLook(wallpaper = true, detail = true, refraction = refraction)
+                val head = rememberHead(scroll, image.value, refraction, look)
+                BoardScaffold(
+                    rememberBoard(layout, {}, scroll = scroll), faces, look,
+                    background = { Box(Modifier.matchParentSize().background(Color.Red)) },
+                    head = head,
+                    headContent = { width -> HeadContent(head, width) { Spacer(Modifier.height(160.dp)) } },
+                )
+            }
+        }
+        var now = 0L
+        fun frames(count: Int) = repeat(count) {
+            clock.scheduler.advanceTimeBy(16); now += 16
+            scene.render(now * 1_000_000).close()
+            clock.scheduler.runCurrent()
+        }
+        fun card(): Rect {
+            fun SemanticsNode.look(): SemanticsNode? =
+                if (config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "a" }) this else children.firstNotNullOfOrNull { it.look() }
+            return assertNotNull(scene.semanticsOwners.first().rootSemanticsNode.look()).boundsInRoot
+        }
+        /** 蓝比红多多少。 */
+        fun blue(points: List<Offset>): List<Int> = scene.render(now * 1_000_000).use { image ->
+            Bitmap.makeFromImage(image).use { bitmap -> points.map { p -> bitmap.getColor(p.x.toInt(), p.y.toInt()).let { (it and 255) - (it shr 16 and 255) } } }
+        }
+        fun send(type: PointerEventType, at: Offset) = scene.sendPointerEvent(type, at, timeMillis = now, type = PointerType.Touch)
+        /** 离左边 28 的一竖列，避开折射带和字；下面隔壁那一列是空着的，直接看到头图。 */
+        fun compare(what: String) {
+            val at = card()
+            val ys = listOf(0.2f, 0.45f, 0.7f).map { at.top + at.height * it }.filter { it > 100f }
+            val inside = blue(ys.map { Offset(at.left + 40f, it) })
+            val beside = blue(ys.map { Offset(at.right + 60f, it) })
+            for (i in ys.indices) assertTrue(
+                abs(inside[i] - beside[i]) < 90 && (abs(beside[i]) < 60 || inside[i] * beside[i] > 0),
+                "$what 折射=$refraction：卡里 $inside，旁边 $beside",
+            )
+        }
+        try {
+            frames(120)
+            assertTrue(blue(listOf(card().topLeft + Offset(40f, 40f))).single() > 60, "卡片顶上没有透出头图")
+            compare("停着")
+            scroll.dispatchRawDelta(70f); frames(10)
+            compare("滚过一截")
+            scroll.dispatchRawDelta(-70f); frames(10)
+            // 拿起来拖出头图：离开了就只透出壁纸
+            val from = card().center
+            send(PointerEventType.Press, from); frames((timeout / 16 + 3).toInt())
+            for (i in 1..20) { send(PointerEventType.Move, from + Offset(0f, 14f * i)); frames(1) }
+            assertTrue(blue(listOf(from + Offset(-40f, 280f))).single() < -60, "拖出头图后还是蓝的")
+            for (i in 19 downTo 0) { send(PointerEventType.Move, from + Offset(0f, 14f * i)); frames(1) }
+            assertTrue(blue(listOf(card().topLeft + Offset(40f, 40f))).single() > 60, "拖回头图上没有透出来")
+            send(PointerEventType.Release, from); frames(60)
+            image.value = HeadImage.None; frames(120)
+            assertTrue(blue(listOf(card().topLeft + Offset(40f, 60f))).single() < -60, "关掉头图还是蓝的")
+        } finally {
+            scene.close()
+        }
+    }
+}

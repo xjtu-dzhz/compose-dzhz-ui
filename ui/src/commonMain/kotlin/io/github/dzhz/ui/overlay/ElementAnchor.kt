@@ -1,8 +1,5 @@
 package io.github.dzhz.ui.overlay
 
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.CoroutineStart
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.spring
@@ -21,19 +18,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /*
  * 「元素变成别的东西」的通用锚点（参考 MIUIX GlassPopupAnchor）。
  *
- * 一个元素（顶栏圆钮、小岱球、课格、首页卡片……）要变成浮层 / 整页时，接手的一方需要它的三样东西：
+ * 一个元素（顶栏圆钮、日历格子、卡片……）要变成浮层 / 整页时，接手的一方需要它的三样东西：
  * 1. 位置：元素外框和可见表面的窗口矩形（[ElementAnchor.boundsInWindow] / [ElementAnchor.surfaceBoundsInWindow]）；
  * 2. 外观：元素把自己的材质、采样源、阴影、形状、内容、此刻的跟手形变交出来（[ElementAppearance]），
  *    接手方在元素那一端照着画，画出来和元素是同一张图；
@@ -42,11 +44,11 @@ import androidx.compose.ui.unit.toSize
  *    压着的那截仍由元素自己画、顶栏照常把它糊开。
  *
  * 藏与显只切一次、不淡：接手方「是否在画」和元素「是否藏着」读的是同一份状态，
- * 两边又在同一个窗口里（见 :shared:designsystem 的 `OverlayHost`），同一帧里一个出现一个消失，不会有两份叠着或一份都没有的帧。
+ * 两边又在同一个窗口里（见 [OverlayHost]），同一帧里一个出现一个消失，不会有两份叠着或一份都没有的帧。
  * 收起后如果接手方还带着速度，可以把剩下的回弹交给元素自己演完（[ElementAnchor.rebound]）。
  *
- * 同一个锚点既能驱动「元素 → 同窗口浮层」（顶栏圆钮变菜单、扫一扫覆盖层），也能驱动「元素 → 整页」
- * （首页格子放大成功能页，见 `io.github.dzhz.nav.ZoomOrigin`）。两种接手方用的是同一套东西：
+ * 同一个锚点既能驱动「元素 → 同窗口浮层」（顶栏圆钮变菜单），也能驱动「元素 → 整页」
+ * （卡片放大成功能页，见 `io.github.dzhz.ui.nav.ZoomOrigin`）。两种接手方用的是同一套东西：
  * - 位置：都读这里的坐标；
  * - 外观：浮层认 `GlassAnchorSurface` 之类，整页放大认 `ZoomFace`（卡面），都挂在 [ElementAnchor.appearance]；
  * - 藏：都是登记一份 [ElementCover]，「藏」只读它的 active，一次硬切；
@@ -54,9 +56,6 @@ import androidx.compose.ui.unit.toSize
  *   接手方自己的运动还在跑、由它逐帧给出元素该在哪（[ElementAnchor.followTransform]，整页放大的返回落位用它），
  *   或者接手方已经停了、把剩下的冲劲交给元素自己弹回去（[ElementAnchor.rebound]）。
  * 角标这类跟着元素一起藏、一起回来的附件读 [ElementAnchor.presence]（见 [anchorCompanion]）。
- *
- * 文件放在 :shared:navigation（包名仍是 ui.overlay，老的 import 不用改）：设计系统依赖导航、反过来不行，
- * 而整页放大的转场在导航里，两种接手方都得看得见这个锚点。
  */
 
 /**
@@ -65,6 +64,32 @@ import androidx.compose.ui.unit.toSize
  * 接手方按自己认得的类型取用，不认得就退回自己的画法。
  */
 interface ElementAppearance
+
+/**
+ * 能自己现画的外观：接手方只给矩形，它用自己的材质画过去，从头到尾是同一块东西在变大变小，不是贴一张录下的画面。
+ * 顶栏的玻璃圆钮就是这样（`GlassAnchorSurface`），变成菜单、变成整页都画它。
+ */
+interface ElementSurface : ElementAppearance {
+    /** 元素此刻的跟手、按压形变（绘制阶段读）：刚点完还在回弹，起点跟着它一起弹。 */
+    val transform: () -> ElementTransform
+
+    /** 里面的图标、文字，按表面大小铺满、居中。 */
+    val content: @Composable () -> Unit
+
+    /** 不带内容的表面：[size] 是元素自己的大小，画到 [frame] 给的矩形上。[frame] 在绘制阶段读，返回 null 时不画。 */
+    @Composable
+    fun Surface(size: Size, frame: () -> SurfaceFrame?)
+}
+
+/**
+ * [ElementSurface] 的一帧：此刻画到的矩形（接手方的坐标，已含元素形变）和整块的不透明度。
+ *
+ * @param corner 圆角（像素）。给了就按矩形的实际大小重新画：边和光泽粗细不变，只是这一块变大了；
+ *   不给就是按元素原大画好再缩放过去
+ * @param backing 垫在这块表面背后的颜色，不透明度是垫了几成。0 时透出后面的画面，和元素自己一样；1 时是一块实底
+ */
+@Immutable
+class SurfaceFrame(val rect: Rect, val alpha: Float, val corner: Float? = null, val backing: Color = Color.Transparent)
 
 /**
  * 元素此刻相对自己原位的形变（跟手、按压、回弹、交还时的跟飞）。
@@ -192,8 +217,11 @@ class ElementAnchor {
     /** 落地时缩的那一下，走到 1 时缩掉 [LAND_DIP]。 */
     private val dip = Animatable(0f)
 
-    private companion object {
-        const val LAND_DIP = 0.05f
+    companion object {
+        /** 给对话框的 `anchor`：这次不从点它的按钮长出来，就弹在中间。 */
+        val None = ElementAnchor()
+
+        private const val LAND_DIP = 0.05f
     }
 
     suspend fun cancelRebound() {

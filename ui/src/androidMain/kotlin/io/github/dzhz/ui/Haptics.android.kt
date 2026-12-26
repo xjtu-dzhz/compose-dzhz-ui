@@ -53,9 +53,7 @@ private class AndroidHapticsController(
     }
 
     override fun play(feel: HapticFeel) {
-        // 调用方大多在 Compose 回调 / 主线程里，但课表这类"加载完成"的成功触感是从
-        // IO 协程里触发的（见 ScheduleScreen.kt 的 paintCourses）。playViewFallback 里的
-        // View.performHapticFeedback 必须在主线程调，这里统一兜底切一下，调用方不用操心。
+        // 可能从后台线程调用（加载完成时震一下），View 的触感必须在主线程上
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Handler(Looper.getMainLooper()).post { playOnMainThread(feel) }
             return

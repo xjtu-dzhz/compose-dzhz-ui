@@ -1,54 +1,98 @@
-# compose-dzhz-ui
+# dzhz-ui
 
-Compose Multiplatform 控件库，从岱宗盒子里长出来的。以 MIUIX 的沉稳打底，加上按得动、拖得动、有光的手感。
+岱宗盒子的 Compose Multiplatform 控件库。安卓、桌面、网页和 iOS 用同一份代码，按钮、列表、弹窗、图表、周表、页面转场都有，外观和手感统一。
 
-> **这是雏形。** 源码刚从岱宗盒子搬出来，还不能直接编译，也没有发布到 Maven。现在想听的是：手感对不对，哪些值得做成库。
+A Compose Multiplatform component library for Android, desktop, web and iOS. [English docs](docs/en/guide/getting-started.md)
 
-## 先玩一下
-
-到 Releases 下载演示包（Android 12 以上）。每一样都有旧、新两个版本放在一起，里面写着新在哪、怎么试。
+> 目前是 0.1 版的开发阶段，还没有发布到 Maven，接口仍会调整。
 
 ## 有什么
 
 | | |
 | --- | --- |
-| 底部面板 | 四角贴合屏幕圆角，往下拖快慢都贴手，往上越拉越难 |
-| 对话框、月历 | 居中弹出；月历点年月换成滚轮 |
-| 大按钮 | 上沿一道柔光，按下时光从指尖漫开；可以显示提交中、完成，也可以要求按住确认 |
-| 输入框 | 没有边框，点进去上沿亮起一道光，出错时轻轻一晃 |
-| 顶部消息条 | 按住停住不走，往上甩掉，可以带撤销 |
-| 滑杆、切换条、筛选胶囊 | 按住会变形，块跟着手指走 |
-| 弹出菜单 | 从按钮长出来，收起时聚成水滴再归位 |
-| 玻璃底栏 | 拖动时只有滑块变形，整条不晃 |
-| 底栏换页 | 渐隐换页，可以左右滑，不和页内的切换条打架 |
-| 一镜到底 | 卡片放大成页面，返回跟手，滑一半可以反悔 |
-| 下拉刷新 | 一根细线越拉越弯，弯成环就够了；松手前往回推可以反悔 |
-| 左滑操作 | 露出胶囊按钮，滑到底直接执行，一次只开一行 |
-| 图表 | 按住或横着划看数，没有坐标轴和气泡 |
-| 字母索引 | 手指附近的字母像水波一样让开 |
-| 弹性头图 | 下拉放大，上滑慢半拍 |
-| 内容变换 | 旧内容糊着让开，新内容由糊变清 |
-| 卡片光影 | 一片卡片共用一束光，按一张，紧挨着的也沾到一点 |
-| 流光 | 全屏动态背景，给只见一次的时刻用 |
+| 按钮与选择 | 按钮、开关、滑杆、分段切换、胶囊、日期、取色、投票、点赞 |
+| 输入 | 输入框、搜索、消息输入条、按住说话 |
+| 列表 | 设置行、消息行、日程行、排名、站点线、左滑、拖动排序、多选、周表 |
+| 弹窗与菜单 | 底部面板、对话框、下拉菜单、长按预览、消息条，都能从点的地方长出来 |
+| 页面 | 页面骨架、主列表、底栏和侧栏、卡片放大成页面、跟手返回、宽屏分栏 |
+| 玻璃 | 底栏、顶栏、菜单和卡片的玻璃材质，画不动的设备自动换成实底 |
+| 图表与媒体 | 走势图、圆环、热力格、看大图、二维码板、视频控制 |
+| 卡片板 | 能拖动、改大小、分组的主页卡片 |
+| 动效与主题 | 内容替换、流光、逐字出现、明暗切换、整套换肤 |
 
-## 几条规矩
+每个控件都有说明和可以直接操作的演示，见 `docs/`。设计上的取舍写在[设计原则](docs/guide/design.md)。
 
-- 快慢都要跟手：阻力只看拖了多远，不看拖了多快。
-- 会误触、要精确的长条（播放进度）不加弹跳。
-- 变形只给手指按着的那一小块，不让整条跟着晃。
-- 动态背景只给难得一见的时刻，天天看的页面不铺。
+## 开始使用
+
+把源码放到应用旁边，在应用的 `settings.gradle.kts` 里：
+
+```kotlin
+includeBuild("../compose-dzhz-ui")
+```
+
+然后像普通依赖一样写：
+
+```kotlin
+commonMain.dependencies {
+    implementation("io.github.dzhz:ui:0.1.0")
+    implementation("io.github.dzhz:markdown:0.1.0") // 要显示 Markdown、公式、代码时
+}
+```
+
+最外面包两层就能用：
+
+```kotlin
+@Composable
+fun App() = DzhzTheme {
+    GlassWindow(glass = glassEffectsSupported) {
+        PageScaffold("行李清单") { page ->
+            PageList(contentPadding = PaddingValues(top = page.top, bottom = 24.dp)) { … }
+        }
+    }
+}
+```
+
+其他接法和各平台入口见[开始使用](docs/guide/getting-started.md)。
 
 ## 平台
 
-目标是 Android、iOS、桌面、网页和鸿蒙。目前这些新控件只在 Android 真机上试过，桌面端跑过自动测试，iOS、网页和鸿蒙还没有验证。
+| 平台 | 要求 | 验证情况 |
+| --- | --- | --- |
+| 安卓 | 12（API 31）起，玻璃和光效从 15 起 | 真机使用中 |
+| 桌面 | JVM 21，Windows、macOS、Linux | 自动测试在这里跑 |
+| 网页 | Wasm，玻璃需要硬件加速的 WebGL 2 | 官网演示 |
+| iOS | arm64 真机和模拟器 | 能编译，还没有在真机上用过 |
+
+## 展示应用
+
+`demo` 是一份完整的示例应用：首页卡片板、行程、控件目录、设置，几个平台用同一份界面。
+
+```bash
+./gradlew :demo:run                          # 桌面
+./gradlew :demo-android:installDebug         # 安卓
+./gradlew :demo:wasmJsBrowserDevelopmentRun  # 网页
+cd demo-ios && xcodegen && open DzhzDemo.xcodeproj  # iOS，需要 Mac
+```
+
+官网在本机看：
+
+```bash
+./gradlew :demo:wasmJsBrowserDistribution
+cd docs && npm install && npm run demo && npm run dev
+```
 
 ## 目录
 
-- `ui/`：控件源码
-- `sample/`：演示包源码，`old/` 里是用来对比的旧样子
-- `apk-source/`：演示包对应的完整源码，见里面的说明
-- `TODO.md`：离能用还差什么
+- `ui/`：主库，包名 `io.github.dzhz.ui`
+- `markdown/`：Markdown、公式、代码高亮，单独引用
+- `demo/`、`demo-android/`、`demo-ios/`：展示应用和官网里的演示
+- `docs/`：官网，中英文
+- `TODO.md`：接下来做什么
+
+## 参与
+
+提问题和建议用 [Issues](https://github.com/xjtu-dzhz/compose-dzhz-ui/issues)。改控件前先看[设计原则](docs/guide/design.md)，新增控件要同时有演示和中英文说明，写法见 [docs/WRITING.md](docs/WRITING.md)。测试用 `./gradlew :ui:jvmTest`。
 
 ## 许可证
 
-GPL-3.0，其中 `ui/glass/coui` 目录下的文件是 MPL 2.0。各部分的来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+GPL-3.0，其中 `ui/glass/live`、`ui/glass/menu` 两个目录是 MPL 2.0。各部分的来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

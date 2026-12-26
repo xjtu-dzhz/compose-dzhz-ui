@@ -1,10 +1,7 @@
 package io.github.dzhz.ui
 
-import androidx.compose.foundation.layout.Spacer
+import io.github.dzhz.ui.controls.Icon
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,9 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import io.github.dzhz.platform.keyValueStore
-import io.github.dzhz.ui.components.SwitchPreference
-import top.yukonga.miuix.kmp.basic.Icon
+import io.github.dzhz.ui.controls.Glyphs
+import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.platform.keyValueStore
 
 /*
  * 触感反馈。一下操作只震一次：`combinedClickable`（[io.github.dzhz.ui.input.appCombinedClickable]）的长按自带一次，
@@ -28,7 +25,7 @@ private const val KEY_ENABLED = "enabled"
 /** `android.media.AudioManager.RINGER_MODE_SILENT` 的字面值；commonMain 不认识 AudioManager。 */
 private const val RINGER_MODE_SILENT = 0
 
-/** 触感总开关的偏好存储，独立于 `CredentialStore`（那是热点文件，不在这里碰）。 */
+/** 触感总开关，存在应用给的 [UiStore] 里。 */
 object HapticsPrefs {
     private fun store() = keyValueStore(PREFS_NAME)
 
@@ -68,7 +65,7 @@ internal abstract class SemanticHaptics : HapticsController {
 
 /**
  * 此刻让不让震：设置里的「触感反馈」开着，手机也没静音。每次要震之前现问。
- * [rememberHaptics] 和 `LocalHapticFeedback`（长按、拖动、miuix 控件走它）都先过这一道。
+ * [rememberHaptics] 和 `LocalHapticFeedback`（长按、拖动走它）都先过这一道。
  */
 @Composable
 internal expect fun rememberHapticsAllowed(): () -> Boolean
@@ -87,18 +84,16 @@ fun HapticsSettingItem() {
             enabled = it
             HapticsPrefs.setEnabled(it)
         },
-        title = "触感反馈",
+        title = LocalUiWords.current.haptics,
         startAction = { HapticsSettingIcon() },
     )
 }
 
 /**
- * 与设置页其余行一致的纯图标：24dp、不带圆底、直接填调色板里的粉色
- * （与设置页同一套固定色，不跟主题色——主题色设成黑色时这里会变成一颗灰黑图标）。
+ * 图标 24dp、不带圆底，固定用粉色，不跟主题色。
  */
 @Composable
 private fun HapticsSettingIcon() {
     val color = Color(0xFFEC407A)
-    Icon(Icons.Default.Vibration, contentDescription = null, modifier = Modifier.size(24.dp), tint = color)
-    Spacer(Modifier.width(16.dp))
+    Icon(Glyphs.Vibration, contentDescription = null, modifier = Modifier.size(24.dp), tint = color)
 }

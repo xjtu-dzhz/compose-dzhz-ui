@@ -141,7 +141,7 @@ internal object RoundSheetGeometry {
         return RUBBER / (k * k)
     }
 
-    /** 往下拖过这么多就收起，矮面板按自己的高度算；甩得比 [DISMISS_FLING_DP] 快也收起。和 MIUIX 底部弹窗一样。 */
+    /** 往下拖过这么多就收起，矮面板按自己的高度算；甩得比 [DISMISS_FLING_DP] 快也收起。 */
     private const val DISMISS_DP = 150f
     private const val DISMISS_SHARE = 0.4f
     private const val DISMISS_FLING_DP = 800f

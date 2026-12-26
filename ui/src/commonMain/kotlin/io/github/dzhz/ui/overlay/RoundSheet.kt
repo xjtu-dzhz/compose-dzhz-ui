@@ -1,13 +1,7 @@
 package io.github.dzhz.ui.overlay
 
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.text.style.TextAlign
-import io.github.dzhz.ui.components.LocalPageVisible
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.BoxScope
+import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateTo
@@ -16,11 +10,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.verticalDrag
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,12 +34,14 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,25 +60,32 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import io.github.dzhz.platform.LocalWindowCornerRadiusPx
-import io.github.dzhz.ui.components.LayerColors
-import io.github.dzhz.ui.components.OnSheet
-import io.github.dzhz.ui.components.addContinuousRoundRect
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.dzhz.ui.LocalUiWords
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
+import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.surface.OnSheet
+import io.github.dzhz.ui.surface.addContinuousRoundRect
+import io.github.dzhz.ui.theme.Corners
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.CoroutineScope
@@ -89,8 +93,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 圆角底部面板：四周留一道边浮在屏幕底部，下面两角跟着屏幕自己的圆角走。
@@ -103,6 +105,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * @param halfFirst 内容高时先停在大半屏。底部有固定按钮的、一打开就要打字的给 false，不然按钮在屏幕外面
  * @param sideMargin 内容离面板左右边多远；内容自己带边距的给 0
  * @param dim 背后要不要压暗
+ * @param onClosed 收起演完了。要看到收起的过程，得让它留在组合里、改 [show]
  */
 @Composable
 fun RoundSheet(
@@ -116,6 +119,7 @@ fun RoundSheet(
     backgroundColor: Color = LayerColors.sheet,
     sideMargin: Dp = 20.dp,
     dim: Boolean = true,
+    onClosed: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val state = remember { RoundSheetState() }
@@ -130,8 +134,14 @@ fun RoundSheet(
         state.halfFirst = halfFirst
         state.requestDismiss = { dismiss() }
     }
-    LaunchedEffect(show) { if (show) state.open() else state.close() }
-    TrackOpenDrawer(show, separateWindow = ownWindow)
+    val closed by rememberUpdatedState(onClosed)
+    LaunchedEffect(show) {
+        if (show) state.open() else if (state.present) {
+            state.close()
+            closed()
+        }
+    }
+    TrackOpenSheet(show, separateWindow = ownWindow)
     if (!show && !state.present) return
     // 覆盖层在窗口根部，页面切走了它不会跟着走
     if (!LocalPageVisible.current.value) return
@@ -142,8 +152,43 @@ fun RoundSheet(
             OverlayHost { SheetLayer(state, show, allowDismiss, Color.Transparent, { dismiss() }, panel) }
         }
     } else {
-        SheetLayer(state, show, allowDismiss, if (dim) MiuixTheme.colorScheme.windowDimming else Color.Transparent, { dismiss() }, panel)
+        SheetLayer(state, show, allowDismiss, if (dim) DzhzTheme.colors.scrim else Color.Transparent, { dismiss() }, panel)
     }
+}
+
+/**
+ * 看的是「某一项」时用这一种：[item] 给了就打开，变成 null 就收起，收完之前标题和内容一直是刚才那一项，不会空掉。
+ * 其余参数同上面那种。
+ */
+@Composable
+fun <T : Any> RoundSheet(
+    item: T?,
+    onDismissRequest: () -> Unit,
+    title: (T) -> String? = { null },
+    summary: (T) -> String? = { null },
+    modifier: Modifier = Modifier,
+    allowDismiss: Boolean = true,
+    halfFirst: Boolean = true,
+    backgroundColor: Color = LayerColors.sheet,
+    sideMargin: Dp = 20.dp,
+    dim: Boolean = true,
+    onClosed: () -> Unit = {},
+    content: @Composable (T) -> Unit,
+) {
+    val shown = rememberShownItem(item)
+    RoundSheet(
+        show = item != null, onDismissRequest = onDismissRequest, title = shown?.let(title), summary = shown?.let(summary), modifier = modifier, allowDismiss = allowDismiss,
+        halfFirst = halfFirst, backgroundColor = backgroundColor, sideMargin = sideMargin, dim = dim, onClosed = onClosed,
+    ) { if (shown != null) content(shown) }
+}
+
+/** [item] 是 null 时给上一次的：收起还没演完，里面得照旧画着。 */
+@Composable
+internal fun <T : Any> rememberShownItem(item: T?): T? {
+    val last = remember { arrayOfNulls<Any>(1) }
+    if (item != null) last[0] = item
+    @Suppress("UNCHECKED_CAST")
+    return last[0] as T?
 }
 
 @Composable
@@ -156,6 +201,8 @@ private fun SheetLayer(
     panel: @Composable BoxScope.() -> Unit,
 ) {
     val back = remember(state) { state.backGesture() }
+    // 问过以后还开着：调用方没答应，回到原来那一档
+    LaunchedEffect(state.asked) { if (state.asked > 0 && show) back.onCancelled() }
     OverlayLayer(
         interactive = show,
         scrim = { scrim.copy(alpha = scrim.alpha * state.scrimFraction) },
@@ -184,7 +231,7 @@ private fun RoundSheetPanel(
     val ime = WindowInsets.ime
     val shape = remember(state) { RoundSheetShape(state) }
     val connection = remember(state) { state.nestedScrollConnection() }
-    val pane = title ?: "弹层"
+    val pane = title ?: LocalUiWords.current.sheet
     Layout(
         content = {
             Column(
@@ -204,6 +251,8 @@ private fun RoundSheetPanel(
                     }
                     // 底色铺到面板此刻的高度：内容刚变矮时面板还高一点，不能露出后面
                     .drawBehind { drawRect(backgroundColor, size = Size(size.width, state.frame?.naturalHeight ?: size.height)) }
+                    // 挂在位移里面：面板往下走，按的位置跟着它算
+                    .closingInert(show)
                     .semantics { paneTitle = pane }
                     .overlayInitialFocus(show)
                     .pointerInput(state) {
@@ -246,7 +295,7 @@ private fun RoundSheetPanel(
                     Text(
                         title,
                         Modifier.align(Alignment.CenterHorizontally).padding(start = 24.dp, end = 24.dp, bottom = if (summary == null) 14.dp else 6.dp),
-                        style = MiuixTheme.textStyles.title4,
+                        style = DzhzTheme.type.title,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -254,8 +303,8 @@ private fun RoundSheetPanel(
                     Text(
                         summary,
                         Modifier.align(Alignment.CenterHorizontally).padding(start = 24.dp, end = 24.dp, bottom = 14.dp),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = DzhzTheme.type.small,
+                        color = DzhzTheme.colors.muted,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -269,7 +318,7 @@ private fun RoundSheetPanel(
         val width = constraints.maxWidth
         val bottom = constraints.maxHeight - ime.getBottom(this)
         val available = (bottom - topInset.getTop(this)).coerceAtLeast(1)
-        val panelWidth = minOf(width, MorphSheetDefaults.MaxWidth.roundToPx())
+        val panelWidth = minOf(width, ElementSheetDefaults.MaxWidth.roundToPx())
         val placeable = measurables.single().measure(Constraints(panelWidth, panelWidth, 0, available))
         val wide = panelWidth < width
         layout(width, constraints.maxHeight) {
@@ -300,7 +349,7 @@ internal fun SheetHandle() {
     val long by animateFloatAsState(
         target, if (held) spring(0.55f, 260f, 0.001f) else spring(0.75f, 520f, 0.001f),
     )
-    val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val color = DzhzTheme.colors.muted
     Spacer(
         Modifier
             .fillMaxWidth()
@@ -442,6 +491,7 @@ internal class RoundSheetState {
 
     suspend fun open() {
         present = true
+        dragging = false
         // 先量出高度再滑上来
         val detents = snapshotFlow { place }.first { it != null }!!.detents
         opened = true
@@ -458,6 +508,8 @@ internal class RoundSheetState {
     }
 
     fun beginDrag() {
+        // 正在收起：不接，不然收到一半被拽住，又没人来收尾
+        if (!opened) return
         job?.cancel()
         dragging = true
         // 回落途中又抓住：从此刻看得见的位置接着拖
@@ -469,6 +521,7 @@ internal class RoundSheetState {
     /** 往上为正。 */
     fun dragBy(delta: Float) {
         if (!dragging) beginDrag()
+        if (!dragging) return
         val pull = pull ?: return
         raw += delta
         rise = pull.resist(raw).coerceAtLeast(0f)
@@ -487,7 +540,10 @@ internal class RoundSheetState {
             else RoundSheetGeometry.settle(raw.coerceAtLeast(0f), speed, from, detents, allowDismiss, density)
         val own = speed * (pull?.give(raw) ?: 1f)
         velocity = own
-        if (stop == 0f) requestDismiss() else animate(stop, own, byHand = true)
+        if (stop == 0f) {
+            requestDismiss()
+            asked++
+        } else animate(stop, own, byHand = true)
     }
 
     private fun animate(to: Float, speed: Float, byHand: Boolean = false) {
@@ -521,6 +577,10 @@ internal class RoundSheetState {
         velocity = 0f
     }
 
+    /** 返回手势确认、拖下去松手，问过调用方几次「关吗」。 */
+    var asked by mutableIntStateOf(0)
+        private set
+
     fun backGesture() = object : OverlayBackGesture {
         override fun onStarted() {
             job?.cancel()
@@ -537,6 +597,7 @@ internal class RoundSheetState {
 
         override fun onCommitted(velocity: Float) {
             this@RoundSheetState.velocity = -velocity * BACK_REACH * backFrom
+            asked++
         }
     }
 
@@ -593,7 +654,7 @@ private class RoundSheetShape(private val state: RoundSheetState) : Shape {
 }
 
 internal object RoundSheetDefaults {
-    val TopCorner = 38.dp
+    val TopCorner = Corners.Sheet
 
     /** 读不到屏幕圆角时下面两角用它。 */
     val BottomCorner = 32.dp

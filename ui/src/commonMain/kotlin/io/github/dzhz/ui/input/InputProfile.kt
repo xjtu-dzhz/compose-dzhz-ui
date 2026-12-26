@@ -5,14 +5,11 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
-import io.github.dzhz.ui.components.SinkGlowFeedback
+import io.github.dzhz.ui.surface.SinkGlowFeedback
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /**
- * 界面按哪种输入方式定手感（#1060）。页面不判断平台，只在组件里读 [LocalInputProfile]。
+ * 界面按哪种输入方式定手感。页面不判断平台，只在组件里读 [LocalInputProfile]。
  *
  * [Pointer] 只是多出键鼠的操作方式并缩短动效，触屏手势照样能用：带触摸屏的电脑、手机浏览器也走这一档。
  */
@@ -37,16 +34,10 @@ val LocalInputProfile = staticCompositionLocalOf { InputProfile.Touch }
 /** 本平台的档位：桌面、Web 为指针，安卓为触屏。 */
 expect val platformInputProfile: InputProfile
 
-/** 可点卡片的按压形变：触屏下沉，指针不形变、只有底色变化。直接用 [PressableCard][io.github.dzhz.ui.components.PressableCard] 就都有了。 */
+/** 可点元素的按压：触屏是下沉加变暗（[SinkGlowFeedback]），指针用全局的悬停 / 按压底色。都按节点的裁剪画，圆角元素先 `clip`。卡片里的一行 [sink] 给 false，下沉会露出上下两行之间的缝。 */
 @Composable
-internal fun appPressFeedbackType(): PressFeedbackType =
-    if (LocalInputProfile.current.isPointer) PressFeedbackType.None else PressFeedbackType.Sink
-
-/** 可点元素的按压：触屏是下沉加指尖光（[SinkGlowFeedback]），指针用全局的悬停 / 按压底色。都按节点的裁剪画，圆角元素先 `clip`。 */
-@Composable
-fun appSinkFeedback(): Indication {
+fun appSinkFeedback(sink: Boolean = true): Indication {
     if (LocalInputProfile.current.isPointer) return LocalIndication.current
     val dark = LocalIsDarkTheme.current
-    val light = if (dark) Color.White else MiuixTheme.colorScheme.primary
-    return remember(dark, light) { SinkGlowFeedback(light, dark) }
+    return remember(dark, sink) { SinkGlowFeedback(dark, sink) }
 }

@@ -1,15 +1,11 @@
 package io.github.dzhz.ui.overlay
 
-import androidx.compose.foundation.interaction.HoverInteraction
-import io.github.dzhz.ui.components.pressScaleSpec
-import io.github.dzhz.ui.components.PressTiming
-import io.github.dzhz.ui.input.LocalInputProfile
-import io.github.dzhz.ui.input.appCombinedClickable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -55,6 +51,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
+import io.github.dzhz.ui.input.LocalInputProfile
+import io.github.dzhz.ui.input.appCombinedClickable
+import io.github.dzhz.ui.motion.pressScaleSpec
+import io.github.dzhz.ui.motion.smooth
+import io.github.dzhz.ui.surface.PressTiming
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.Job
@@ -62,23 +63,23 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /*
- * 「元素长成对话框 / 弹层」的元素一端：一套来源 API、一种外观，[MorphDialog] 和 [MorphSheet] 共用。
+ * 「元素长成对话框 / 弹层」的元素一端：一套来源 API、一种外观，[RoundDialog] 和 [ElementSheet] 共用。
  *
  * 元素用 [rememberMorphSource] 建一个来源，外层挂 [morphSource]（带点击、按压缩放与压暗）或 [morphAnchor]（只报位置、交外观，
  * 点击由元素自己的组件接），再用 [Publish] 交出轮廓（上下圆角、是否平滑圆角）、所在那块底的颜色、装饰，
  * 以及可选的「底 + 内容」两份组合层。交出去的是一份 [MorphAppearance]：
- * - 给了「底 + 内容」（课格、课程卡）：接手方按此刻的外框重排底（跟着长大）、按元素原尺寸画内容，元素自己也用这两份画自己；
+ * - 给了「底 + 内容」（日历格子、卡片）：接手方按此刻的外框重排底（跟着长大）、按元素原尺寸画内容，元素自己也用这两份画自己；
  * - 没给（列表行、按钮、普通卡片）：元素每帧把自己这一层录下来（[MorphAppearance] 里的那份 GraphicsLayer），
  *   接手方在元素那一端画录下来的这一层，和元素逐像素一样（含按压态、涟漪）。
  * 所以挂了来源修饰符的元素**总能**交出外观，接手方总能在打开那一帧硬切藏起元素；
  * 锚点上没有 [MorphAppearance] 时（例如只挂了 elementAnchor），接手方不从元素长出来，改走普通的入场，不会盖在元素上淡入。
  *
- * 两头共享的那一行字（课名、消息标题、按钮文字 → 对话框 / 色块标题）用 [rememberMorphSharedText]：
+ * 两头共享的那一行字（名称、消息标题、按钮文字 → 对话框 / 色块标题）用 [rememberMorphSharedText]：
  * 变形途中由接手方统一画，从元素里的位置和字号一路插值到标题，两份换手时透明度之和恒为 1。
  */
 
 /**
- * 元素交出来的外观（[MorphDialog]、[MorphSheet] 都认它）。由 [MorphSource] 持有、[Publish] 更新，各字段都是状态。
+ * 元素交出来的外观（[RoundDialog]、[ElementSheet] 都认它）。由 [MorphSource] 持有、[Publish] 更新，各字段都是状态。
  */
 @Stable
 class MorphAppearance internal constructor(
@@ -104,7 +105,7 @@ class MorphAppearance internal constructor(
         internal set
 
     /**
-     * 元素的圆角是不是 miuix 的平滑圆角（G2，miuix Card 的 squircleSurface 就是）：
+     * 元素的圆角是不是平滑圆角（[SmoothRoundedShape]）：
      * 是的话接手方从同一条曲线起步；自己 `clip(RoundedCornerShape)` 的元素是圆弧，传 false。
      */
     var smoothCorners by mutableStateOf(false)
@@ -126,7 +127,7 @@ class MorphAppearance internal constructor(
         internal set
 
     /**
-     * 压在元素上面、但不是元素自己画的那一层（课表网格的当前时间线、好友课虚线框），
+     * 压在元素上面、但不是元素自己画的那一层（日历上的当前时间线），
      * 按元素自己的坐标（左上角为原点、不含按压缩放）画；接手方把它和元素的内容一起带走。null = 没有。
      */
     var decoration: (DrawScope.() -> Unit)? by mutableStateOf(null)
@@ -165,7 +166,7 @@ class MorphSourceTracker {
 
 /**
  * 页面提供它，里面没有自带锚点的来源（[rememberMorphSource] 不传 anchor）才报位置、交外观；
- * 不提供（例如宽屏点课不弹层）时这些元素照常画、什么都不交。
+ * 不提供（例如宽屏点一下不弹层）时这些元素照常画、什么都不交。
  */
 val LocalMorphSourceTracker = staticCompositionLocalOf<MorphSourceTracker?> { null }
 
@@ -242,7 +243,7 @@ class MorphSource internal constructor(
     /** 这个元素交出去的外观（用 [Publish] 填轮廓、底色、组合层）。 */
     val appearance: MorphAppearance = MorphAppearance(layer, transform, highlight) { viewportHolder?.boundsInWindow }
 
-    /** 点击由元素自己的组件接时（miuix Card 的 onClick）包一层：先把自己登记成「刚点的那个」。 */
+    /** 点击由元素自己的组件接时（例如 `SolidCard` 的 onClick）包一层：先把自己登记成「刚点的那个」。 */
     fun clickHandler(onClick: () -> Unit): () -> Unit = {
         val t = tracker
         if (t != null) t.tap(anchor, onClick) else onClick()
@@ -250,7 +251,7 @@ class MorphSource internal constructor(
 }
 
 /**
- * @param anchor 元素的锚点（例如 `rememberElementAnchor()`，调用方拿它去开 [MorphDialog]）；
+ * @param anchor 元素的锚点（例如 `rememberElementAnchor()`，调用方拿它去开 [RoundDialog]）；
  *   null 时只在页面提供了 [LocalMorphSourceTracker] 时自己建一个（点击时登记成「刚点的那个」，接手方从 tracker 取）。
  * @param pressedScale 按下时缩到多少（1 = 不缩）。
  * @param highlight 按下时整块盖一层这个颜色（缓缓压暗、松手慢慢退，和全局的按压反馈同一条节奏）；null = 不压暗。
@@ -286,7 +287,7 @@ fun rememberMorphSource(
     }
 }
 
-/** 按压压暗的进度（0~1）：缓缓压下、松手慢慢退，轻点也至少压到一半再退（同全局的 SlowPressIndication）。 */
+/** 按压压暗的进度（0~1）：缓缓压下、松手慢慢退，轻点也至少压到一半再退。 */
 @Composable
 private fun rememberPressHighlight(interaction: MutableInteractionSource): State<Float> {
     val level = remember(interaction) { Animatable(0f) }
@@ -379,14 +380,14 @@ fun Modifier.morphSource(
     )
 
 /**
- * 只报位置、交外观，被接手时藏起来，不接点击：点击和按压反馈照元素自己的组件原来的样子（例如 miuix Card 的 onClick，
+ * 只报位置、交外观，被接手时藏起来，不接点击：点击和按压反馈照元素自己的组件原来的样子（例如 `SolidCard` 的 onClick，
  * 用 [MorphSource.clickHandler] 包一层）。这样的元素没有交出可复刻的按压缩放 / 压暗——
  * 按压反馈要是看得见的就用 [morphSource]；元素自己的指示（涟漪、下沉）画在录下来的那一层里，也会被带走。
  */
 fun Modifier.morphAnchor(source: MorphSource): Modifier = morphSourceNode(source, pressFeedback = false)
 
 /**
- * 简写：用调用方自己的锚点（拿去开 [MorphDialog] / [MorphSheet] 的那个）建来源、交外观、挂上 [morphAnchor]。
+ * 简写：用调用方自己的锚点（拿去开 [RoundDialog] / [ElementSheet] 的那个）建来源、交外观、挂上 [morphAnchor]。
  * 元素没有单独的组合层，接手方画它每帧录下来的那一层。
  */
 @Composable
@@ -454,7 +455,7 @@ private fun Modifier.morphSourceNode(source: MorphSource, pressFeedback: Boolean
 }
 
 /**
- * 两头共享的那一行字（课名、消息标题、按钮文字）：元素里那一份和接手方标题那一份各挂一个，
+ * 两头共享的那一行字（名称、消息标题、按钮文字）：元素里那一份和接手方标题那一份各挂一个，
  * 把 [modifier] 和 [onTextLayout] 交给那个 Text。平时什么都不做；变形途中这一行由接手方统一画，
  * 从元素里的位置和字号一路插值到标题的位置和字号（整层缩放、不重新排版），全程看得见。
  */
@@ -475,7 +476,7 @@ class MorphSharedText internal constructor(slot: MorphTextSlot?, hidden: (() -> 
 }
 
 /**
- * 接手方组合的那份内容里的共享字（课格 / 卡片交出的「内容」组合层、色块标题）：只在接手方里登记，平时什么都不做。
+ * 接手方组合的那份内容里的共享字（日历格子 / 卡片交出的「内容」组合层、色块标题）：只在接手方里登记，平时什么都不做。
  */
 @Composable
 fun rememberMorphSharedText(): MorphSharedText {
@@ -637,12 +638,7 @@ internal fun DrawScope.textSizeOf(layout: TextLayoutResult): Float {
 }
 
 /** 共享字两份换手（元素那份 → 标题那份）：两份透明度之和恒为 1。 */
-internal fun sharedTitleSwap(progress: Float): Float = morphSmoothStep((progress - 0.1f) / 0.3f)
+internal fun sharedTitleSwap(progress: Float): Float = smooth((progress - 0.1f) / 0.3f)
 
-internal fun morphSmoothStep(t: Float): Float {
-    val x = t.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
-}
-
-// 按压压暗：和全局按压反馈（ui.components.SlowPressIndication）同一个深度，节奏见 PressTiming
+// 按压压暗：节奏见 PressTiming
 private const val PressHighlightAlpha = 0.08f

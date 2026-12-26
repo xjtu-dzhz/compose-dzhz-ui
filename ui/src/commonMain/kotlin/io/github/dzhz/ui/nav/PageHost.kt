@@ -1,0 +1,185 @@
+package io.github.dzhz.ui.nav
+
+import io.github.dzhz.ui.theme.DzhzTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.FrameRateCategory
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.preferredFrameRate
+import io.github.dzhz.ui.page.LocalEnterAnimations
+import io.github.dzhz.ui.page.LocalPageSettling
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.PageSignal
+import io.github.dzhz.ui.page.excludeFromPageText
+import io.github.dzhz.ui.surface.LayerColors
+import kotlin.reflect.KClass
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
+
+/**
+ * 整个应用的页面：栈底一页用 [rootPage] 登记，其余用 [page]。从卡片、圆钮打开的页从那一块长大，返回收回去；
+ * 在页面里右滑也能返回，跟手、可以反悔。
+ *
+ * 转场途中的页不接触摸、不演入场，被盖住的页算看不见（见 [LocalPageVisible]）、跟着往后退，都在这里。
+ * 压栈时要先调 [ExpandOrigins.onPush]。
+ *
+ * @param screenCornerPx 屏幕圆角，页面放大到全屏时四角和它接上
+ * @param canSwipeBack 顶上那页能不能在页内右滑返回；横滑归页面自己用的（翻页、网页）给 false，系统的边缘返回照常
+ */
+@Composable
+fun PageHost(
+    backStack: PageStack,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    screenCornerPx: Float = 0f,
+    canSwipeBack: () -> Boolean = { true },
+    pages: PageEntries.(expand: (KClass<out PageRoute>) -> PageTransition) -> Unit,
+) {
+    val expand = rememberExpandTransitions(screenCornerPx)
+    Box(modifier.fillMaxSize().swipeBack { backStack.size > 1 && canSwipeBack() }) {
+        NavDisplay(backStack = backStack, onBack = onBack) { pages(expand) }
+        ExpandOverlay(screenCornerPx)
+    }
+}
+
+/** 登记栈底的主界面。[seeThrough] 是背景透出系统壁纸时用：被盖住时整页淡掉，不然会透过上面那页看见它。 */
+inline fun <reified T : PageRoute> PageEntries.rootPage(
+    backStack: PageStack,
+    seeThrough: Boolean = false,
+    noinline content: @Composable () -> Unit,
+) = entry<T> { RootPageFrame(backStack, seeThrough, content) }
+
+/**
+ * 登记一种页面。[background] 铺满、不跟着内容往后退；[behind] 是内容缩小后露出来的底色，自己画了背景就给 [Color.Unspecified]。
+ */
+inline fun <reified T : PageRoute> PageEntries.page(
+    transition: PageTransition,
+    noinline behind: @Composable () -> Color = { DzhzTheme.colors.page },
+    noinline background: @Composable BoxScope.() -> Unit = {},
+    noinline content: @Composable (T) -> Unit,
+) = entry<T>(transition = transition, swipeDismiss = NavSwipeDirection.None) { route ->
+    PageFrame(T::class, behind(), background) { content(route) }
+}
+
+/** 放大转场按页面类型缓存：每次重组换新对象会让页面跟着重跑。 */
+@Composable
+fun rememberExpandTransitions(screenCornerPx: Float): (KClass<out PageRoute>) -> PageTransition {
+    val made = remember(screenCornerPx) { mutableMapOf<KClass<out PageRoute>, PageTransition>() }
+    return { type -> made.getOrPut(type) { expandFromOrigin(type, screenCornerPx) } }
+}
+
+/** [page] 给页面套的那一层；自己写导航宿主时直接用。 */
+@Composable
+fun PageFrame(
+    type: KClass<out PageRoute>,
+    behind: Color = DzhzTheme.colors.page,
+    background: @Composable BoxScope.() -> Unit = {},
+    content: @Composable () -> Unit,
+) = StableNavScope {
+    val scope = LocalNavTransitionScope.current
+    // 小于 0 是正在进出，大于 0 是被上面的页盖住
+    val settling by remember(scope) { derivedStateOf { scope.relativeDepth < -0.001f } }
+    val covered by remember(scope) { derivedStateOf { scope.relativeDepth > 0.001f } }
+    val outerEnter = LocalEnterAnimations.current
+    val outerVisible = LocalPageVisible.current
+    // 只换信号里的值，不换 Local 的值，见 PageSignal
+    val enter = remember(scope, outerEnter) { PageSignal { !settling && outerEnter.value } }
+    val moving = remember(scope) { PageSignal { settling } }
+    val visible = remember(scope, outerVisible) { PageSignal { outerVisible.value && !covered } }
+    CompositionLocalProvider(LocalEnterAnimations provides enter, LocalPageSettling provides moving, LocalPageVisible provides visible) {
+        // 转场只改画出来的样子，命中区域还是整屏原位：不拦的话，页面缩回卡片的路上点屏幕会点中它原位置上的按钮
+        Box(Modifier.fillMaxSize().swallowTouches { settling }) {
+            RecedePage({ Recede.ofPage(type, scope.relativeDepth) }) {
+                Box(Modifier.fillMaxSize(), content = background)
+                RecedingContent(Modifier.fillMaxSize(), behind) { content() }
+            }
+        }
+    }
+}
+
+/** [rootPage] 给主界面套的那一层：被盖住时算看不见，按盖住的深度压暗。内容用 [RecedingContent] 包着的部分跟着往后退。 */
+@Composable
+fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @Composable () -> Unit) = StableNavScope {
+    val scope = LocalNavTransitionScope.current
+    // 上面的页缩回去时还算盖着，落定才恢复
+    val covered by remember(scope) { derivedStateOf { scope.relativeDepth > 0.001f } }
+    val outerVisible = LocalPageVisible.current
+    val visible = remember(scope, backStack, outerVisible) { PageSignal { outerVisible.value && backStack.size <= 1 && !covered } }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { if (seeThrough) alpha = 1f - scope.relativeDepth.coerceIn(0f, 1f) }
+            .excludeFromPageText(covered || backStack.size > 1),
+    ) {
+        CompositionLocalProvider(LocalPageVisible provides visible) { RecedePage({ Recede.ofRoot(scope.relativeDepth) }) { content() } }
+        // 由此刻的深度现算：页面落定时深度必为 0，不会残留
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val dim = Recede.dim(Recede.ofRoot(scope.relativeDepth))
+                if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
+            },
+        )
+    }
+}
+
+/** 从卡片长大的页，飞在半空的那一块画在这里。盖在所有页面上面。 */
+@Composable
+fun ExpandOverlay(screenCornerPx: Float) {
+    if (ExpandOrigins.contentTransition.value != null) {
+        // 自适应刷新率下没人声明就按低档出帧：转场在跑时每帧重画这一层，替整段转场要高帧率
+        Box(
+            Modifier.fillMaxSize().preferredFrameRate(FrameRateCategory.High)
+                .drawBehind { ExpandOrigins.contentTransition.value?.progress },
+        )
+    }
+    OriginContentOverlay(screenCornerPx, LayerColors.card)
+}
+
+internal fun Modifier.swallowTouches(active: () -> Boolean): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (active()) event.changes.forEach { it.consume() }
+        }
+    }
+}
+
+/**
+ * 导航库每次重组都给每一页新建一份 [NavTransitionScope]，经 [LocalNavTransitionScope] 往下传。Local 一换值，这一页的所有子组合
+ * （页签插槽、列表项）下一次重组都不能跳过，进出栈时连栈底常驻的几页一起整页重跑。这里换成每页一个、终身不变的转发对象。
+ */
+@Composable
+private fun StableNavScope(content: @Composable () -> Unit) {
+    val live = rememberUpdatedState(LocalNavTransitionScope.current)
+    val stable = remember { ForwardingNavTransitionScope(live) }
+    CompositionLocalProvider(LocalNavTransitionScope provides stable, content = content)
+}
+
+@Stable
+private class ForwardingNavTransitionScope(private val live: State<NavTransitionScope>) : NavTransitionScope {
+    override val relativeDepth get() = live.value.relativeDepth
+    override val role get() = live.value.role
+    override val change get() = live.value.change
+    override val gesture get() = live.value.gesture
+    override val isRunning get() = live.value.isRunning
+    override val settle get() = live.value.settle
+    override val layoutSize get() = live.value.layoutSize
+    override val layoutDirection get() = live.value.layoutDirection
+    override val density get() = live.value.density
+}

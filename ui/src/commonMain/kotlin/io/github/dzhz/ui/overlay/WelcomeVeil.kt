@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.overlay
 
+import io.github.dzhz.ui.controls.Text
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
@@ -46,28 +47,31 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import io.github.dzhz.platform.LocalWindowCornerRadiusPx
-import io.github.dzhz.ui.components.SilkLight
-import io.github.dzhz.ui.components.SilkPalettes
-import io.github.dzhz.ui.components.addContinuousRoundRect
+import io.github.dzhz.ui.LocalUiWords
+import io.github.dzhz.ui.background.SilkLight
+import io.github.dzhz.ui.background.SilkPalettes
+import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
+import io.github.dzhz.ui.surface.addContinuousRoundRect
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.theme.TextSizes
 import kotlin.math.max
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 装完大版本第一次打开时的全屏过场：流光从中心漫开，浮出版本号和几句话，随后整片光收进首页的一张卡片里。
+ * 装完大版本第一次打开时的全屏过场：流光从中心漫开，浮出版本号和几句话，随后整片光收进主页的一张卡片里。
  * 只在大版本出现一次；轻触任何地方、按返回都能立刻进去，不碰它过几秒也会自己进去。要在 [OverlayHost] 里用。
  *
  * @param into 收进哪张卡片（窗口坐标）；没有或不在屏幕上时在原地淡掉
- * @param onEntered 已经进到首页，调用方把 [show] 置为 false
+ * @param onEntered 已经进到主页，调用方把 [show] 置为 false
  */
 @Composable
 fun WelcomeVeil(
     show: Boolean,
+    /** 应用的名字，浮在版本号上面。 */
+    title: String,
     version: String,
     lines: List<String>,
     onEntered: () -> Unit,
@@ -80,15 +84,16 @@ fun WelcomeVeil(
     val state = remember { WelcomeState() }
     LaunchedEffect(Unit) { state.play(into) { entered() } }
     OverlayLayer(interactive = !state.leaving, zIndex = 10f, onBack = { state.enter() }) {
-        VeilContent(state, version, lines, dark, intoCorner)
+        VeilContent(state, title, version, lines, dark, intoCorner)
     }
 }
 
 @Composable
-private fun VeilContent(state: WelcomeState, version: String, lines: List<String>, dark: Boolean, intoCorner: Dp) {
+private fun VeilContent(state: WelcomeState, title: String, version: String, lines: List<String>, dark: Boolean, intoCorner: Dp) {
     val screenCorner = LocalWindowCornerRadiusPx.current
     val cardCorner = with(LocalDensity.current) { intoCorner.toPx() }
     val ink = if (dark) Color.White else Color(0xFF10131C)
+    val words = LocalUiWords.current
     Box(
         Modifier
             .fillMaxSize()
@@ -100,8 +105,8 @@ private fun VeilContent(state: WelcomeState, version: String, lines: List<String
                 clip = true
             }
             .semantics {
-                paneTitle = "更新完成"
-                onClick("进入") { state.enter(); true }
+                paneTitle = words.updated
+                onClick(words.enter) { state.enter(); true }
             }
             .pointerInput(state) { detectTapGestures { state.enter() } },
     ) {
@@ -123,15 +128,15 @@ private fun VeilContent(state: WelcomeState, version: String, lines: List<String
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("岱宗盒子", Modifier.rising(state, 0), color = ink.copy(alpha = 0.6f), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            Text(title, Modifier.rising(state, 0), color = ink.copy(alpha = 0.6f), fontSize = TextSizes.Body, fontWeight = FontWeight.Medium)
             Text(version, Modifier.rising(state, 1), color = ink, fontSize = 84.sp, fontWeight = FontWeight.Light)
             lines.forEachIndexed { i, line ->
-                Text(line, Modifier.rising(state, i + 2), color = ink.copy(alpha = 0.8f), fontSize = 16.sp, textAlign = TextAlign.Center)
+                Text(line, Modifier.rising(state, i + 2), color = ink.copy(alpha = 0.8f), fontSize = TextSizes.Body, textAlign = TextAlign.Center)
             }
         }
         Text(
-            "轻触进入", Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 40.dp).rising(state, lines.size + 3),
-            color = ink.copy(alpha = 0.45f), fontSize = 14.sp,
+            words.tapToEnter, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 40.dp).rising(state, lines.size + 3),
+            color = ink.copy(alpha = 0.45f), fontSize = TextSizes.Small,
         )
     }
 }
@@ -195,7 +200,11 @@ internal class WelcomeState {
         launch { bloom.animateTo(1f, tween(260)) }
         launch { move.animateTo(1f, spring(0.86f, 210f, 0.0005f)) }
         launch { shrink.animateTo(1f, spring(0.92f, 150f, 0.0005f)) }
-        launch { delay(420); vanish.animateTo(1f, tween(240)) }
+        launch {
+            // 快收到卡片那么大时才淡
+            snapshotFlow { shrink.value }.first { it > 0.95f }
+            vanish.animateTo(1f, tween(240))
+        }
     }
 
     fun rect(size: Size): Rect {

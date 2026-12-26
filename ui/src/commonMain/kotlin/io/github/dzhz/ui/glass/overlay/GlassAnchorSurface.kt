@@ -9,10 +9,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
@@ -24,18 +28,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
-import io.github.dzhz.ui.glass.coui.CouiBackdrop
-import io.github.dzhz.ui.glass.coui.CouiFloatingMaterial
-import io.github.dzhz.ui.glass.coui.CouiFloatingRenderer
-import io.github.dzhz.ui.glass.coui.CouiFloatingShadow
-import io.github.dzhz.ui.glass.coui.CouiFloatingSurface
-import io.github.dzhz.ui.glass.coui.couiFloatingSurface
-import io.github.dzhz.ui.overlay.ElementAppearance
+import androidx.compose.ui.unit.LayoutDirection
+import io.github.dzhz.ui.glass.live.GlassBackdrop
+import io.github.dzhz.ui.glass.live.GlassFloatingMaterial
+import io.github.dzhz.ui.glass.live.GlassFloatingRenderer
+import io.github.dzhz.ui.glass.live.GlassFloatingShadow
+import io.github.dzhz.ui.glass.live.GlassFloatingSurface
+import io.github.dzhz.ui.glass.live.glassFloatingSurface
+import io.github.dzhz.ui.overlay.ElementSurface
 import io.github.dzhz.ui.overlay.ElementTransform
+import io.github.dzhz.ui.overlay.SurfaceFrame
 
 /**
- * COUI 玻璃元素（顶栏圆钮、文字胶囊……）交出来的外观：它画自己用的**同一个采样源、同一套材质、
+ * 玻璃元素（顶栏圆钮、文字胶囊……）交出来的外观：它画自己用的**同一个采样源、同一套材质、
  * 同一份投影、同一个形状**，外加此刻的跟手 / 按压形变、跟手光和内容。
  *
  * 接手方用 [GlassAnchorFace] 照它画：画到元素表面的矩形上、不透明时，和元素本身逐像素一样
@@ -44,30 +51,31 @@ import io.github.dzhz.ui.overlay.ElementTransform
  */
 @Immutable
 class GlassAnchorSurface(
-    val backdrop: CouiBackdrop,
-    val material: CouiFloatingMaterial,
-    val shadow: CouiFloatingShadow,
+    val backdrop: GlassBackdrop,
+    val material: GlassFloatingMaterial,
+    val shadow: GlassFloatingShadow,
     val shape: Shape,
-    /** [CouiFloatingSurface.cornerWeight]：圆钮 2、胶囊 1。 */
+    /** [GlassFloatingSurface.cornerWeight]：圆钮 2、胶囊 1。 */
     val cornerWeight: Float,
     val contourGlowEnabled: Boolean,
     /** 元素此刻的跟手 / 按压形变（读状态）：刚点完还在回弹时，接手方的起点跟着它一起弹。 */
-    val transform: () -> ElementTransform,
+    override val transform: () -> ElementTransform,
     /** 元素上的跟手光，在元素表面的本地坐标里画（DrawScope 尺寸就是表面尺寸，形变由调用方套上）。 */
     val drawLight: DrawScope.() -> Unit,
     /** 元素里的内容（图标 / 文字），按表面尺寸铺满、居中，和元素里的排版一致。 */
-    val content: @Composable () -> Unit,
-) : ElementAppearance
-
-/** [GlassAnchorFace] 的一帧：此刻画到的矩形（覆盖层坐标，已含元素形变）和整份的不透明度。 */
-@Immutable
-class GlassFaceFrame(val rect: Rect, val alpha: Float)
+    override val content: @Composable () -> Unit,
+    /** 同 [glassFloatingSurface] 的同名参数，和元素自己用的一致。 */
+    val foregroundComposition: Boolean = true,
+) : ElementSurface {
+    @Composable
+    override fun Surface(size: Size, frame: () -> SurfaceFrame?) = GlassAnchorFace(this, size, frame = frame)
+}
 
 /**
  * 在覆盖层里照 [surface] 画一份元素的玻璃表面（投影、材质、边缘光、跟手光；不含内容，内容由接手方自己带着走）。
  *
- * 节点铺满覆盖层、排在原点，表面画在 [frame] 给的矩形上：表面按 [surfaceSize] 排版、再缩放到那个矩形，
- * 和元素用同一条绘制链。不透明时直接画在覆盖层上（和元素一样）；淡出途中整份进离屏层再统一淡，
+ * 节点铺满覆盖层、排在原点，表面画在 [frame] 给的矩形上，和元素用同一条绘制链：给了圆角就按矩形的实际大小画，
+ * 没给就按 [surfaceSize] 画好再缩放过去。不透明时直接画在覆盖层上（和元素一样）；淡出途中整份进离屏层再统一淡，
  * 跟手光仍然是对着同一份表面混合的。[frame] 在绘制阶段读，返回 null 时不画。
  */
 @Composable
@@ -75,12 +83,13 @@ fun GlassAnchorFace(
     surface: GlassAnchorSurface,
     surfaceSize: Size,
     modifier: Modifier = Modifier,
-    frame: () -> GlassFaceFrame?,
+    frame: () -> SurfaceFrame?,
 ) {
-    val renderer = remember { CouiFloatingRenderer.standalone() }
+    val renderer = remember { GlassFloatingRenderer.standalone() }
     val contentLayer = rememberGraphicsLayer()
     val density = LocalDensity.current
     val sizeDp = with(density) { DpSize(surfaceSize.width.toDp(), surfaceSize.height.toDp()) }
+    val shape = remember(surface) { MorphingShape(surface.shape) { frame()?.corner } }
     Box(
         modifier
             .fillMaxSize()
@@ -106,30 +115,48 @@ fun GlassAnchorFace(
                     }
                 }
             }
-            .couiFloatingSurface(
+            .glassFloatingSurface(
                 backdrop = surface.backdrop,
                 renderer = renderer,
                 material = surface.material,
                 shadow = surface.shadow,
-                shape = surface.shape,
+                shape = shape,
                 contentLayer = contentLayer,
                 contourGlowEnabled = surface.contourGlowEnabled,
-                foregroundComposition = true,
+                foregroundComposition = surface.foregroundComposition,
+                beforeContent = null,
+                useMenuLightEdge = false,
+                backing = { frame()?.backing ?: Color.Transparent },
             ) {
                 val face = frame()
                 val rect = face?.rect ?: Rect(Offset.Zero, surfaceSize)
-                val w = surfaceSize.width
-                val h = surfaceSize.height
-                CouiFloatingSurface(
-                    bounds = Rect(Offset(rect.center.x - w / 2f, rect.center.y - h / 2f), surfaceSize),
-                    scaleX = if (w > 0f) rect.width / w else 1f,
-                    scaleY = if (h > 0f) rect.height / h else 1f,
-                    cornerWeight = surface.cornerWeight,
-                    visible = face != null && face.alpha > 0.004f,
-                )
+                val visible = face != null && face.alpha > 0.004f
+                val corner = face?.corner
+                if (corner != null) {
+                    GlassFloatingSurface(rect, cornerWeight = surface.cornerWeight, visible = visible, cornerRadius = corner)
+                } else {
+                    val w = surfaceSize.width
+                    val h = surfaceSize.height
+                    GlassFloatingSurface(
+                        bounds = Rect(Offset(rect.center.x - w / 2f, rect.center.y - h / 2f), surfaceSize),
+                        scaleX = if (w > 0f) rect.width / w else 1f,
+                        scaleY = if (h > 0f) rect.height / h else 1f,
+                        cornerWeight = surface.cornerWeight,
+                        visible = visible,
+                    )
+                }
             },
     ) {
         // 材质链要一层内容；内容由接手方另外带着走，这里录一层空的
         Box(Modifier.size(sizeDp).drawWithContent { contentLayer.record { this@drawWithContent.drawContent() } })
+    }
+}
+
+/** 还是整圆、整胶囊时用元素自己的形状；圆角跟不上短边的一半了，换成那么大的圆角矩形。 */
+private class MorphingShape(private val whole: Shape, private val corner: () -> Float?) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val r = corner()
+        return if (r == null || r >= size.minDimension / 2f - 0.5f) whole.createOutline(size, layoutDirection, density)
+        else Outline.Rounded(RoundRect(Rect(Offset.Zero, size), CornerRadius(r)))
     }
 }

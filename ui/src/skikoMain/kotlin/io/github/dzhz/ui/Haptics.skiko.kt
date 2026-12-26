@@ -2,8 +2,8 @@ package io.github.dzhz.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import io.github.dzhz.platform.LocalSkikoWindow
-import io.github.dzhz.platform.defaultSkikoWindow
+import io.github.dzhz.ui.platform.LocalSkikoWindow
+import io.github.dzhz.ui.platform.defaultSkikoWindow
 
 /** 静音由系统和原生窗口自己管，这里只看设置。 */
 @Composable

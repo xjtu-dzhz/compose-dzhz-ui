@@ -1,0 +1,194 @@
+package io.github.dzhz.ui.demo.app
+
+import io.github.dzhz.ui.glass.live.glassEffectsSupported
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.adaptive.LocalIsWideLayout
+import io.github.dzhz.ui.controls.FloatingTool
+import io.github.dzhz.ui.controls.FloatingTools
+import io.github.dzhz.ui.controls.Icon
+import io.github.dzhz.ui.controls.SoftIcon
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.demo.AllDemos
+import io.github.dzhz.ui.demo.Demo
+import io.github.dzhz.ui.demo.DemoLocale
+import io.github.dzhz.ui.demo.DemoStage
+import io.github.dzhz.ui.demo.tr
+import io.github.dzhz.ui.glass.GlassBottomTabs
+import io.github.dzhz.ui.glass.GlassSideBar
+import io.github.dzhz.ui.glass.GlassSideBarWidth
+import io.github.dzhz.ui.glass.GlassTab
+import io.github.dzhz.ui.glass.GlassWindow
+import io.github.dzhz.ui.glass.LocalGlassBarBackdrop
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.glass.LocalTabRoot
+import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
+import io.github.dzhz.ui.glass.toPaddingValues
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.PageHost
+import io.github.dzhz.ui.nav.PageRoute
+import io.github.dzhz.ui.nav.page
+import io.github.dzhz.ui.nav.pageStackOf
+import io.github.dzhz.ui.nav.rootPage
+import io.github.dzhz.ui.overlay.rememberElementAnchor
+import io.github.dzhz.ui.page.SideDock
+import io.github.dzhz.ui.page.SinkingDock
+import io.github.dzhz.ui.page.TabPageHost
+import io.github.dzhz.ui.page.dockBody
+import io.github.dzhz.ui.page.rememberDockState
+import io.github.dzhz.ui.page.sideDockInsets
+import io.github.dzhz.ui.theme.DzhzTheme
+import kotlinx.coroutines.flow.first
+/** 展示应用里能改的外观，改了马上生效。 */
+@Stable
+internal class ShowLook(english: Boolean) {
+    var english by mutableStateOf(english)
+
+    /** 主题色；null 是库的默认色。 */
+    var seed by mutableStateOf<Color?>(null)
+
+    /** 0 跟随系统，1 浅色，2 深色。 */
+    var night by mutableIntStateOf(0)
+
+    /** 减弱动效。 */
+    var calm by mutableStateOf(false)
+
+    /** 首页头图，见 [ShowHeads]。 */
+    var head by mutableIntStateOf(0)
+}
+
+internal sealed class ShowRoute(override val id: String) : PageRoute {
+    data object Root : ShowRoute("show")
+    data class Face(val key: String) : ShowRoute("show/face/$key")
+    data class Place(val index: Int) : ShowRoute("show/place/$index")
+    data class Part(val demo: String) : ShowRoute("show/part/$demo")
+    data object About : ShowRoute("show/about")
+}
+
+/** 装成应用时的样子：四个页面，把库里的控件放在真实的用途里；「探索」里能单独打开每一个。 */
+@Composable
+fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme()) {
+    val look = remember { ShowLook(english) }
+    DzhzTheme(dark = when (look.night) { 1 -> false; 2 -> true; else -> dark }, seed = look.seed) {
+        DemoLocale(look.english) {
+            CompositionLocalProvider(LocalReducedEffects provides look.calm) {
+                GlassWindow(glassEffectsSupported) { ShowPages(look) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShowPages(look: ShowLook) {
+    val stack = remember { pageStackOf(ShowRoute.Root) }
+    fun back() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+    fun push(to: ShowRoute) {
+        ExpandOrigins.onPush(to, aboveRoot = stack.size == 1)
+        stack.add(to)
+    }
+    PageHost(stack, ::back) { expand ->
+        rootPage<ShowRoute.Root>(stack) { ShowShell(look, ::push) }
+        page<ShowRoute.Face>(expand(ShowRoute.Face::class)) { FacePage(it.key, ::back) }
+        page<ShowRoute.Place>(expand(ShowRoute.Place::class)) { PlacePage(it.index, ::back) }
+        page<ShowRoute.About>(expand(ShowRoute.About::class)) { AboutPage(::back) }
+        page<ShowRoute.Part>(expand(ShowRoute.Part::class)) { route ->
+            val demo = AllDemos.first { it.id == route.demo }
+            if (demo.full) FullPart(demo, ::back)
+            else PageScaffold(tr(demo.zh, demo.en), onBack = ::back) { DemoStage(demo, it.toPaddingValues()) }
+        }
+    }
+}
+
+/** 自己占满整屏的演示：左上角浮一颗返回。 */
+@Composable
+private fun FullPart(demo: Demo, onBack: () -> Unit) = Box(Modifier.fillMaxSize()) {
+    DemoStage(demo)
+    FloatingTools(
+        listOf(FloatingTool(SoftIcons.Undo.outline, tr("返回", "Back"), onClick = onBack)),
+        Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(16.dp),
+    )
+}
+
+internal class ShowTab(val zh: String, val en: String, val icon: SoftIcon)
+
+internal val ShowTabs = listOf(
+    ShowTab("今天", "Today", SoftIcons.Home),
+    ShowTab("行程", "Trip", SoftIcons.Calendar),
+    ShowTab("探索", "Explore", SoftIcons.Star),
+    ShowTab("我的", "Me", SoftIcons.Person),
+)
+
+/** 底栏连同它上面那颗按钮要占的高度。 */
+private val BarRoom = 104.dp
+
+/** 外壳：窄屏是沉在底部的玻璃底栏，宽屏换成侧栏；随手记从栏里长出来。 */
+@Composable
+private fun ShowShell(look: ShowLook, push: (ShowRoute) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= 720.dp
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    val glass = rememberGlassPageBackdrop()
+    val bar = remember(glass) { glass?.createBarBackdrop() }
+    val dock = rememberElementAnchor()
+    val note = remember { NoteState() }
+    val faces = ShowTabs.mapIndexed { index, tab ->
+        GlassTab(index) { on ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val ink = if (on) DzhzTheme.colors.accent else DzhzTheme.colors.ink
+                Icon(if (on) tab.icon.duo else tab.icon.outline, null, Modifier.size(22.dp), tint = ink)
+                Text(tr(tab.zh, tab.en), color = ink, style = DzhzTheme.type.note, maxLines = 1)
+            }
+        }
+    }
+    CompositionLocalProvider(LocalIsWideLayout provides wide, LocalTabRoot provides true, LocalTabBottomPadding provides if (wide) 0.dp else BarRoom) {
+        TabPageHost(ShowTabs.size, selected, { selected = it }, bar?.recordInto(Modifier) ?: Modifier, swipeEnabled = !editing) { index ->
+            Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(if (wide && index > 0) sideDockInsets(false, GlassSideBarWidth) else PaddingValues(0.dp))) {
+                when (index) {
+                    0 -> TodayPage(look, if (wide) sideDockInsets(false, GlassSideBarWidth) else PaddingValues(0.dp), if (wide) 24.dp else BarRoom, { editing = it }, push)
+                    1 -> TripPage(push)
+                    2 -> ExplorePage(push)
+                    else -> MePage(look, push)
+                }
+            }
+        }
+    }
+    if (wide) SideDock(editing, onRight = false, perch = { NoteKey(note, Modifier.align(Alignment.BottomEnd).padding(bottom = 20.dp)) }) {
+        GlassSideBar(faces, selected, { selected = it }, pageBackdrop = glass, anchor = dock)
+    } else {
+        val state = rememberDockState()
+        SinkingDock(editing, Modifier.align(Alignment.BottomCenter), state, perch = { NoteKey(note, Modifier.align(Alignment.BottomEnd).padding(end = 14.dp).graphicsLayer { alpha = (1f - state.sunk).coerceIn(0f, 1f) }) }) {
+            CompositionLocalProvider(LocalGlassBarBackdrop provides bar) {
+                GlassBottomTabs(faces, selected, { selected = it }, maxWidth = 400.dp, capsuleModifier = Modifier.dockBody(), anchor = dock)
+            }
+        }
+    }
+    NoteSheet(note, dock.takeIf { !editing })
+}

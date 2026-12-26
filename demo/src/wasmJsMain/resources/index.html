@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="color-scheme" content="light dark">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>dzhz-ui</title>
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; }
+        #demo { display: block; width: 100%; height: 100%; touch-action: none; }
+    </style>
+</head>
+<body>
+<div id="demo"></div>
+<script>
+    // 下拉、横滑这类手势只认手指。地址里带 finger 时，按住鼠标左键就当成手指；没按住时照常悬停，右键和滚轮不变
+    if (new URLSearchParams(location.search).has("finger")) {
+        let held = false;
+        const asFinger = (e) => {
+            if (e.pointerType !== "mouse") return;
+            if (e.type === "pointerdown") held = e.button === 0;
+            if (!held) return;
+            if (e.type === "pointerup" || e.type === "pointercancel") held = false;
+            e.stopImmediatePropagation();
+            e.composedPath()[0].dispatchEvent(new PointerEvent(e.type, {
+                bubbles: true, cancelable: true, composed: true, isPrimary: true,
+                pointerId: e.pointerId, pointerType: "touch", button: e.button, buttons: e.buttons,
+                clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
+            }));
+        };
+        for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) window.addEventListener(type, asFinger, true);
+    }
+</script>
+<script src="demo.js"></script>
+</body>
+</html>

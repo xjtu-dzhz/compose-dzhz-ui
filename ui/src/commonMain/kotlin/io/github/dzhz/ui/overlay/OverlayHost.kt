@@ -1,5 +1,16 @@
 package io.github.dzhz.ui.overlay
 
+import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.glass.LocalTabBottomPadding
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -49,7 +60,7 @@ import androidx.compose.ui.semantics.popup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.zIndex
-import io.github.dzhz.platform.BackHandler
+import io.github.dzhz.ui.platform.BackHandler
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
 
@@ -61,10 +72,10 @@ import kotlin.time.TimeSource
  * （投影加重）或一份都没有（闪空）。浮层画在主窗口自己的根部，和元素同一棵树、同一次绘制，
  * 「元素藏、浮层画」在同一帧切换，这个问题就没有了。
  *
- * 宿主挂在 App 根部、所有内容（含底栏）的后面一个兄弟节点：画在一切之上，
+ * 宿主挂在 应用根部、所有内容（含底栏）的后面一个兄弟节点：画在一切之上，
  * 又在任何采样源（窗口采样源、顶栏采样源）之外——玻璃浮层采样时采不到自己。
  *
- * 用法：在 App 根部包一层 [OverlayHost]；要画到覆盖层的地方调用 [OverlayLayer]。
+ * 用法：在 应用根部包一层 [OverlayHost]；要画到覆盖层的地方调用 [OverlayLayer]。
  * 内容在宿主那里组合，调用处的 CompositionLocal 原样带过去（主题、密度、排版方向、采样源……）。
  * Popup 白给的东西这里自己补：外部点击（[OverlayLayer] 的 onOutsideTap）、返回键（onBack）、
  * 无障碍（遍历分组 + 弹层语义 + 关闭动作；有交互中的层时下面的页面退出无障碍树，焦点见 [overlayInitialFocus]）、
@@ -80,6 +91,9 @@ internal class OverlayEntry {
     var onOutsideTap: ((Offset) -> Unit)? by mutableStateOf(null)
     var onBack: (() -> Unit)? by mutableStateOf(null)
     var content: @Composable BoxScope.() -> Unit by mutableStateOf({})
+
+    /** 这一层最近画的样子。 */
+    var picture: GraphicsLayer? = null
 }
 
 /**
@@ -102,9 +116,17 @@ interface OverlayBackGesture {
 
 /** 根部覆盖层宿主的状态：登记着的各层、宿主所在的窗口与位置。 */
 @Stable
-class OverlayHostState internal constructor(internal val window: Any) {
+class OverlayHostState internal constructor(internal val window: Any, internal val outer: OverlayHostState? = null) {
+    /** 这个窗口里开着的底部面板。 */
+    val sheets = OpenSheets()
     internal val entries = mutableStateListOf<OverlayEntry>()
     internal val notices = mutableStateListOf<NoticeEntry>()
+
+    /** 还开着就被页面直接拿走的层，留着最后一帧画面淡走。 */
+    internal val leaving = mutableStateListOf<GraphicsLayer>()
+
+    /** 刚点的是哪个元素，见 [TapOrigin]。 */
+    internal var tapped: ElementAnchor? by mutableStateOf(null)
     internal var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
 
     /** 宿主左上角的窗口坐标：覆盖层里按「窗口坐标 − 它」摆放。 */
@@ -117,7 +139,7 @@ class OverlayHostState internal constructor(internal val window: Any) {
 
     /**
      * 有交互中的层：挡住下面的页面、页面退出无障碍树。都不交互时触摸穿透到页面。
-     * 画在根部覆盖层里的浮层（MorphSheet、MorphDialog、菜单）在交互期间为 true；
+     * 画在根部覆盖层里的浮层（ElementSheet、RoundDialog、菜单）在交互期间为 true；
      * 根部之外的其他浮条/miuiX 页面内抽屉不算在内。
      */
     val blocking: Boolean
@@ -136,13 +158,15 @@ internal class NoticeEntry {
 val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState?> { null }
 
 /**
- * App 根部的同窗口覆盖层宿主。[content] 是整个 App；覆盖层排在它后面（画在它上面）。
+ * 应用根部的同窗口覆盖层宿主。[content] 是整个应用；覆盖层排在它后面（画在它上面）。
  * 必须放在窗口采样源之外（采样源包住的是 [content] 里那一层），覆盖层才不会采到自己。
  */
 @Composable
 fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val window = LocalWindowInfo.current
-    val state = remember(window) { OverlayHostState(window) }
+    val outer = LocalOverlayHost.current
+    val state = remember(window, outer) { OverlayHostState(window, outer) }
+    ForgetTapped(state)
     Box(modifier.fillMaxSize()) {
         // 有交互中的层（对话框、弹层、菜单）时，下面的页面不进无障碍树：TalkBack 只摸得到浮层，
         // 和独立窗口的对话框一样（Popup / Dialog 窗口天然如此）。只换这一层的修饰符，页面本身不重组
@@ -158,6 +182,7 @@ fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
             for (entry in state.entries) {
                 key(entry) { OverlayEntryContent(entry) }
             }
+            for (picture in state.leaving) key(picture) { LeavingPicture(picture) { state.leaving.remove(picture) } }
         }
         // 提示层：自己不带触摸节点，只有提示里能点的那一块接触摸，别处照常落到下面的面板和页面
         Box(Modifier.fillMaxSize()) {
@@ -236,24 +261,49 @@ fun OverlayLayer(
     entry.onBack = onBack
     entry.content = {
         CompositionLocalProvider(locals) {
-            // 返回键在调用处的上下文里登记（和页面自己的返回处理同一个分发器），只在交互期间组合：
-            // 登记时机是打开的那一刻，排在页面里先登记的返回处理前面
-            if (interactive && onBack != null) {
-                if (backGesture != null) OverlayPredictiveBack(backGesture, onBack) else BackHandler { onBack() }
+            // 浮层不在底栏那一页里，不用替底栏让位
+            CompositionLocalProvider(LocalTabBottomPadding provides 0.dp) {
+                // 返回键在调用处的上下文里登记（和页面自己的返回处理同一个分发器），只在交互期间组合：
+                // 登记时机是打开的那一刻，排在页面里先登记的返回处理前面
+                if (interactive && onBack != null) {
+                    if (backGesture != null) OverlayPredictiveBack(backGesture, onBack) else BackHandler { onBack() }
+                }
+                content()
             }
-            content()
         }
     }
+    val graphics = LocalGraphicsContext.current
     DisposableEffect(host, entry) {
+        val picture = graphics.createGraphicsLayer()
+        entry.picture = picture
         host.entries.add(entry)
-        onDispose { host.entries.remove(entry) }
+        onDispose {
+            host.entries.remove(entry)
+            entry.picture = null
+            // 该先收起再拿走。写成 `if (x) RoundDialog(show = true)` 的直接就没了，由这里替它收场
+            if (entry.interactive && picture.size.width > 0) host.leaving.add(picture) else graphics.releaseGraphicsLayer(picture)
+        }
     }
     return true
 }
 
+/** 被直接拿走的那一层：拿最后一帧画面缩一点、淡掉。只是一张图，页面的数据已经清空了也不会出错。 */
+@Composable
+private fun LeavingPicture(picture: GraphicsLayer, onGone: () -> Unit) {
+    val graphics = LocalGraphicsContext.current
+    val left = remember { Animatable(1f) }
+    val calm = LocalReducedEffects.current
+    LaunchedEffect(Unit) { left.animateTo(0f, tween(if (calm) 90 else 170, easing = FastOutLinearInEasing)); onGone() }
+    DisposableEffect(picture) { onDispose { graphics.releaseGraphicsLayer(picture) } }
+    Canvas(Modifier.fillMaxSize()) {
+        picture.alpha = left.value
+        drawLayer(picture)
+    }
+}
+
 /**
  * 跟手返回的登记：和 [BackHandler] 同一个分发器（Android 上是 Activity 的 OnBackPressedDispatcher /
- * NavigationEvent，miuix-nav 的页面跟手返回也挂在这上面），后登记的优先。
+ * NavigationEvent，导航库的页面跟手返回也挂在这上面），后登记的优先。
  * 手势拖动时把进度交给 [gesture]，松手确认调 [onBack]，取消（含这一层在手势途中不再交互）调 [OverlayBackGesture.onCancelled]。
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -327,6 +377,11 @@ private fun OverlayEntryContent(entry: OverlayEntry) {
         Modifier
             .fillMaxSize()
             .zIndex(entry.zIndex)
+            .drawWithContent {
+                val picture = entry.picture
+                if (picture == null || !entry.interactive) drawContent()
+                else { picture.record { this@drawWithContent.drawContent() }; drawLayer(picture) }
+            }
             .then(if (interactive) Modifier else Modifier.passPointerThrough { true })
             .semantics {
                 isTraversalGroup = true

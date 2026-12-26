@@ -19,7 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntSize
 
 /**
- * `combinedClickable` 的全 App 版本：指针档下点右键等于长按（[onLongClick]）。
+ * `combinedClickable` 的整个应用版本：指针档下点右键等于长按（[onLongClick]）。
  * 其余行为、参数与原版一致；触屏档就是原版。
  */
 @OptIn(ExperimentalFoundationApi::class)

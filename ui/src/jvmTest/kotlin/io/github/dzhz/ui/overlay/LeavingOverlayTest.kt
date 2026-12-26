@@ -1,0 +1,70 @@
+package io.github.dzhz.ui.overlay
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.input.InputProfile
+import io.github.dzhz.ui.input.InputScene
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** 弹层怎么走：被页面直接拿走的也有收场；收起途中不再收触摸。 */
+class LeavingOverlayTest {
+    private var picked by mutableStateOf<String?>(null)
+
+    @Test fun `写在 if 里的对话框被直接拿走也会淡掉`() = InputScene.run(InputProfile.Touch, {
+        OverlayHost {
+            Box(Modifier.fillMaxSize().background(Color.White))
+            picked?.let { name -> RoundDialog(show = true, { picked = null }, name) { Text(name) } }
+        }
+    }) {
+        advance(300)
+        val empty = framePixels()
+        picked = "删除"
+        advance(900)
+        val open = framePixels()
+        picked = null
+        val first = framePixels()
+        assertTrue(change(open, first) < change(open, empty) * 0.5f, "拿走的那一帧就没了")
+        advance(500)
+        assertEquals(0f, change(empty, framePixels()), 0.001f)
+    }
+
+    @Test fun `面板收起途中连点不会选到别的`() {
+        var show by mutableStateOf(false)
+        val got = mutableListOf<Int>()
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                Box(Modifier.fillMaxSize())
+                RoundSheet(show, { show = false }, "提醒") {
+                    Column { for (i in 0..5) Box(Modifier.fillMaxWidth().height(48.dp).clickable { got += i; show = false }) { Text("第 $i 项") } }
+                }
+            }
+        }) {
+            show = true
+            advance(900)
+            val at = assertNotNull(find("第 3 项"))
+            touchDown(at); touchUp(at)
+            repeat(4) { frame() }
+            touchDown(at); touchUp(at)
+            advance(900)
+            assertEquals(listOf(3), got)
+        }
+    }
+
+    private fun change(a: ByteArray, b: ByteArray): Float = a.indices.count { abs((a[it].toInt() and 255) - (b[it].toInt() and 255)) > 12 } / a.size.toFloat()
+}

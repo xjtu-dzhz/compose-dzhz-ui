@@ -3,3 +3,12 @@ build/
 .gradle/
 .idea/
 local.properties
+*.apk
+*.hprof
+.kotlin/
+node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+docs/public/compose/
+docs/public/lite/
+docs/public/lite-new/
