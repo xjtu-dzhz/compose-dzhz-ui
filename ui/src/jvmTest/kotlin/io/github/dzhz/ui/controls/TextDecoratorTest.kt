@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
@@ -98,6 +99,8 @@ class TextDecoratorTest {
     fun annotatedStringOverloadMergesInlineContentAndPreservesFallback() {
         var callerLayout: TextLayoutResult? = null
         var overlayCalled = false
+        var leadRendered = false
+        var badgeRendered = false
 
         val decorator = object : TextDecorator {
             override fun decorate(text: String): DecoratedText? = null
@@ -112,7 +115,10 @@ class TextDecoratorTest {
                     inlineContent = mapOf(
                         "badge" to InlineTextContent(
                             Placeholder(8.sp, 8.sp, PlaceholderVerticalAlign.TextTop),
-                        ) { Box(androidx.compose.ui.Modifier.size(8.dp)) },
+                        ) {
+                            badgeRendered = true
+                            Box(androidx.compose.ui.Modifier.size(8.dp))
+                        },
                     ),
                     drawOverlay = { _, _ -> overlayCalled = true },
                 )
@@ -129,7 +135,10 @@ class TextDecoratorTest {
                     inlineContent = mapOf(
                         "lead" to InlineTextContent(
                             Placeholder(8.sp, 8.sp, PlaceholderVerticalAlign.TextCenter),
-                        ) { Box(androidx.compose.ui.Modifier.size(8.dp)) },
+                        ) {
+                            leadRendered = true
+                            Box(androidx.compose.ui.Modifier.size(8.dp))
+                        },
                     ),
                     onTextLayout = { callerLayout = it },
                 )
@@ -137,14 +146,70 @@ class TextDecoratorTest {
         }
 
         assertTrue(overlayCalled)
+        assertTrue(leadRendered)
+        assertTrue(badgeRendered)
         assertNotNull(callerLayout)
         assertTrue(callerLayout!!.layoutInput.text.text.contains("TBD"))
     }
 
     @Test
+    fun togglingDrawOverlayPreservesInlineContentState() {
+        var inlineInitCount = 0
+        var overlayDrawCount = 0
+        val enableOverlay = mutableStateOf(false)
+
+        val decoratorWithoutOverlay = object : TextDecorator {
+            override fun decorate(text: String): DecoratedText? = null
+            override fun decorate(text: AnnotatedString) = DecoratedText(text = text, drawOverlay = null)
+        }
+        val decoratorWithOverlay = object : TextDecorator {
+            override fun decorate(text: String): DecoratedText? = null
+            override fun decorate(text: AnnotatedString) = DecoratedText(
+                text = text,
+                drawOverlay = { _, _ -> overlayDrawCount++ },
+            )
+        }
+
+        val sample = buildAnnotatedString {
+            appendInlineContent("chip", "*")
+            append(" Stable")
+        }
+        val inlineMap = mapOf(
+            "chip" to InlineTextContent(
+                Placeholder(8.sp, 8.sp, PlaceholderVerticalAlign.TextCenter),
+            ) {
+                remember { inlineInitCount++ }
+                Box(androidx.compose.ui.Modifier.size(8.dp))
+            },
+        )
+
+        val scene = ImageComposeScene(width = 400, height = 200, density = Density(2f)) {
+            val active = if (enableOverlay.value) decoratorWithOverlay else decoratorWithoutOverlay
+            CompositionLocalProvider(LocalTextDecorator provides active) {
+                Text(text = sample, inlineContent = inlineMap)
+            }
+        }
+        try {
+            scene.render().close()
+            assertEquals(1, inlineInitCount)
+            assertEquals(0, overlayDrawCount)
+
+            enableOverlay.value = true
+            scene.render().close()
+            assertEquals(1, inlineInitCount)
+            assertTrue(overlayDrawCount >= 1)
+
+            enableOverlay.value = false
+            scene.render().close()
+            assertEquals(1, inlineInitCount)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
     fun nullReturnFallsBackToOriginalTextWithoutOverlay() {
         var callerLayout: TextLayoutResult? = null
-        var overlayCalled = false
 
         val decorator = object : TextDecorator {
             override fun decorate(text: String): DecoratedText? = null
@@ -157,7 +222,6 @@ class TextDecoratorTest {
         }
 
         assertEquals("Plain", callerLayout?.layoutInput?.text?.text)
-        assertTrue(!overlayCalled)
     }
 
     @Test

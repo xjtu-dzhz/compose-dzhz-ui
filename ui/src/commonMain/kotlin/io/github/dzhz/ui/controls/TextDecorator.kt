@@ -56,18 +56,21 @@ internal fun WithTextOverlay(
     color: () -> Color,
     content: @Composable (Modifier, ((TextLayoutResult) -> Unit)?) -> Unit,
 ) {
+    val effectiveModifier: Modifier
+    val effectiveOnTextLayout: ((TextLayoutResult) -> Unit)?
     if (drawOverlay == null) {
-        content(modifier, onTextLayout)
-        return
+        effectiveModifier = modifier
+        effectiveOnTextLayout = onTextLayout
+    } else {
+        val layoutState = remember { mutableStateOf<TextLayoutResult?>(null) }
+        effectiveModifier = modifier.drawWithContent {
+            drawContent()
+            layoutState.value?.let { layout -> drawOverlay(layout, color()) }
+        }
+        effectiveOnTextLayout = { result ->
+            layoutState.value = result
+            onTextLayout?.invoke(result)
+        }
     }
-    val layoutState = remember { mutableStateOf<TextLayoutResult?>(null) }
-    val overlayModifier = modifier.drawWithContent {
-        drawContent()
-        layoutState.value?.let { layout -> drawOverlay(layout, color()) }
-    }
-    val chainedOnTextLayout: (TextLayoutResult) -> Unit = { result ->
-        layoutState.value = result
-        onTextLayout?.invoke(result)
-    }
-    content(overlayModifier, chainedOnTextLayout)
+    content(effectiveModifier, effectiveOnTextLayout)
 }
