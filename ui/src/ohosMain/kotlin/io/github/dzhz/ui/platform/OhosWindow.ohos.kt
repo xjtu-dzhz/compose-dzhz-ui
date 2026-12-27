@@ -5,15 +5,17 @@ package io.github.dzhz.ui.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalTencentComposeUiApi
 import androidx.compose.ui.LtpoAnimationRateType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.clearLtpoAnimationFrameRate
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -32,6 +34,7 @@ import io.github.dzhz.ui.theme.LocalSystemSeed
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.coroutines.delay
 import platform.AbilityKit.AbilityAccessControl.OH_AT_CheckSelfPermission
 import platform.ArkUI.WindowManager.OH_WindowManager_GetWindowProperties
 import platform.ArkUI.WindowManager.OH_WindowManager_SetWindowKeepScreenOn
@@ -49,6 +52,8 @@ data class OhosWindowEnvironment(
     val fontWeightScale: Float = 1f,
     /** null 由宿主独占系统隐私开关。传入布尔值时，宿主和敏感组件的请求由此窗口统一管理。 */
     val hostPrivacyRequested: Boolean? = null,
+    /** 委托保护的结果。true 已确认，false 未确认，null 当前没有委托保护请求。 */
+    val onPrivacyProtectionChanged: ((Boolean?) -> Unit)? = null,
 )
 
 /** 在宿主 UI 线程收到内存警告时调用，窗口回到前台时传 false。 */
@@ -97,7 +102,21 @@ fun ProvideOhosWindow(
             set = { OH_WindowManager_SetWindowPrivacyMode(windowId, it) == 0 },
         )
     }
-    SideEffect { privacy.sync() }
+    LaunchedEffect(privacy, environment.hostPrivacyRequested) { privacy.sync() }
+    val notify = rememberUpdatedState(environment.onPrivacyProtectionChanged)
+    LaunchedEffect(privacy, environment.onPrivacyProtectionChanged != null) {
+        snapshotFlow { privacy.protectionConfirmed }.collect { notify.value?.invoke(it) }
+    }
+    val confirmed = privacy.protectionConfirmed
+    LaunchedEffect(privacy, confirmed) {
+        if (confirmed == false) {
+            for (wait in listOf(100L, 400L, 1000L)) {
+                delay(wait)
+                if (privacy.protectionConfirmed != false) break
+                privacy.sync()
+            }
+        }
+    }
     val window = remember(windowId, context, feedback) {
         MobileWindow(
             feedback = feedback,
@@ -117,9 +136,12 @@ fun ProvideOhosWindow(
         )
     }
     LifecycleStartEffect(window) {
+        privacy.sync()
         window.setVisible(true)
         onStopOrDispose { window.setVisible(false) }
     }
+    // 宿主请求整窗保护时，未获确认前不挂载内容，包括可能创建独立窗口的弹层。
+    if (!privacy.canShowWindow) return
     CompositionLocalProvider(
         LocalSkikoWindow provides window,
         LocalOhosWindowId provides windowId,
@@ -143,10 +165,10 @@ internal actual fun systemReducesMotion(): Boolean = LocalReducedEffects.current
 
 /** 始终停用库内快照。窗口保护由宿主选择，见 OhosWindowEnvironment.hostPrivacyRequested。 */
 actual fun Modifier.sensitive(): Modifier = composed {
-    val privacy = LocalPrivacyRequests.current
-    if (privacy != null) DisposableEffect(privacy) {
+    val privacy = LocalPrivacyRequests.current ?: return@composed this
+    DisposableEffect(privacy) {
         val release = privacy.acquire()
         onDispose { release() }
     }
-    this
+    drawWithContent { if (privacy.canDrawSensitive) drawContent() }
 }

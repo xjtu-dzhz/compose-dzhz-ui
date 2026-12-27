@@ -52,8 +52,10 @@ class WindowEnvironmentTest {
     @Test fun hostRequestOutlivesTheLastSensitiveContent() {
         var host: Boolean? = false
         val changes = mutableListOf<Boolean>()
-        val window = WindowPrivacy({ false }, { host }) { changes.add(it) }
+        var mode = false
+        val window = WindowPrivacy({ mode }, { host }) { mode = it; changes.add(it) }
         val release = window.acquire()
+        assertEquals(true, window.protectionConfirmed)
         host = true
         window.sync()
         release()
@@ -97,6 +99,80 @@ class WindowEnvironmentTest {
         window.sync()
         assertNull(window.capture(next) { error("Stale host permit") })
         assertEquals(2, window.capture(checkNotNull(window.capturePermit)) { 2 })
+    }
+
+    @Test fun requestedWindowWaitsForConfirmationAndRecoversAfterAReadFailure() {
+        var host = true
+        var mode: Boolean? = null
+        val writes = mutableListOf<Boolean>()
+        val window = WindowPrivacy({ mode }, { host }) {
+            writes.add(it)
+            mode = it
+            true
+        }
+        assertFalse(window.canShowWindow)
+        window.sync()
+        assertEquals(false, window.protectionConfirmed)
+        assertFalse(window.canShowWindow)
+        assertTrue(writes.isEmpty())
+        mode = false
+        window.sync()
+        assertEquals(true, window.protectionConfirmed)
+        assertTrue(window.canShowWindow)
+        assertTrue(window.canDrawSensitive)
+        host = false
+        window.sync()
+        assertEquals(listOf(true, false), writes)
+        assertNull(window.protectionConfirmed)
+        assertTrue(window.canShowWindow)
+    }
+
+    @Test fun failedSetterCannotBeConfirmedByAStaleLocalFlag() {
+        var mode = false
+        var success = false
+        val window = WindowPrivacy({ mode }) { mode = it; success }
+        val release = window.acquire()
+        assertTrue(mode)
+        window.sync()
+        assertFalse(window.canDrawSensitive)
+        assertTrue(window.canShowWindow)
+        assertNull(window.capturePermit)
+        assertEquals(false, window.protectionConfirmed)
+        mode = false
+        success = true
+        window.sync()
+        assertTrue(window.canDrawSensitive)
+        release()
+        assertFalse(mode)
+    }
+
+    @Test fun successfulSetterStillNeedsReadbackAndRestoresOnRelease() {
+        val writes = mutableListOf<Boolean>()
+        val window = WindowPrivacy({ false }) { writes.add(it) }
+        val release = window.acquire()
+        assertEquals(false, window.protectionConfirmed)
+        assertFalse(window.canDrawSensitive)
+        release()
+        assertEquals(listOf(true, false), writes)
+    }
+
+    @Test fun hostExclusiveWindowNeverCapturesOrReusesOldFrames() {
+        var host: Boolean? = false
+        val window = WindowPrivacy({ error("Host owns the switch") }, { host }) { error("Unexpected write") }
+        val first = checkNotNull(window.capturePermit)
+        host = null
+        assertNull(window.capturePermit)
+        assertNull(window.capture(first) { error("Window handed off") })
+        window.sync()
+        val release = window.acquire()
+        assertTrue(window.canDrawSensitive)
+        assertNull(window.protectionConfirmed)
+        release()
+        assertNull(window.capturePermit)
+        host = false
+        window.sync()
+        assertNull(window.capture(first) { error("Old permit") })
+        assertEquals(1, window.capture(checkNotNull(window.capturePermit)) { 1 })
     }
 
     @Test fun pressureShrinksAnExistingCacheButRespectsExplicitBudgets() {

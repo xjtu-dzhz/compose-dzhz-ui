@@ -13,10 +13,18 @@ internal class WindowPrivacy(
     private var count = 0
     private var changed = false
 
-    // 一次敏感状态切换就使之前的许可失效，即使取图任务运行前敏感内容已经离开。
-    var capturePermit by mutableStateOf<Any?>(Any())
+    private var enableFailed = false
+
+    /** null 表示没有委托保护请求。只有系统确认生效后才能显示受保护的内容。 */
+    var protectionConfirmed by mutableStateOf<Boolean?>(null)
         private set
-    val requested get() = capturePermit == null
+    val canShowWindow get() = hostRequest() != true || protectionConfirmed == true
+    val canDrawSensitive get() = hostRequest() == null || protectionConfirmed == true
+
+    // 宿主独占时，外部开关变化对 Compose 不可见，不允许缓存窗口画面。
+    private var permit by mutableStateOf<Any?>(Any())
+    val capturePermit get() = if (hostRequest() == false) permit else null
+    val requested get() = count > 0 || hostRequest() == true
 
     fun acquire(): () -> Unit {
         if (++count == 1) sync()
@@ -31,17 +39,34 @@ internal class WindowPrivacy(
 
     fun sync() {
         val host = hostRequest()
-        val protect = host == true || count > 0
-        if (protect) capturePermit = null else if (requested) capturePermit = Any()
+        if (host == null || requested) permit = null
         when {
-            // 默认由宿主独占系统开关。交还控制权时不撤销仍然生效的保护。
-            host == null -> changed = false
-            protect && !changed && read() == false -> changed = set(true)
-            !protect && changed && set(false) -> changed = false
+            // 交还控制权时不撤销仍然生效的保护。
+            host == null -> {
+                changed = false
+                protectionConfirmed = null
+            }
+            requested -> protectionConfirmed = confirmProtection()
+            else -> {
+                protectionConfirmed = null
+                if (changed && set(false)) changed = false
+                if (!changed && permit == null) permit = Any()
+            }
+        }
+    }
+
+    private fun confirmProtection(): Boolean = when (read()) {
+        null -> false
+        // 某些系统在写入失败时仍更新本地属性，不能凭该值判定开启成功。
+        true -> !enableFailed
+        false -> {
+            enableFailed = !set(true)
+            if (!enableFailed) changed = true
+            !enableFailed && read() == true
         }
     }
 
     /** 和 acquire 在同一线程同步执行。后台线程只能拿到已经采集好的缩略图。 */
     fun <T> capture(permit: Any, readPixels: () -> T): T? =
-        if (capturePermit === permit && count == 0 && hostRequest() != true) readPixels() else null
+        if (capturePermit === permit && count == 0) readPixels() else null
 }

@@ -29,12 +29,13 @@ actual fun rememberWindowSnapshot(capture: Boolean): WindowSnapshot? {
     val windowId = LocalOhosWindowId.current
     val size = LocalWindowInfo.current.containerSize
     val reduced = LocalReducedEffects.current
-    val snapshot = remember(windowId, size, reduced, permit) { mutableStateOf<WindowSnapshot?>(null) }
+    val session = remember(windowId, size, reduced, permit) { Any() }
     // 条件变化时取消旧任务。只有打开那一刻允许采集，恢复许可后也不把菜单自身截进去。
-    val initial = remember(windowId) { snapshot }
-    if (initial !== snapshot || permit == null || reduced || windowId < 0 ||
+    val initial = remember(windowId) { session }
+    if (initial !== session || permit == null || reduced || windowId < 0 ||
         size.width <= 0 || size.height <= 0 || size.width.toLong() * size.height > skiaPixelLimit
     ) return null
+    val snapshot = remember(session) { mutableStateOf<WindowSnapshot?>(null) }
     LaunchedEffect(privacy, permit, windowId, size) {
         try {
             val thumb = privacy.capture(permit) {

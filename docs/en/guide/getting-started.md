@@ -292,9 +292,15 @@ Set `OHOS_SDK_HOME` to the SDK's `openharmony` directory and run `node --test de
 
 ### Sensitive content
 
-`Modifier.sensitive()` blocks menu snapshots even without system permission. By default, `hostPrivacyRequested = null` leaves the system privacy switch entirely under host control. Use one `ProvideOhosWindow` per window.
+Use one `ProvideOhosWindow` per window. By default, `hostPrivacyRequested = null` leaves the system privacy switch entirely under host control. The library cannot observe external changes to that switch, so menus always use an opaque background. Wait for the system to confirm protection before showing sensitive content.
 
-To delegate the switch, declare and obtain `ohos.permission.PRIVACY_WINDOW`. Pass the host's privacy request through `hostPrivacyRequested` for the window's lifetime. Pass `false` when only sensitive components need protection. While delegated, the host must route all requests through this value. Protection stays active until the host and the last sensitive component release it. A pre-existing privacy setting is preserved. The sample only requests vibration permission, so it cannot prevent system screenshots.
+To delegate the switch, declare and obtain `ohos.permission.PRIVACY_WINDOW`. Route all host requests through `hostPrivacyRequested` for the lifetime of the window. Avoid writing the system switch directly while delegated.
+
+- Pass `false` to request protection only for `Modifier.sensitive()`. These components skip drawing their content until protection is confirmed. Other components remain visible. The demo uses non-sensitive examples and only requests vibration permission.
+- Pass `true` to protect the entire window. The children of `ProvideOhosWindow` enter composition only after system confirmation. Keep the request state and any failure message outside the provider so they survive content removal.
+- `OhosWindowEnvironment.onPrivacyProtectionChanged` receives `true` for confirmed protection, `false` for missing permission, failed queries, failed writes or unconfirmed protection, and `null` when there is no delegated request. The library retries unconfirmed requests three times with delays and checks again on foreground entry.
+
+Any protection request disables menu snapshots. The library only releases protection it enabled, and only after the host and the last sensitive component release their requests. A pre-existing privacy setting is preserved.
 
 ### Images and menus
 
@@ -302,7 +308,7 @@ The decoder rejects images over 64 million pixels. On API 18 and later, Image Ki
 
 Wallpaper requests share a decode for the same image and window size. Call `setOhosLowMemory(true)` on the UI thread during memory pressure to clear wallpaper caches and lower the default bitmap budget from 32 MiB to 8 MiB. The default image cache shrinks on its next read or write. Visible pages retain their images. Call `setOhosLowMemory(false)` on returning to the foreground. Use `clearWallpaperCaches()` to release just the wallpaper caches.
 
-`AppDropdownMenu` captures the current window once on opening and uses Skia to blur a thumbnail at roughly one tenth of the width and height. The snapshot is discarded on dismissal, resize or sensitive content. The menu uses an opaque background on API 17, in privacy mode, with reduced effects or if capture fails.
+In delegated mode, `AppDropdownMenu` captures the current window once on opening and uses Skia to blur a thumbnail at roughly one tenth of the width and height. The snapshot is discarded on dismissal, resize or sensitive content. The menu uses an opaque background on API 17, in privacy mode, with reduced effects or if capture fails.
 
 ### In-app transitions
 
