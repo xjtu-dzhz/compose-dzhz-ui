@@ -1,8 +1,9 @@
 package io.github.dzhz.ui.controls
 
-import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -17,11 +18,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -32,46 +36,79 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.EmptyPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.theme.DzhzTheme
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.pow
+import kotlin.math.sin
 
 /**
  * 库里自己画的图标：同一种粗细、圆头圆角。平时用 [outline] 的线条；放进 [IconTile] 用 [duo]，里面多填一层淡的同色；
  * 能选中的用 [FillIcon]，每个图标都有选中的样子。[solid] 只有填满的身子，没有线，适合星星、心这种只有身子的。
  *
- * 应用自己的图标也照这个格式画：24 见方的画布，[body] 是闭合的身子，[line] 是其余的线，写 SVG 的路径。
+ * 应用自己的图标也照这个格式画：24 见方的画布，body 是闭合的身子，line 是其余的线，写 SVG 的路径。
  *
  * 外形按四种骨架画，放在一起才一样大：圆的半径 8.2；方的 15.6 见方，圆角 4.2；横的 16.4 × 13.6，竖的 13.6 × 16.4，圆角 3.6。
  * 两条线之间至少空出一条线的宽度。表示「没有、关掉」时画一个小叉，不画贯穿的斜线。
  */
 @Immutable
-class SoftIcon(private val name: String, internal val body: String, private val line: String, internal val autoMirror: Boolean = false) {
+class SoftIcon internal constructor(private val name: String, internal val parts: List<IconPart>, internal val autoMirror: Boolean = false) {
+    constructor(name: String, body: String, line: String, autoMirror: Boolean = false) : this(name, listOf(IconPart(body, line)), autoMirror)
+
     val outline: ImageVector by lazy { draw(0f) }
     val duo: ImageVector by lazy { draw(0.24f) }
     val solid: ImageVector by lazy { draw(1f, lines = false) }
 
-    internal val bodyPath: Path by lazy { path(body) }
-    internal val linePath: Path by lazy { path(line) }
-
-    private fun path(data: String) = if (data.isEmpty()) Path() else PathParser().parsePathString(data).toPath()
-
     private fun draw(filled: Float, lines: Boolean = true) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = autoMirror).apply {
-        if (body.isNotEmpty()) addPath(
-            addPathNodes(body), fill = if (filled > 0f) Ink else null, fillAlpha = filled,
-            stroke = Ink, strokeLineWidth = LineWidth, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
-        )
-        if (lines && line.isNotEmpty()) addPath(addPathNodes(line), stroke = Ink, strokeLineWidth = LineWidth, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        for (part in parts) group(clipPathData = if (part.window.isEmpty()) EmptyPath else addPathNodes(part.window)) {
+            group(translationX = part.motion.from.x, translationY = part.motion.from.y) {
+                if (filled > 0f && part.fill.isNotEmpty()) addPath(addPathNodes(part.fill), fill = Ink, fillAlpha = filled)
+                if (part.body.isNotEmpty()) stroke(part.body)
+                if (lines && part.line.isNotEmpty()) stroke(part.line)
+                if (part.dot.isNotEmpty()) addPath(addPathNodes(part.dot), fill = Ink)
+            }
+        }
     }.build()
+
+    private fun ImageVector.Builder.stroke(data: String) =
+        addPath(addPathNodes(data), stroke = Ink, strokeLineWidth = LineWidth, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 
     private companion object {
         val Ink = SolidColor(Color.Black)
     }
+}
+
+/**
+ * 图标里能单独动的一块。坐标都写选中以后的位置。
+ *
+ * @param dot 实心的点，没选中时就是主题色
+ * @param fill 选中时填哪里，默认是 [body]；身子没画完整的一圈时单独给
+ * @param window 只在这个范围里露出来，用来藏在别的东西后面
+ * @param gap 填满时和后面那块之间让出一条缝
+ * @param trace 颜色沿着线走，不从底下灌
+ */
+@Immutable
+internal class IconPart(
+    val body: String = "", val line: String = "", val dot: String = "", val fill: String = body, val window: String = "",
+    val gap: Boolean = false, val trace: Boolean = false, val motion: IconMotion = IconMotion.Still,
+)
+
+/** 选中时怎么动：从 [from] 那么远的地方挪过来；半路往 [hop] 偏一下再回来；绕 [pivot] 摆 [swing] 度再停正。 */
+@Immutable
+internal class IconMotion(val from: Offset = Offset.Zero, val hop: Offset = Offset.Zero, val swing: Float = 0f, val pivot: Offset = Offset(12f, 12f)) {
+    companion object { val Still = IconMotion() }
 }
 
 private const val LineWidth = 1.9f
@@ -79,58 +116,123 @@ private const val LineWidth = 1.9f
 /** 只有线的图标选中时粗多少。 */
 private const val Bolder = 0.7f
 
-private fun pen(width: Float = LineWidth) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private fun pen(width: Float = LineWidth, effect: PathEffect? = null) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
+
+private val SlowDown = Easing { 1f - (1f - it).pow(3) }
+
+/** 冲过头一点再回来。 */
+private val Overshoot = Easing { 1f - exp(-6f * it) * cos(7f * it) * (1f - it) }
 
 /**
- * 能选中的图标：[on] 时颜色从底下灌满，再轻轻弹一下；取消时安静退掉。第一次出现就选中的直接是满的。
+ * 能选中的图标：[on] 时颜色从底下灌满，图标跟着动一下；取消时安静退掉，半路改主意就从当时的样子接着走。第一次出现就选中的直接是满的。
  *
  * 有身子的填满身子，里面的线镂空，外面的线留着；箭头、加号这类只有线的，线变粗。
  */
 @Composable
 fun FillIcon(icon: SoftIcon, on: Boolean, contentDescription: String?, modifier: Modifier = Modifier, tint: Color = DzhzTheme.colors.accent, size: Dp = 24.dp) {
     val rest = DzhzTheme.colors.muted
-    val filled = animateFloatAsState(if (on) 1f else 0f, tween(if (on) 340 else 200))
+    val calm = LocalReducedEffects.current
+    val drawn = remember(icon) { icon.parts.map(::DrawnPart) }
+    val acts = remember(icon) { icon.parts.any { it.motion !== IconMotion.Still || it.trace } }
+    val millis = if (!on) 260 else if (acts) 640 else 340
+    val target = if (on) 1f else 0f
+    val filled = animateFloatAsState(target, tween(millis, easing = SlowDown))
+    val moved = animateFloatAsState(target, if (calm) snap() else tween(millis, easing = if (on) Overshoot else SlowDown))
     val pop = remember { Animatable(1f) }
     var last by remember { mutableStateOf(on) }
     LaunchedEffect(on) {
         val rises = on && !last
         // 先记下再挂起：连着点、请求失败退回来，都不会停在半路
         last = on
-        if (rises) { pop.animateTo(1.2f, tween(150, 180)); pop.animateTo(1f, spring(0.42f, 420f)) } else pop.snapTo(1f)
+        if (rises && !acts && !calm) { pop.animateTo(1.2f, tween(150, 180)); pop.animateTo(1f, spring(0.42f, 420f)) } else pop.snapTo(1f)
     }
     Canvas(
-        modifier.size(size).graphicsLayer {
-            scaleX = pop.value; scaleY = pop.value
-            // 镂空是擦出来的，不单独一层会擦到底下的页面
-            compositingStrategy = CompositingStrategy.Offscreen
-        }.semantics { if (contentDescription != null) this.contentDescription = contentDescription },
-    ) { drawFilling(icon, filled.value.coerceIn(0f, 1f), rest, tint) }
+        modifier.size(size).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+            .semantics { if (contentDescription != null) this.contentDescription = contentDescription },
+    ) {
+        val part = filled.value.coerceIn(0f, 1f)
+        drawFilling(drawn, icon.autoMirror, part, moved.value, if (calm) 0f else part, rest, tint)
+    }
 }
 
-/** 先用黑色画出形状，最后一次上色：颜色半透明时，身子和线叠着的地方不会变深。 */
-private fun DrawScope.drawFilling(icon: SoftIcon, part: Float, rest: Color, tint: Color) {
-    val mirrored = icon.autoMirror && layoutDirection == LayoutDirection.Rtl
-    withTransform({
-        if (mirrored) scale(-1f, 1f)
-        scale(size.width / 24f, size.height / 24f, Offset.Zero)
-    }) {
-        if (icon.body.isEmpty()) drawPath(icon.linePath, Color.Black, style = pen(LineWidth + Bolder * part))
-        else {
-            drawPath(icon.bodyPath, Color.Black, style = pen())
-            drawPath(icon.linePath, Color.Black, style = pen())
-            if (part > 0f) clipRect(0f, 24f * (1f - part), 24f, 24f) {
-                drawPath(icon.bodyPath, Color.Black)
-                clipPath(icon.bodyPath) {
-                    drawPath(icon.linePath, Color.Black, style = pen(), blendMode = BlendMode.DstOut)
-                    // 外面的线搭在身子上，圆头会在边上咬出缺口，沿边补一圈
-                    drawPath(icon.bodyPath, Color.Black, style = pen(LineWidth + 0.2f))
+private class DrawnPart(val part: IconPart) {
+    val body = path(part.body)
+    val fill = path(part.fill)
+    val line = path(part.line)
+    val dot = path(part.dot)
+    val window = if (part.window.isEmpty()) null else path(part.window)
+    val length = if (part.trace) PathMeasure().run { setPath(line, false); length } else 0f
+
+    private fun path(data: String) = if (data.isEmpty()) Path() else PathParser().parsePathString(data).toPath()
+}
+
+/** 没选中的颜色一层，选中的颜色一层，按灌到的高度分开。每层先用黑色画形状再一次上色：颜色半透明时，叠着的地方不会变深。 */
+private fun DrawScope.drawFilling(parts: List<DrawnPart>, autoMirror: Boolean, filled: Float, moved: Float, sway: Float, rest: Color, tint: Color) {
+    val mirrored = autoMirror && layoutDirection == LayoutDirection.Rtl
+    val level = 24f * (1f - filled)
+    val onlyLines = parts.all { it.part.body.isEmpty() && it.part.dot.isEmpty() }
+    val line = pen(if (onlyLines) LineWidth + Bolder * filled else LineWidth)
+    fun DrawScope.each(draw: DrawScope.(DrawnPart) -> Unit) = parts.forEach { place(it, moved, sway) { draw(it) } }
+
+    if (filled < 1f) tinted(lerp(rest, tint, filled), mirrored) {
+        clipRect(-Room, -Room, 24f + Room, level) {
+            each { if (!it.part.trace) { drawPath(it.body, Color.Black, style = pen()); drawPath(it.line, Color.Black, style = line) } }
+        }
+        each { if (it.part.trace) drawPath(it.line, Color.Black, style = line) }
+    }
+    tinted(tint, mirrored) {
+        if (filled < 1f) clipRect(-Room, -Room, 24f + Room, level) { each { drawPath(it.dot, Color.Black) } }
+        if (filled > 0f) {
+            clipRect(-Room, level, 24f + Room, 24f + Room) { each { if (!it.part.trace) drawSelected(it, line) } }
+            each {
+                if (it.part.trace) {
+                    val gone = (filled * 1.3f).coerceAtMost(1f)
+                    val effect = if (gone < 1f) PathEffect.dashPathEffect(floatArrayOf(it.length * gone, it.length * 2f)) else null
+                    drawPath(it.line, Color.Black, style = pen(effect = effect))
                 }
             }
         }
     }
-    val edge = size.height * (1f - part)
-    if (edge > 0f) drawRect(lerp(rest, tint, part), size = Size(size.width, edge), blendMode = BlendMode.SrcIn)
-    if (part > 0f) drawRect(tint, Offset(0f, edge), Size(size.width, size.height - edge), blendMode = BlendMode.SrcIn)
+}
+
+private fun DrawScope.drawSelected(it: DrawnPart, line: Stroke) {
+    if (it.part.gap) drawPath(it.body, Color.Black, style = pen(LineWidth + 2.5f), blendMode = BlendMode.DstOut)
+    drawPath(it.line, Color.Black, style = line)
+    drawPath(it.dot, Color.Black)
+    if (it.part.fill.isEmpty()) return
+    drawPath(it.body, Color.Black, style = pen())
+    drawPath(it.fill, Color.Black)
+    clipPath(it.fill) {
+        drawPath(it.line, Color.Black, style = line, blendMode = BlendMode.DstOut)
+        drawPath(it.dot, Color.Black, blendMode = BlendMode.DstOut)
+        // 外面的线搭在身子上，圆头会在边上咬出缺口，沿边补一圈
+        drawPath(it.body, Color.Black, style = pen(LineWidth + 0.2f))
+    }
+}
+
+/** 摆动、偏出去的时候会超出画布，四周多留这么多。 */
+private const val Room = 4f
+
+/** 在 24 见方的坐标里画，单独一层，画完统一换成 [color]。 */
+private fun DrawScope.tinted(color: Color, mirrored: Boolean, draw: DrawScope.() -> Unit) {
+    val room = Size(size.width * Room / 24f, size.height * Room / 24f)
+    val area = Rect(-room.width, -room.height, size.width + room.width, size.height + room.height)
+    drawContext.canvas.saveLayer(area, Paint())
+    withTransform({
+        if (mirrored) scale(-1f, 1f)
+        scale(size.width / 24f, size.height / 24f, Offset.Zero)
+    }, draw)
+    drawRect(color, area.topLeft, area.size, blendMode = BlendMode.SrcIn)
+    drawContext.canvas.restore()
+}
+
+private fun DrawScope.place(it: DrawnPart, moved: Float, sway: Float, draw: DrawScope.() -> Unit) {
+    val motion = it.part.motion
+    val bump = sin(PI.toFloat() * sway)
+    val away = motion.from * (1f - moved) + motion.hop * bump
+    val turn = motion.swing * sin(2f * PI.toFloat() * sway) * (1f - sway)
+    fun DrawScope.shifted() = withTransform({ translate(away.x, away.y); rotate(turn, motion.pivot) }, draw)
+    if (it.window == null) shifted() else clipPath(it.window) { shifted() }
 }
 
 /** 现成的一套。 */
@@ -143,8 +245,11 @@ object SoftIcons {
     val ArrowRight = SoftIcon("ArrowRight", "", "M9.6 6.4L15.2 12L9.6 17.6", autoMirror = true)
     /** 往上，发送。 */
     val ArrowUp = SoftIcon("ArrowUp", "", "M12 18.8V5.4M6.4 10.8L12 5.2L17.6 10.8")
-    /** 提醒。 */
-    val Bell = SoftIcon("Bell", "M12 4C8.7 4 6.6 6.4 6.6 9.4V12.6L5.2 15.2C4.8 16 5.3 16.9 6.2 16.9H17.8C18.7 16.9 19.2 16 18.8 15.2L17.4 12.6V9.4C17.4 6.4 15.3 4 12 4Z", "M10.2 19.8C10.7 20.2 11.3 20.4 12 20.4C12.7 20.4 13.3 20.2 13.8 19.8")
+    /** 提醒，选中时摇一下。 */
+    val Bell = SoftIcon("Bell", listOf(
+        IconPart(body = "M12 4C8.7 4 6.6 6.4 6.6 9.4V12.6L5.2 15.2C4.8 16 5.3 16.9 6.2 16.9H17.8C18.7 16.9 19.2 16 18.8 15.2L17.4 12.6V9.4C17.4 6.4 15.3 4 12 4Z", motion = IconMotion(swing = 22f, pivot = Offset(12f, 4f))),
+        IconPart(dot = "M13.8 20.3A1.8 1.8 0 1 1 10.2 20.3A1.8 1.8 0 1 1 13.8 20.3Z", motion = IconMotion(swing = 9.5f, pivot = Offset(12f, 4f))),
+    ))
     /** 图片坏了。 */
     val Broken = SoftIcon("Broken", "M4.2 8.4C4.2 6.1 5.9 4.4 8.2 4.4H15.8C18.1 4.4 19.8 6.1 19.8 8.4V15.6C19.8 17.9 18.1 19.6 15.8 19.6H8.2C5.9 19.6 4.2 17.9 4.2 15.6Z", "M12.9 4.6L10.7 9.2L13.5 12.2L10.9 15.6L12.5 19.4")
     /** 日程。 */
@@ -221,8 +326,12 @@ object SoftIcons {
     val Redo = SoftIcon("Redo", "", "M15.4 5.6L19.2 9.4L15.4 13.2M19 9.4H9.8C7 9.4 4.8 11.6 4.8 14.2C4.8 16.9 7 19 9.8 19H15")
     /** 班车。 */
     val Bus = SoftIcon("Bus", "M4.8 7.8C4.8 5.9 6.3 4.4 8.2 4.4H15.8C17.7 4.4 19.2 5.9 19.2 7.8V15C19.2 16.4 18.1 17.5 16.7 17.5H7.3C5.9 17.5 4.8 16.4 4.8 15Z", "M5 11.8H19M8.2 14.7V14.75M15.8 14.7V14.75M7.8 17.6V19.6M16.2 17.6V19.6")
-    /** 座位。 */
-    val Seat = SoftIcon("Seat", "M6 14.2C6 13 7 12 8.2 12H15.8C17 12 18 13 18 14.2C18 15.4 17 16.4 15.8 16.4H8.2C7 16.4 6 15.4 6 14.2Z", "M7.4 11.8V7.2C7.4 5.5 8.7 4.2 10.4 4.2H13.6C15.3 4.2 16.6 5.5 16.6 7.2V11.8M8.2 16.6V19.8M15.8 16.6V19.8")
+    /** 座位，选中时往下一沉。 */
+    val Seat = SoftIcon("Seat", listOf(
+        IconPart(body = "M7 9.8V7.6C7 5.4 8.4 4 10.6 4H13.4C15.6 4 17 5.4 17 7.6V9.8", fill = "M7 13V7.6C7 5.4 8.4 4 10.6 4H13.4C15.6 4 17 5.4 17 7.6V13Z", motion = IconMotion(hop = Offset(0f, 1.1f))),
+        IconPart(body = "M4 12.3C4 11.1 4.9 10.2 6 10.2C7.1 10.2 8 11.1 8 12.3V13.6H16V12.3C16 11.1 16.9 10.2 18 10.2C19.1 10.2 20 11.1 20 12.3V15.2C20 17.2 18.8 18.4 16.8 18.4H7.2C5.2 18.4 4 17.2 4 15.2Z", gap = true, motion = IconMotion(hop = Offset(0f, 1.1f))),
+        IconPart(line = "M7.4 18.8V20.6M16.6 18.8V20.6"),
+    ))
     /** 券。 */
     val Ticket = SoftIcon("Ticket", "M3.8 8.4C3.8 7 4.9 5.8 6.4 5.8H17.6C19.1 5.8 20.2 7 20.2 8.4V9.6C18.9 9.8 18 10.8 18 12C18 13.2 18.9 14.2 20.2 14.4V15.6C20.2 17 19.1 18.2 17.6 18.2H6.4C4.9 18.2 3.8 17 3.8 15.6V14.4C5.1 14.2 6 13.2 6 12C6 10.8 5.1 9.8 3.8 9.6Z", "M13.6 9V9.05M13.6 12V12.05M13.6 15V15.05")
     /** 卡。 */
@@ -380,8 +489,11 @@ object SoftIcons {
     val Phone = SoftIcon("Phone", "M7.2 4.2C8.1 3.9 9 4.3 9.4 5.2L10.6 7.9C10.9 8.6 10.7 9.4 10.1 9.9L8.9 10.9C9.7 12.7 11.3 14.3 13.1 15.1L14.1 13.9C14.6 13.3 15.4 13.1 16.1 13.4L18.8 14.6C19.7 15 20.1 15.9 19.8 16.8C19.3 18.8 17.6 20 15.6 19.7C9.8 18.9 5.1 14.2 4.3 8.4C4 6.4 5.2 4.7 7.2 4.2Z", "")
     /** 表情。 */
     val Smile = SoftIcon("Smile", "M20.2 12A8.2 8.2 0 1 1 3.8 12A8.2 8.2 0 1 1 20.2 12Z", "M8.3 13.8C9 15.3 10.4 16.2 12 16.2C13.6 16.2 15 15.3 15.7 13.8M9.1 9.2V9.6M14.9 9.2V9.6")
-    /** 群组。 */
-    val People = SoftIcon("People", "M12.8 8.2A3.6 3.6 0 1 1 5.6 8.2A3.6 3.6 0 1 1 12.8 8.2ZM3.2 18.3C3.7 15.6 6.1 14.4 9.2 14.4C12.3 14.4 14.7 15.6 15.2 18.3C15.3 19.1 14.8 19.7 14.1 19.7H4.3C3.6 19.7 3.1 19.1 3.2 18.3Z", "M15.6 4.8C17 5.3 18 6.6 18 8.2C18 9.8 17 11.1 15.6 11.6M17.8 14.8C19.4 15.4 20.5 16.6 20.8 18.4")
+    /** 群组，选中时后面的人靠过来。 */
+    val People = SoftIcon("People", listOf(
+        IconPart(body = "M11.8 7.9A3.4 3.4 0 1 1 5 7.9A3.4 3.4 0 1 1 11.8 7.9ZM2.9 19.2C2.9 16.2 5.1 14.5 8.4 14.5C11.7 14.5 13.9 16.2 13.9 19.2C13.9 19.8 13.5 20.2 12.9 20.2H3.9C3.3 20.2 2.9 19.8 2.9 19.2Z"),
+        IconPart(body = "M19.2 10A2.5 2.5 0 1 1 14.2 10A2.5 2.5 0 1 1 19.2 10ZM16.9 15.6C19.4 15.6 21 17 21 19.3C21 19.8 20.6 20.2 20.1 20.2H17.4", motion = IconMotion(from = Offset(0.9f, 0f))),
+    ))
     /** 找人。 */
     val PersonSearch = SoftIcon("PersonSearch", "M14 8A3.8 3.8 0 1 1 6.4 8A3.8 3.8 0 1 1 14 8Z", "M4 19.4C4.2 16.6 6.4 14.8 9.8 14.6M19 15.8A3 3 0 1 1 13 15.8A3 3 0 1 1 19 15.8ZM18.3 18.1L20.2 20")
     /** 已登记。 */
@@ -440,8 +552,16 @@ object SoftIcons {
 
     /** 课本。 */
     val Book = SoftIcon("Book", "M12 6.8C10.4 5.4 8.2 4.8 5.4 4.8C4.3 4.8 3.6 5.5 3.6 6.6V15.8C3.6 16.9 4.3 17.6 5.4 17.6C8.2 17.6 10.4 18.2 12 19.6C13.6 18.2 15.8 17.6 18.6 17.6C19.7 17.6 20.4 16.9 20.4 15.8V6.6C20.4 5.5 19.7 4.8 18.6 4.8C15.8 4.8 13.6 5.4 12 6.8Z", "M12 7V19.2")
-    /** 图书馆。 */
-    val Books = SoftIcon("Books", "M3.8 6.5C3.8 5.46 4.65 4.6 5.7 4.6H6.4C7.45 4.6 8.3 5.46 8.3 6.5V17.7C8.3 18.75 7.45 19.6 6.4 19.6H5.7C4.65 19.6 3.8 18.75 3.8 17.7ZM8.3 6.5C8.3 5.46 9.16 4.6 10.2 4.6H10.9C11.95 4.6 12.8 5.46 12.8 6.5V17.7C12.8 18.75 11.95 19.6 10.9 19.6H10.2C9.16 19.6 8.3 18.75 8.3 17.7ZM13.44 7.33C13.21 6.31 13.85 5.29 14.87 5.05L15.45 4.92C16.46 4.69 17.49 5.32 17.73 6.34L20.16 16.87C20.39 17.88 19.75 18.91 18.73 19.15L18.15 19.28C17.14 19.51 16.11 18.87 15.87 17.86Z", "M5.8 15.8H6.3M10.3 15.8H10.8")
+    /** 图书馆，选中时屋顶抬一下。 */
+    val Library = SoftIcon("Library", listOf(
+        IconPart(line = "M3.4 8.8L10.7 4C11.5 3.5 12.5 3.5 13.3 4L20.6 8.8", motion = IconMotion(hop = Offset(0f, -0.9f))),
+        IconPart(body = "M12 12.6C10.4 11.5 8.4 11 6 11C5.2 11 4.6 11.5 4.6 12.3V17.4C4.6 18.2 5.2 18.7 6 18.7C8.4 18.7 10.4 19.3 12 20.4C13.6 19.3 15.6 18.7 18 18.7C18.8 18.7 19.4 18.2 19.4 17.4V12.3C19.4 11.5 18.8 11 18 11C15.6 11 13.6 11.5 12 12.6Z", line = "M12 14V18.6"),
+    ))
+    /** 阅读，选中时低头。 */
+    val Read = SoftIcon("Read", listOf(
+        IconPart(body = "M12 12.6C10.2 11.3 7.9 10.7 5.2 10.7C4.4 10.7 3.8 11.2 3.8 12V17.2C3.8 18 4.4 18.5 5.2 18.5C7.9 18.5 10.2 19.1 12 20.4C13.8 19.1 16.1 18.5 18.8 18.5C19.6 18.5 20.2 18 20.2 17.2V12C20.2 11.2 19.6 10.7 18.8 10.7C16.1 10.7 13.8 11.3 12 12.6Z", line = "M12 14V18.6"),
+        IconPart(dot = "M14.7 7.2A2.7 2.7 0 1 1 9.3 7.2A2.7 2.7 0 1 1 14.7 7.2Z", motion = IconMotion(from = Offset(0f, -1.4f))),
+    ))
     /** 笔记。 */
     val Notebook = SoftIcon("Notebook", "M5.8 7.4C5.8 5.42 7.42 3.8 9.4 3.8H15.6C17.58 3.8 19.2 5.42 19.2 7.4V16.6C19.2 18.58 17.58 20.2 15.6 20.2H9.4C7.42 20.2 5.8 18.58 5.8 16.6Z", "M3.8 8.2H7.6M3.8 12H7.6M3.8 15.8H7.6M11.4 8.6H15.4M11.4 12H14")
     /** 学校。 */
@@ -478,15 +598,20 @@ object SoftIcons {
     val Building = SoftIcon("Building", "M4.8 20V7.4C4.8 5.3 6.1 4 8.2 4H10.8C12.9 4 14.2 5.3 14.2 7.4V20Z", "M14.4 9.6H16C18 9.6 19.2 10.8 19.2 12.8V20M3.2 20H20.8M8.4 8.2H10.6M8.4 12H10.6M8.4 15.8H10.6")
     /** 场馆。 */
     val Landmark = SoftIcon("Landmark", "M9.85 4.26C11.18 3.36 12.82 3.36 14.15 4.26L19.85 8.14C21.18 9.04 21.01 9.6 19.4 9.6L4.6 9.6C2.99 9.6 2.82 9.04 4.15 8.14Z", "M6.2 12.8V16.6M12 12.8V16.6M17.8 12.8V16.6M4.2 19.8H19.8")
-    /** 证件。 */
-    val IdCard = SoftIcon("IdCard", "M3.8 8.8C3.8 6.82 5.42 5.2 7.4 5.2H16.6C18.58 5.2 20.2 6.82 20.2 8.8V15.2C20.2 17.18 18.58 18.8 16.6 18.8H7.4C5.42 18.8 3.8 17.18 3.8 15.2Z", "M10.2 10.2A1.6 1.6 0 1 1 7 10.2A1.6 1.6 0 1 1 10.2 10.2ZM6.4 15.2C6.8 14.2 7.6 13.8 8.6 13.8C9.6 13.8 10.4 14.2 10.8 15.2M14 10.2H17M14 13.6H16")
+    /** 证件，选中时晃一下。 */
+    val IdCard = SoftIcon("IdCard", listOf(
+        IconPart(body = "M5.2 7.4C5.2 5.2 7 3.4 9.2 3.4H14.8C17 3.4 18.8 5.2 18.8 7.4V16.8C18.8 19 17 20.8 14.8 20.8H9.2C7 20.8 5.2 19 5.2 16.8Z", line = "M8 20.6C8 18.4 9.6 17 12 17C14.4 17 16 18.4 16 20.6M10.4 7H13.6", dot = "M14.2 12.6A2.2 2.2 0 1 1 9.8 12.6A2.2 2.2 0 1 1 14.2 12.6Z", motion = IconMotion(swing = 13f, pivot = Offset(12f, 3.4f))),
+    ))
     /** 插件。 */
     val Puzzle = SoftIcon("Puzzle", "M4.8 10C4.8 8.4 5.8 7.4 7.4 7.4H8.9C8.3 5.5 9.4 3.8 11.2 3.8C13 3.8 14.1 5.5 13.5 7.4H14.8C16.4 7.4 17.4 8.4 17.4 10V11.1C19.1 10.6 20.6 11.7 20.6 13.5C20.6 15.3 19.1 16.4 17.4 15.9V17.4C17.4 19 16.4 20 14.8 20H7.4C5.8 20 4.8 19 4.8 17.4V15.9C6.6 16.3 8 15.2 8 13.5C8 11.8 6.6 10.7 4.8 11.1Z", "")
 
     // 生活
 
-    /** 用餐。 */
-    val Meal = SoftIcon("Meal", "M5 11.4H19C19.8 11.4 20.3 12 20.2 12.8C19.8 15.8 18 18.2 15.6 19.4C15.2 19.6 14.8 19.7 14.4 19.7H9.6C9.2 19.7 8.8 19.6 8.4 19.4C6 18.2 4.2 15.8 3.8 12.8C3.7 12 4.2 11.4 5 11.4Z", "M9.2 8.2C8.2 7 10.2 5.6 9.2 4.2M14.8 8.2C13.8 7 15.8 5.6 14.8 4.2")
+    /** 用餐，选中时冒出来一颗。 */
+    val Meal = SoftIcon("Meal", listOf(
+        IconPart(dot = "M11.6 7.6A2.6 2.6 0 1 1 6.4 7.6A2.6 2.6 0 1 1 11.6 7.6Z", window = "M-4 -4H28V11.6H-4Z", motion = IconMotion(from = Offset(0f, 3.8f))),
+        IconPart(body = "M4.7 12.8H19.3C20 12.8 20.5 13.4 20.3 14.1C19.5 17.8 16.8 20.4 13.4 20.4H10.6C7.2 20.4 4.5 17.8 3.7 14.1C3.5 13.4 4 12.8 4.7 12.8Z", line = "M14.2 10.6L17.6 3.4M17.6 10.6L20.6 4.6"),
+    ))
     /** 咖啡。 */
     val Cup = SoftIcon("Cup", "M4.4 10.2C4.4 9.3 4.9 8.8 5.8 8.8H15C15.9 8.8 16.4 9.3 16.4 10.2V14.8C16.4 17.6 14.6 19.4 11.8 19.4H9C6.2 19.4 4.4 17.6 4.4 14.8Z", "M16.6 10.6H17.2C19 10.6 20.2 11.6 20.2 13.1C20.2 14.6 19 15.6 17.2 15.6H16.4M8.4 5.8V4.4M12.4 5.8V4.4")
     /** 购物。 */
@@ -503,6 +628,11 @@ object SoftIcons {
     val Bed = SoftIcon("Bed", "", "M3.8 5.4V18.8M3.8 15.6H20.2M20.2 18.8V13.2C20.2 11.2 19 10 17 10H11.4V15.4M8.5 11.9A0.9 0.9 0 1 1 6.7 11.9A0.9 0.9 0 1 1 8.5 11.9ZM7.6 11.9V11.95")
     /** 地图。 */
     val Map = SoftIcon("Map", "M3.8 8.1C3.8 7.2 4.2 6.6 5.1 6.3L8.1 5C8.7 4.8 9.3 4.8 9.9 5L14.1 6.6C14.7 6.8 15.3 6.8 15.9 6.6L18.2 5.7C19.2 5.3 20.2 6 20.2 7.1V15.9C20.2 16.8 19.8 17.4 18.9 17.7L15.9 19C15.3 19.2 14.7 19.2 14.1 19L9.9 17.4C9.3 17.2 8.7 17.2 8.1 17.4L5.8 18.3C4.8 18.7 3.8 18 3.8 16.9Z", "M9 5V17M15 7V19")
+    /** 路线，颜色沿着路走到头。 */
+    val Route = SoftIcon("Route", listOf(
+        IconPart(line = "M19.6 20.2H6.6C5 20.2 3.9 19.2 3.9 17.7C3.9 16.2 5 15.2 6.6 15.2H12.4", trace = true),
+        IconPart(body = "M12.4 11.9C11.9 11.9 11.6 11.7 11.3 11.4C9.7 9.8 8.5 8.2 8.5 6.5C8.5 4.3 10.2 2.6 12.4 2.6C14.6 2.6 16.3 4.3 16.3 6.5C16.3 8.2 15.1 9.8 13.5 11.4C13.2 11.7 12.9 11.9 12.4 11.9Z", line = "M12.9 6.6A0.5 0.5 0 1 1 11.9 6.6A0.5 0.5 0 1 1 12.9 6.6ZM12.4 6.6V6.65", motion = IconMotion(hop = Offset(0f, -1.5f))),
+    ))
     /** 发现。 */
     val Compass = SoftIcon("Compass", "M20.2 12A8.2 8.2 0 1 1 3.8 12A8.2 8.2 0 1 1 20.2 12Z", "M15.31 8.11C15.99 7.79 16.21 8.01 15.89 8.69L14.11 12.51C13.79 13.19 13.19 13.79 12.51 14.11L8.69 15.89C8.01 16.21 7.79 15.99 8.11 15.31L9.89 11.49C10.21 10.81 10.81 10.21 11.49 9.89Z")
     /** 定位。 */

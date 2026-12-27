@@ -33,8 +33,8 @@ class FillIconTest {
         assertEquals(Color.White, colorsAt(SoftIcons.Info, false, 7f to 12f).single())
     }
 
-    /** 铃铛底下的铃舌在身子外面，选中了还在。 */
-    @Test fun linesOutsideTheBodyStay() = assertEquals(Color.Red, colorsAt(SoftIcons.Bell, true, 12f to 20.4f).single())
+    /** 杯子上的热气在身子外面，选中了还在。 */
+    @Test fun linesOutsideTheBodyStay() = assertEquals(Color.Red, colorsAt(SoftIcons.Cup, true, 8.4f to 5.1f).single())
 
     /** 锁梁搭在锁身上，相接的地方不留缺口。 */
     @Test fun noNotchWhereALineMeetsTheBody() = assertEquals(Color.Red, colorsAt(SoftIcons.Lock, true, 8f to 10.9f).single())
@@ -45,4 +45,10 @@ class FillIconTest {
         assertEquals(Color.White, colorsAt(SoftIcons.Add, false, beside).single())
         assertEquals(Color.Red, colorsAt(SoftIcons.Add, true, beside).single())
     }
+
+    /** 没选中时那颗藏在碗里，只露出碗沿以上的一半。 */
+    @Test fun whatIsBehindStaysHidden() = assertEquals(listOf(Color.Red, Color.White), colorsAt(SoftIcons.Meal, false, 9f to 10.5f, 9f to 13.85f))
+
+    /** 靠背和坐垫填满后中间留一条缝，不糊成一块。 */
+    @Test fun stackedPartsKeepAGap() = assertEquals(listOf(Color.Red, Color.White, Color.Red), colorsAt(SoftIcons.Seat, true, 12f to 8f, 12f to 12f, 12f to 16f))
 }
