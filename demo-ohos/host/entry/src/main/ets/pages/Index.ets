@@ -85,7 +85,7 @@ struct Index {
     this.settings.stop()
     this.environment.stop()
     this.motion.stop()
-    native.disposeWindow(this.windowId)
+    native.disposeWindow(this.windowId, false)
   }
 
   build() {

@@ -6,8 +6,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalTencentComposeUiApi
@@ -56,14 +59,58 @@ private val WindowPrivacy.status: OhosPrivacyStatus
         else -> OhosPrivacyStatus.Idle
     }
 
+/**
+ * 由宿主在 UI 线程为每个原生窗口创建一次，重建 Compose 时复用。
+ * 委托期间只通过 request 修改宿主需求，窗口销毁后调用 close。
+ */
+class OhosWindowPrivacy(val windowId: Int) {
+    init { require(windowId >= 0) }
+
+    private var requested by mutableStateOf(false)
+    internal var closed by mutableStateOf(false)
+        private set
+
+    internal val requests = WindowPrivacy(
+        read = {
+            // 部分系统在拒绝设置时仍会改写本地 isPrivacyMode，先校验授权。
+            if (closed || !OH_AT_CheckSelfPermission("ohos.permission.PRIVACY_WINDOW")) null
+            else memScoped {
+                val props = alloc<WindowManager_WindowProperties>()
+                if (OH_WindowManager_GetWindowProperties(windowId, props.ptr) == 0) props.isPrivacyMode else null
+            }
+        },
+        hostRequest = { requested },
+        set = { !closed && OH_WindowManager_SetWindowPrivacyMode(windowId, it) == 0 },
+    )
+
+    val status: OhosPrivacyStatus get() = requests.status
+
+    fun request(enabled: Boolean) {
+        check(!closed)
+        requested = enabled
+        requests.sync()
+    }
+
+    /** 授权或系统状态改变后，即使请求未变，也可重新确认开启或撤销。 */
+    fun sync() {
+        check(!closed)
+        requests.sync()
+    }
+
+    /** 仅在原生窗口销毁后调用。迟到的释放和重试不能再写入被复用的窗口 ID。 */
+    fun close() {
+        closed = true
+    }
+}
+
 /** ArkTS 传来的当前窗口环境。折痕坐标已减去窗口在屏幕上的偏移。 */
 data class OhosWindowEnvironment(
     val seed: Color? = null,
     val creasePx: IntRect? = null,
     val pointer: Boolean = false,
     val fontWeightScale: Float = 1f,
-    /** null 由宿主独占系统隐私开关。传入布尔值时，宿主和敏感组件的请求由此窗口统一管理。 */
-    val hostPrivacyRequested: Boolean? = null,
+    /** 默认由宿主独占系统隐私开关。委托时传入与原生窗口同寿命的实例。 */
+    val privacy: OhosWindowPrivacy? = null,
     /** 在主线程通知宿主，未确认时不显示委托保护的内容。 */
     val onPrivacyProtectionChanged: ((OhosPrivacyStatus) -> Unit)? = null,
 )
@@ -99,22 +146,12 @@ fun ProvideOhosWindow(
 ) {
     val context = LocalContext.current
     val feedback = LocalHapticFeedback.current
-    val hostPrivacy = rememberUpdatedState(environment.hostPrivacyRequested)
-    val privacy = remember(windowId) {
-        WindowPrivacy(
-            read = {
-                // 部分系统在拒绝设置时仍会改写本地 isPrivacyMode，先校验授权。
-                if (windowId < 0 || !OH_AT_CheckSelfPermission("ohos.permission.PRIVACY_WINDOW")) null
-                else memScoped {
-                    val props = alloc<WindowManager_WindowProperties>()
-                    if (OH_WindowManager_GetWindowProperties(windowId, props.ptr) == 0) props.isPrivacyMode else null
-                }
-            },
-            hostRequest = { hostPrivacy.value },
-            set = { OH_WindowManager_SetWindowPrivacyMode(windowId, it) == 0 },
-        )
+    val owner = environment.privacy
+    require(owner == null || owner.windowId == windowId)
+    if (owner?.closed == true) return
+    val privacy = owner?.requests ?: remember(windowId) {
+        WindowPrivacy(read = { null }, hostRequest = { null }, set = { false })
     }
-    LaunchedEffect(privacy, environment.hostPrivacyRequested) { privacy.sync() }
     val notify = rememberUpdatedState(environment.onPrivacyProtectionChanged)
     if (environment.onPrivacyProtectionChanged != null) {
         LaunchedEffect(privacy) {
@@ -149,7 +186,7 @@ fun ProvideOhosWindow(
             keepScreenOn = { OH_WindowManager_SetWindowKeepScreenOn(windowId, it) == 0 },
         )
     }
-    LifecycleStartEffect(window) {
+    LifecycleStartEffect(window, privacy) {
         privacy.sync()
         window.setVisible(true)
         onStopOrDispose { window.setVisible(false) }
@@ -178,7 +215,7 @@ internal actual fun defaultSkikoWindow(): SkikoWindow? = null
 @Composable
 internal actual fun systemReducesMotion(): Boolean = LocalReducedEffects.current
 
-/** 始终停用库内快照。窗口保护由宿主选择，见 OhosWindowEnvironment.hostPrivacyRequested。 */
+/** 始终停用库内快照。窗口保护由宿主选择，见 OhosWindowEnvironment.privacy。 */
 actual fun Modifier.sensitive(): Modifier = composed {
     val privacy = LocalPrivacyRequests.current ?: return@composed this
     DisposableEffect(privacy) {

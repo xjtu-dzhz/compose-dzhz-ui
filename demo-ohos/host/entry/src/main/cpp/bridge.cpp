@@ -43,11 +43,13 @@ napi_value updateWindowEnvironment(napi_env env, napi_callback_info info) {
 }
 
 napi_value disposeWindow(napi_env env, napi_callback_info info) {
-    size_t count = 1;
-    napi_value arg;
+    size_t count = 2;
+    napi_value args[2];
     int32_t id;
-    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok && count == 1 &&
-        napi_get_value_int32(env, arg, &id) == napi_ok) DisposeHostWindow(id);
+    bool destroyed;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 2 &&
+        napi_get_value_int32(env, args[0], &id) == napi_ok &&
+        napi_get_value_bool(env, args[1], &destroyed) == napi_ok) DisposeHostWindow(id, destroyed);
     return nullptr;
 }
 

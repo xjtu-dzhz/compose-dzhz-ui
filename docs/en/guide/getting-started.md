@@ -275,7 +275,6 @@ ProvideOhosWindow(
         creasePx = crease,               // IntRect? in window coordinates
         pointer = hasPointer,
         fontWeightScale = weightScale,
-        hostPrivacyRequested = false,
     ),
 ) {
     App(dynamicColor = true)
@@ -292,15 +291,29 @@ Set `OHOS_SDK_HOME` to the SDK's `openharmony` directory and run `node --test de
 
 ### Sensitive content
 
-Use one `ProvideOhosWindow` per window. By default, `hostPrivacyRequested = null` leaves the system privacy switch entirely under host control. The library cannot observe external changes to that switch, so menus always use an opaque background. Wait for the system to confirm protection before showing sensitive content.
+Use one `ProvideOhosWindow` per window. By default, `privacy = null` leaves the system privacy switch entirely under host control. The library cannot observe external changes to that switch, so menus always use an opaque background. Wait for the system to confirm protection before showing sensitive content.
 
-To delegate the switch, declare and obtain `ohos.permission.PRIVACY_WINDOW`. Route all host requests through `hostPrivacyRequested` for the lifetime of the window. Avoid writing the system switch directly while delegated.
+To delegate the switch, declare and obtain `ohos.permission.PRIVACY_WINDOW` first. Create one `WindowHost` per native window on the UI thread. Pass its `environment` to the display overload above. Reuse the same owner when recreating the page or Compose controller. Call `close()` only after the native window is destroyed. Use `request()` for all host requests while delegated.
 
-- Pass `false` to request protection only for `Modifier.sensitive()`. These components skip drawing their content until protection is confirmed. Other regular page components remain visible. The demo uses non-sensitive examples and only requests vibration permission.
-- Pass `true` to protect the entire window. The children of `ProvideOhosWindow` enter composition only after system confirmation. Keep the request state and any failure message outside the provider so they survive content removal.
-- `OhosWindowEnvironment.onPrivacyProtectionChanged` reports an `OhosPrivacyStatus`. Only `Protected` confirms system protection. `EnablePending` and `ReleasePending` indicate that enabling or releasing protection still needs confirmation. `Idle` means the library has no pending request. Both operations get three delayed retries and a new check on foreground entry.
+```kotlin
+import io.github.dzhz.ui.platform.OhosWindowEnvironment
+import io.github.dzhz.ui.platform.OhosWindowPrivacy
 
-Overlays can draw outside the sensitive node. While activation is pending, the library also suspends drawing its overlays, notices, menus and separate dialogs for the window. Existing layers stay in composition and can resume drawing after confirmation. For custom popups, wait for `Protected` before composing sensitive content. Check system protection separately for each additional native window.
+class WindowHost(windowId: Int) {
+    val privacy = OhosWindowPrivacy(windowId)
+    val environment = OhosWindowEnvironment(privacy = privacy)
+
+    fun protectWindow(enabled: Boolean) = privacy.request(enabled)
+    fun retry() = privacy.sync()
+    fun onWindowStageDestroy() = privacy.close()
+}
+```
+
+- Use the default `false` or call `privacy.request(false)` to request protection only for `Modifier.sensitive()`. These components skip drawing their content until protection is confirmed. Other regular page components remain visible. The demo uses non-sensitive examples and only requests vibration permission.
+- Call `privacy.request(true)` to protect the entire window. The children of `ProvideOhosWindow` enter composition only after system confirmation. Keep the request state and any failure message outside the provider so they survive content removal.
+- `OhosWindowEnvironment.onPrivacyProtectionChanged` reports an `OhosPrivacyStatus`. Only `Protected` confirms system protection. `EnablePending` and `ReleasePending` indicate that enabling or releasing protection still needs confirmation. `Idle` means the library has no pending request. Both operations get three delayed retries and a new check on foreground entry. After the retries, call `privacy.sync()` on the UI thread to retry without changing the request.
+
+Overlays can draw outside the sensitive node. While activation is pending, the library also suspends drawing its overlays, notices, menus and separate dialogs for the window. Existing layers stay in composition and can resume drawing after confirmation. For custom popups, wait for `Protected` before composing sensitive content. With the default CPF Compose UI `1.12.0-0.1.0` configuration, `Dialog` and `Popup` draw on the same native window through `CanvasLayersComposeScene`. Check system protection separately for each additional native window.
 
 Any protection request disables menu snapshots. The library only releases protection it enabled, and only after the host and the last sensitive component release their requests. A pre-existing privacy setting is preserved.
 

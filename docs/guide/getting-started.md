@@ -273,7 +273,6 @@ ProvideOhosWindow(
         creasePx = crease,                 // IntRect?，相对窗口左上角的像素坐标
         pointer = hasPointer,
         fontWeightScale = weightScale,
-        hostPrivacyRequested = false,
     ),
 ) {
     App(dynamicColor = true)
@@ -290,15 +289,29 @@ ProvideOhosWindow(
 
 ### 敏感内容
 
-每个窗口只提供一个 `ProvideOhosWindow`。默认的 `hostPrivacyRequested = null` 由宿主独占系统隐私开关。此时组件库无法实时得知宿主在窗口外的操作，菜单始终使用不透明背景。宿主自行确认系统保护生效后再显示敏感内容。
+每个窗口只提供一个 `ProvideOhosWindow`。默认的 `privacy = null` 由宿主独占系统隐私开关。此时组件库无法实时得知宿主在窗口外的操作，菜单始终使用不透明背景。宿主自行确认系统保护生效后再显示敏感内容。
 
-如需委托组件库管理，请声明并获得 `ohos.permission.PRIVACY_WINDOW`，并在窗口整个生命周期内通过 `hostPrivacyRequested` 提交宿主需求。委托期间不要直接改写系统开关。
+如需委托组件库管理，先声明并获得 `ohos.permission.PRIVACY_WINDOW`。在 UI 线程为每个原生窗口创建一个 `WindowHost`，将其 `environment` 传给上面的显示参数重载。重建页面或 Compose 控制器时沿用同一实例，原生窗口销毁后才调用 `close()`。委托期间，宿主统一通过 `request()` 提交需求。
 
-- 传入 `false` 时，只在存在 `Modifier.sensitive()` 时请求保护。确认保护之前，这些组件不绘制内容，页面上其他普通组件正常显示。展示应用只声明振动权限，使用非敏感示例，不具备系统防截屏权限。
-- 传入 `true` 时，宿主要求整窗保护。系统确认前不会挂载 `ProvideOhosWindow` 的内容。请把控制请求的状态和失败提示放在提供者外，避免内容暂时移出组合时丢失状态。
-- `OhosWindowEnvironment.onPrivacyProtectionChanged` 返回 `OhosPrivacyStatus`。只有 `Protected` 表示已确认保护。`EnablePending` 表示开启尚未确认，`ReleasePending` 表示撤销尚未确认，`Idle` 表示当前没有待处理的委托请求。开启和撤销失败后均会延时重试三次，回到前台也会重新检查。
+```kotlin
+import io.github.dzhz.ui.platform.OhosWindowEnvironment
+import io.github.dzhz.ui.platform.OhosWindowPrivacy
 
-同一窗口的弹层可能画在敏感节点之外。开启保护尚未确认时，组件库会一并暂停该窗口内的覆盖层、提示、菜单和独立对话框的绘制。已有弹层保留组合，确认后恢复显示。此机制只覆盖组件库自己的绘制路径。自行创建弹窗时，等委托状态为 `Protected` 再组合敏感内容。其他原生窗口需要单独确认各自的系统保护。
+class WindowHost(windowId: Int) {
+    val privacy = OhosWindowPrivacy(windowId)
+    val environment = OhosWindowEnvironment(privacy = privacy)
+
+    fun protectWindow(enabled: Boolean) = privacy.request(enabled)
+    fun retry() = privacy.sync()
+    fun onWindowStageDestroy() = privacy.close()
+}
+```
+
+- 保持初始值或调用 `privacy.request(false)` 时，只在存在 `Modifier.sensitive()` 时请求保护。确认保护之前，这些组件不绘制内容，页面上其他普通组件正常显示。展示应用只声明振动权限，使用非敏感示例，不具备系统防截屏权限。
+- 调用 `privacy.request(true)` 时，宿主要求整窗保护。系统确认前不会挂载 `ProvideOhosWindow` 的内容。请把控制请求的状态和失败提示放在提供者外，避免内容暂时移出组合时丢失状态。
+- `OhosWindowEnvironment.onPrivacyProtectionChanged` 返回 `OhosPrivacyStatus`。只有 `Protected` 表示已确认保护。`EnablePending` 表示开启尚未确认，`ReleasePending` 表示撤销尚未确认，`Idle` 表示当前没有待处理的委托请求。开启和撤销失败后均会延时重试三次，回到前台也会重新检查。如果仍未确认，可在 UI 线程调用 `privacy.sync()`，无需改变当前请求。
+
+同一窗口的弹层可能画在敏感节点之外。开启保护尚未确认时，组件库会一并暂停该窗口内的覆盖层、提示、菜单和独立对话框的绘制。已有弹层保留组合，确认后恢复显示。此机制只覆盖组件库自己的绘制路径。自行创建弹窗时，等委托状态为 `Protected` 再组合敏感内容。CPF Compose UI `1.12.0-0.1.0` 默认通过 `CanvasLayersComposeScene` 在同一原生窗口绘制 `Dialog` 和 `Popup`。其他原生窗口需要单独确认各自的系统保护。
 
 存在任何保护请求时，组件库都会停用菜单快照。宿主和最后一个敏感组件都解除请求后，组件库才会撤销自己开启的保护。窗口原本已开启的保护会保留。
 

@@ -22,6 +22,7 @@ import io.github.dzhz.ui.demo.app.ShowApp
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.platform.OhosWindowEnvironment
+import io.github.dzhz.ui.platform.OhosWindowPrivacy
 import io.github.dzhz.ui.platform.ProvideOhosWindow
 import io.github.dzhz.ui.platform.setOhosLowMemory
 import kotlinx.coroutines.initMainHandler
@@ -39,6 +40,7 @@ private data class WindowMotion(
 // ArkTS 在 UI 线程推送初值和变化，窗口销毁时恢复默认值并移除对应条目。
 private val windowMotion = mutableStateMapOf<Int, WindowMotion>()
 private val environments = mutableStateMapOf<Int, OhosWindowEnvironment>()
+private val protections = mutableMapOf<Int, OhosWindowPrivacy>()
 private val touches = mutableMapOf<Int, TouchCallback>()
 
 @CName("UpdateWindowEnvironment")
@@ -52,13 +54,13 @@ fun updateWindowEnvironment(
         seed = seed.takeIf { it ushr 24 != 0 }?.let { Color(it) },
         creasePx = crease,
         pointer = pointer,
-        hostPrivacyRequested = false,
         fontWeightScale = weight.takeIf { it.isFinite() && it > 0f } ?: 1f,
     )
 }
 
 @CName("DisposeHostWindow")
-fun disposeHostWindow(windowId: Int) {
+fun disposeHostWindow(windowId: Int, destroyed: Boolean) {
+    if (destroyed) protections.remove(windowId)?.close()
     touches.remove(windowId)?.close()
     environments.remove(windowId)
     windowMotion.remove(windowId)
@@ -88,6 +90,7 @@ fun updateWindowMotion(
 @CName("MainArkUIViewController")
 fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: napi_value): napi_value {
     initMainHandler(env)
+    val owner = if (windowId >= 0) protections.getOrPut(windowId) { OhosWindowPrivacy(windowId) } else null
     touches.remove(windowId)?.close()
     val touch = if (hasVibrator) TouchCallback(env, play).also { touches[windowId] = it } else null
     return ComposeArkUIViewController(env) {
@@ -106,7 +109,7 @@ fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: nap
         ) {
             ProvideOhosWindow(
                 windowId, motion?.refreshRate ?: 0f, motion?.shortSideDp ?: 0f, motion?.touchExploration ?: false,
-                environment = environments[windowId] ?: OhosWindowEnvironment(hostPrivacyRequested = false),
+                environment = (environments[windowId] ?: OhosWindowEnvironment()).copy(privacy = owner),
             ) {
                 ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
             }

@@ -1,7 +1,17 @@
 import { ConfigurationConstant, UIAbility } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
+import native from 'libentry.so'
 
 export default class EntryAbility extends UIAbility {
+  private windowId: number = -1
+
+  onWindowStageDestroy(): void {
+    if (this.windowId >= 0) {
+      native.disposeWindow(this.windowId, true)
+      this.windowId = -1
+    }
+  }
+
   async onWindowStageCreate(stage: window.WindowStage): Promise<void> {
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET)
@@ -10,7 +20,9 @@ export default class EntryAbility extends UIAbility {
     }
     try {
       // 先全屏再载入页面，Compose 第一帧就能拿到状态栏和导航条的边距
-      await stage.getMainWindowSync().setWindowLayoutFullScreen(true)
+      const main = stage.getMainWindowSync()
+      this.windowId = main.getWindowProperties().id
+      await main.setWindowLayoutFullScreen(true)
     } catch (e) {
       console.warn(`setWindowLayoutFullScreen: ${e}`)
     }

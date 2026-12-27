@@ -167,6 +167,47 @@ class WindowEnvironmentTest {
         assertTrue(window.capturePermit != null)
     }
 
+    @Test fun windowStillOwnsProtectionWhenTheContentIsRecreated() {
+        var host = true
+        var mode = false
+        val writes = mutableListOf<Boolean>()
+        val window = WindowPrivacy({ mode }, { host }) {
+            writes.add(it)
+            mode = it
+            true
+        }
+        window.sync()
+        val dispose = window.acquire()
+        dispose()
+        window.sync()
+        assertTrue(window.canShowWindow)
+        assertTrue(mode)
+        host = false
+        window.sync()
+        assertFalse(mode)
+        assertEquals(listOf(true, false), writes)
+    }
+
+    @Test fun manualSyncCanReleaseAfterAllDelayedRetriesFail() {
+        var mode = false
+        var available = true
+        val window = WindowPrivacy({ mode }) {
+            if (available) mode = it
+            available
+        }
+        val release = window.acquire()
+        available = false
+        release()
+        repeat(3) { window.sync() }
+        assertTrue(window.releasePending)
+        assertNull(window.capturePermit)
+        available = true
+        window.sync()
+        assertFalse(mode)
+        assertFalse(window.releasePending)
+        assertTrue(window.capturePermit != null)
+    }
+
     @Test fun pendingReleaseIsCancelledByANewRequest() {
         val writes = mutableListOf<Boolean>()
         var mode = false

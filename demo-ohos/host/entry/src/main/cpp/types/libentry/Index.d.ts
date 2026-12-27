@@ -4,5 +4,5 @@ export const updateWindowMotion: (windowId: number, cornerPx: number, reduced: b
   refreshRate: number, shortSideDp: number, touchExploration: boolean) => void
 export const updateWindowEnvironment: (windowId: number, seed: number, left: number, top: number,
   right: number, bottom: number, pointer: boolean, weight: number) => void
-export const disposeWindow: (windowId: number) => void
+export const disposeWindow: (windowId: number, destroyed: boolean) => void
 export const setMemoryPressure: (low: boolean) => void
