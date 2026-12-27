@@ -23,7 +23,8 @@ with zipfile.ZipFile(path) as hap:
     app, module = info["app"], info["module"]
     check(app["bundleName"] == "io.github.dzhz.ui.demo" and module["mainElement"] == "EntryAbility", "包名或入口")
     check((app["versionName"], app["versionCode"]) == (version, build), f"版本是 {app['versionName']} ({app['versionCode']})")
-    check(not module.get("requestPermissions"), f"多了权限 {module.get('requestPermissions')}")
+    permissions = [item["name"] for item in module.get("requestPermissions", [])]
+    check(permissions == ["ohos.permission.VIBRATE"], f"只应申请振动权限，实际为 {permissions}")
 
     libs = [name for name in names if name.endswith(".so")]
     for name in ("libkn.so", "libentry.so", "libskikobridge.so", "libc++_shared.so"):

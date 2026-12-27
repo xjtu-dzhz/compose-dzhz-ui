@@ -1,12 +1,53 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package io.github.dzhz.ui.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.window.SystemBarProperties
+import androidx.compose.ui.window.setWindowSystemBarProperties
+import androidx.lifecycle.compose.LifecycleStartEffect
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import platform.ArkUI.WindowManager.OH_WindowManager_GetWindowProperties
+import platform.ArkUI.WindowManager.OH_WindowManager_SetWindowKeepScreenOn
+import platform.ArkUI.WindowManager.WindowManager_WindowProperties
 
-/**
- * 鸿蒙的触感、状态栏深浅、屏幕常亮、减少动画和防截屏都只有 ArkTS 那边叫得动，库里拿不到窗口。
- * 应用在自己的外壳里接好，经 [LocalSkikoWindow] 传进来；不传就没有触感，其余照常。
- */
+/** 每个主窗口在 DzhzTheme 外包一层。windowId 来自 ArkTS 的 getWindowProperties().id。 */
+@Composable
+fun ProvideOhosWindow(windowId: Int, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val feedback = LocalHapticFeedback.current
+    val window = remember(windowId, context, feedback) {
+        MobileWindow(
+            feedback = feedback,
+            lightIcons = { light ->
+                setWindowSystemBarProperties(context, SystemBarProperties(
+                    statusBarColor = "#00000000",
+                    statusBarContentColor = if (light) "#FFFFFFFF" else "#FF000000",
+                ))
+            },
+            isKeepScreenOn = {
+                memScoped {
+                    val props = alloc<WindowManager_WindowProperties>()
+                    if (OH_WindowManager_GetWindowProperties(windowId, props.ptr) == 0) props.isKeepScreenOn else null
+                }
+            },
+            keepScreenOn = { OH_WindowManager_SetWindowKeepScreenOn(windowId, it) == 0 },
+        )
+    }
+    LifecycleStartEffect(window) {
+        window.setVisible(true)
+        onStopOrDispose { window.setVisible(false) }
+    }
+    CompositionLocalProvider(LocalSkikoWindow provides window, content = content)
+}
+
 internal actual fun defaultSkikoWindow(): SkikoWindow? = null
 
 @Composable

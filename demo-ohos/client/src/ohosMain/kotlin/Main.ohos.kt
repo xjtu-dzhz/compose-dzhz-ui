@@ -13,19 +13,22 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import io.github.dzhz.ui.demo.app.ShowApp
+import io.github.dzhz.ui.platform.ProvideOhosWindow
 import kotlinx.coroutines.initMainHandler
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 
 /** 展示应用的鸿蒙入口，外壳在 `demo-ohos/host`。 */
 @CName("MainArkUIViewController")
-fun mainController(env: napi_env): napi_value {
+fun mainController(env: napi_env, windowId: Int): napi_value {
     initMainHandler(env)
     return ComposeArkUIViewController(env) {
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
         CompositionLocalProvider(LocalWindowInfo provides remember(window, density) { SizedWindowInfo(window, density) }) {
-            ShowApp(english = Locale.current.language != "zh")
+            ProvideOhosWindow(windowId) {
+                ShowApp(english = Locale.current.language != "zh")
+            }
         }
     }
 }

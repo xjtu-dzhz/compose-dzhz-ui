@@ -24,7 +24,7 @@ A Compose Multiplatform component library for Android, iOS, HarmonyOS, desktop a
 
 ## 开始使用
 
-把源码放到应用旁边，在应用的 `settings.gradle.kts` 里：
+鸿蒙应用用独立的 [`ui/ohos` 模块](docs/guide/getting-started.md#鸿蒙)。其他平台把源码放到应用旁边，在应用的 `settings.gradle.kts` 里：
 
 ```kotlin
 includeBuild("../compose-dzhz-ui")
@@ -62,7 +62,7 @@ fun App() = DzhzTheme {
 | 桌面 | JVM 21，Windows、macOS、Linux | 自动测试在这里跑 |
 | 网页 | Wasm，玻璃需要硬件加速的 WebGL 2 | 官网演示 |
 | iOS | arm64 真机和模拟器 | 能编译，还没有在真机上用过 |
-| 鸿蒙 | HarmonyOS 5.0.5 起，arm64；用 [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) 编译 | 能打出安装包，还没有在设备上运行过 |
+| 鸿蒙 | HarmonyOS 5.0.5 起，用 [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) 编译 | 控件库支持 ARM64 和 x64 编译，展示应用打 ARM64 包，尚未在设备上验证 |
 
 ## 展示应用
 

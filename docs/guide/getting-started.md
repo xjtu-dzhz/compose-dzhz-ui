@@ -185,10 +185,51 @@ UiStore.open = { name ->
 
 ## 鸿蒙
 
-官方的 Kotlin 和 Compose 不支持鸿蒙，要用 [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) 的移植版，它对应 Compose 1.12，不能和其他平台放在同一个 Gradle 工程里。`demo-ohos` 是一个完整的例子：
+鸿蒙用单独的 [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) 工程。以下示例使用 Kotlin `2.4.21-0.1.0`、Compose `1.12.0-0.1.0` 和 Skia。插件和仓库配置见 `demo-ohos/build.gradle.kts` 和 `demo-ohos/settings.gradle.kts`。
 
-- `client/build.gradle.kts` 直接引用库的源码：`ui`、`markdown` 的 `commonMain`，加上 `ui` 的 `skikoMain` 和 `ohosMain`。
-- `sources.lock` 列出没有鸿蒙版的依赖，构建时下载源码一起编。
-- `host` 是 ArkTS 外壳，只负责显示 Compose 界面。
+### 作为模块引入
 
-触感、状态栏深浅和屏幕常亮要在外壳里调用系统接口，实现 `SkikoWindow` 后经 `LocalSkikoWindow` 传入。
+在鸿蒙工程的 `settings.gradle.kts` 里加入控件库，路径按源码位置调整。
+
+```kotlin
+include(":dzhz-ui")
+project(":dzhz-ui").projectDir = file("../compose-dzhz-ui/ui/ohos")
+```
+
+在应用的 `commonMain.dependencies` 里加 `implementation(project(":dzhz-ui"))`。这个模块支持 `ohosArm64` 和 `ohosX64`，只编译控件库。展示应用的 Markdown、公式字体和图标由 `demo-ohos/client` 单独处理。
+
+| 依赖 | 鸿蒙如何引入 |
+| --- | --- |
+| `miuix-nav` | 校验并编译 0.9.5-rc03 的导航、材质和圆角源码，适配 Compose 1.12 的状态接口 |
+| `material-color-utilities` | 校验并编译 6.1.0 的配色算法，用 Kotlin 数据类代替 Poko 生成的代码 |
+| `graphics-shapes` | 复用 CPF 的 `org.jetbrains.androidx.graphics:graphics-shapes:1.1.0-0.1.0`，与 Material 3 共用一份 KLIB |
+
+### 宿主已经编译了这些依赖
+
+如果应用已有上述三项依赖，直接在现有的三个源码集里引入库源码，跳过上面的模块接法。每个依赖只编译一次，避免 Kotlin/Native 链接时报 `already bound`。
+
+```kotlin
+val ui = rootProject.file("../compose-dzhz-ui/ui/src")
+kotlin.sourceSets {
+    for (name in listOf("commonMain", "skikoMain", "ohosMain")) {
+        getByName(name).kotlin.srcDir(ui.resolve("$name/kotlin"))
+    }
+}
+```
+
+`skikoMain` 依赖 `commonMain`，`ohosMain` 依赖 `skikoMain`。这两层要分开，分别放平台声明和实现。其他依赖见 `ui/ohos/build.gradle.kts`。
+
+### 接入窗口
+
+从 ArkTS 主窗口的 `getWindowProperties().id` 取得 `windowId`，在 Compose 入口包一层。完整调用见 `demo-ohos/host` 和 `Main.ohos.kt`。
+
+```kotlin
+import io.github.dzhz.ui.platform.ProvideOhosWindow
+
+// 在 ComposeArkUIViewController 的内容里
+ProvideOhosWindow(windowId) {
+    DzhzTheme { App() }
+}
+```
+
+触感使用 Compose 的系统反馈，应用需在 `module.json5` 声明 `ohos.permission.VIBRATE`。状态栏图标随主题变化，深色头图可以临时申请浅色图标。`KeepScreenOn(true)` 在窗口退到后台时暂停，最后一个使用者离开后释放。已有窗口实现的应用可继续传入 `LocalSkikoWindow`。

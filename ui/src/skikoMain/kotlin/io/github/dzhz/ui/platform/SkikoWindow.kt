@@ -15,6 +15,8 @@ interface SkikoWindow {
     val screenShortEdgeDp: Int? get() = null
     fun haptic(feel: HapticFeel)
     fun setSystemBars(darkTheme: Boolean)
+    /** 深色头图可临时申请浅色图标，返回值用于释放这一次申请。 */
+    fun acquireLightStatusBarIcons(): () -> Unit = {}
     fun acquireScreenOn(): () -> Unit
 }
 

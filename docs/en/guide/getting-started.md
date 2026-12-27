@@ -187,10 +187,51 @@ The library is released under GPL-3.0, and the directories `ui/glass/live` and `
 
 ## HarmonyOS
 
-The official Kotlin and Compose do not support HarmonyOS. Use the port from [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP), which matches Compose 1.12 and cannot share a Gradle build with the other platforms. `demo-ohos` is a complete example:
+Use a separate [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) build with Kotlin `2.4.21-0.1.0`, Compose `1.12.0-0.1.0` and Skia. See `demo-ohos/build.gradle.kts` and `demo-ohos/settings.gradle.kts` for plugin and repository setup.
 
-- `client/build.gradle.kts` uses the library sources directly: `commonMain` of `ui` and `markdown`, plus `skikoMain` and `ohosMain` of `ui`.
-- `sources.lock` lists the dependencies without a HarmonyOS build. Their sources are downloaded and compiled together.
-- `host` is the ArkTS shell. It only displays the Compose UI.
+### Add the UI module
 
-Haptics, status bar icon color and keeping the screen on need system calls in the shell. Implement `SkikoWindow` and provide it through `LocalSkikoWindow`.
+In the HarmonyOS project's `settings.gradle.kts`, adjust the path to your checkout.
+
+```kotlin
+include(":dzhz-ui")
+project(":dzhz-ui").projectDir = file("../compose-dzhz-ui/ui/ohos")
+```
+
+Add `implementation(project(":dzhz-ui"))` to the app's `commonMain.dependencies`. This module builds the UI library for `ohosArm64` and `ohosX64`. The sample app handles Markdown, math fonts and icons separately in `demo-ohos/client`.
+
+| Dependency | HarmonyOS build |
+| --- | --- |
+| `miuix-nav` | Verifies and compiles the 0.9.5-rc03 navigation, material and squircle sources with a Compose 1.12 state API adaptation |
+| `material-color-utilities` | Verifies and compiles the 6.1.0 color algorithms with Kotlin data classes in place of Poko-generated code |
+| `graphics-shapes` | Shares the CPF `org.jetbrains.androidx.graphics:graphics-shapes:1.1.0-0.1.0` KLIB with Material 3 |
+
+### Hosts that already compile these dependencies
+
+If the host already supplies all three, skip the module above and add the UI sources to its existing source sets. Compile each dependency once to avoid Kotlin/Native `already bound` errors.
+
+```kotlin
+val ui = rootProject.file("../compose-dzhz-ui/ui/src")
+kotlin.sourceSets {
+    for (name in listOf("commonMain", "skikoMain", "ohosMain")) {
+        getByName(name).kotlin.srcDir(ui.resolve("$name/kotlin"))
+    }
+}
+```
+
+Keep `skikoMain` and `ohosMain` separate for platform declarations and implementations. The former depends on `commonMain`, the latter on `skikoMain`. See `ui/ohos/build.gradle.kts` for other dependencies.
+
+### Connect the window
+
+Pass the main window's `getWindowProperties().id` from ArkTS to the Compose entry point. See `demo-ohos/host` and `Main.ohos.kt` for a working example.
+
+```kotlin
+import io.github.dzhz.ui.platform.ProvideOhosWindow
+
+// Inside ComposeArkUIViewController
+ProvideOhosWindow(windowId) {
+    DzhzTheme { App() }
+}
+```
+
+For Compose haptics, declare `ohos.permission.VIBRATE` in `module.json5`. Status bar icons follow the theme, with a temporary light override for dark headers. `KeepScreenOn(true)` pauses in the background and releases the request when its last owner leaves. Apps with their own window implementation can continue to supply `LocalSkikoWindow`.
