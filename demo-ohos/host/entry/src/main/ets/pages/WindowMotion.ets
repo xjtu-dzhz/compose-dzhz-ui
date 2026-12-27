@@ -4,15 +4,10 @@ import { display, window } from '@kit.ArkUI'
 import { deviceInfo } from '@kit.BasicServicesKit'
 
 // 屏幕圆角只适用于铺满这块屏幕的窗口。分屏、悬浮窗和不支持的屏幕不能套用。
-function screenCornerPx(win: window.Window): number {
+function screenCornerPx(rect: window.Rect, panel: display.Display): number {
+  if (deviceInfo.sdkApiVersion < 23 || rect.left !== 0 || rect.top !== 0 ||
+    rect.width !== panel.width || rect.height !== panel.height) return 0
   try {
-    const props = win.getWindowProperties()
-    if (props.displayId === undefined) return 0
-    const panel = display.getDisplayByIdSync(props.displayId)
-    const rect = props.windowRect
-    if (rect.left !== 0 || rect.top !== 0 || rect.width !== panel.width || rect.height !== panel.height) {
-      return 0
-    }
     let radius = 0
     for (const corner of panel.getRoundedCorner()) {
       if (Number.isFinite(corner.radius) && corner.radius <= Math.min(rect.width, rect.height) / 2) {
@@ -28,38 +23,65 @@ function screenCornerPx(win: window.Window): number {
 export class WindowMotion {
   private release?: () => void
 
-  start(win: window.Window, publish: (cornerPx: number, reduced: boolean) => void): void {
+  start(win: window.Window, publish: (cornerPx: number, reduced: boolean, rate: number,
+    side: number, touch: boolean) => void): void {
     this.stop()
-    if (deviceInfo.sdkApiVersion < 23) return
     let active = true
     let corner = -1
     let reduced = false
-    const updateCorner = (): void => {
+    let touch = false
+    let rate = 0
+    let side = 0
+    const updateDisplay = (): void => {
       if (!active) return
-      const next = screenCornerPx(win)
-      if (next === corner) return
-      corner = next
-      publish(corner, reduced)
+      let nextCorner = 0
+      let nextRate = 0
+      let nextSide = 0
+      try {
+        const props = win.getWindowProperties()
+        const panel = props.displayId === undefined ? display.getDefaultDisplaySync() :
+          display.getDisplayByIdSync(props.displayId)
+        nextRate = panel.refreshRate
+        if (panel.densityPixels > 0) nextSide = Math.min(panel.width, panel.height) / panel.densityPixels
+        if (props.displayId !== undefined) nextCorner = screenCornerPx(props.windowRect, panel)
+      } catch (_) {}
+      if (nextCorner === corner && nextRate === rate && nextSide === side) return
+      corner = nextCorner
+      rate = nextRate
+      side = nextSide
+      publish(corner, reduced, rate, side, touch)
     }
     const updateReduced = (next: boolean): void => {
       if (!active || next === reduced) return
       reduced = next
-      if (corner >= 0) publish(corner, reduced)
+      if (corner >= 0) publish(corner, reduced, rate, side, touch)
+    }
+    const updateTouch = (next: boolean): void => {
+      if (!active || next === touch) return
+      touch = next
+      if (corner >= 0) publish(corner, reduced, rate, side, touch)
     }
     this.release = (): void => {
       active = false
-      try { display.off('change', updateCorner) } catch (_) {}
-      try { win.off('windowRectChange', updateCorner) } catch (_) {}
-      try { win.off('displayIdChange', updateCorner) } catch (_) {}
-      try { accessibility.offAnimationReduceStateChange(updateReduced) } catch (_) {}
-      publish(0, false)
+      try { display.off('change', updateDisplay) } catch (_) {}
+      try { win.off('windowRectChange', updateDisplay) } catch (_) {}
+      try { win.off('displayIdChange', updateDisplay) } catch (_) {}
+      try { accessibility.off('touchGuideStateChange', updateTouch) } catch (_) {}
+      if (deviceInfo.sdkApiVersion >= 23) {
+        try { accessibility.offAnimationReduceStateChange(updateReduced) } catch (_) {}
+      }
+      publish(0, false, 0, 0, false)
     }
-    try { display.on('change', updateCorner) } catch (_) {}
-    try { win.on('windowRectChange', updateCorner) } catch (_) {}
-    try { win.on('displayIdChange', updateCorner) } catch (_) {}
-    try { accessibility.onAnimationReduceStateChange(updateReduced) } catch (_) {}
-    try { reduced = accessibility.isAnimationReduceEnabledSync() } catch (_) {}
-    updateCorner()
+    try { display.on('change', updateDisplay) } catch (_) {}
+    try { win.on('windowRectChange', updateDisplay) } catch (_) {}
+    try { win.on('displayIdChange', updateDisplay) } catch (_) {}
+    try { accessibility.on('touchGuideStateChange', updateTouch) } catch (_) {}
+    try { touch = accessibility.isOpenTouchGuideSync() } catch (_) {}
+    if (deviceInfo.sdkApiVersion >= 23) {
+      try { accessibility.onAnimationReduceStateChange(updateReduced) } catch (_) {}
+      try { reduced = accessibility.isAnimationReduceEnabledSync() } catch (_) {}
+    }
+    updateDisplay()
   }
 
   stop(): void {

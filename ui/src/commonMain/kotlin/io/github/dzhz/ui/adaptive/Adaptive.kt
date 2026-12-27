@@ -274,6 +274,11 @@ fun TwoPane(
         Box(modifier.fillMaxSize()) { list() }
         return
     }
+    val crease = LocalWindowCreasePx.current
+    if (crease != null) {
+        FoldedPanes(crease, modifier, listWidth, list, detail)
+        return
+    }
     Row(modifier.fillMaxSize()) {
         Box(Modifier.width(listWidth).fillMaxHeight()) { list() }
         VerticalSectionDivider()

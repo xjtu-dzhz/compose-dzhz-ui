@@ -3,6 +3,7 @@ package io.github.dzhz.ui.input
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.github.dzhz.ui.surface.SinkGlowFeedback
@@ -33,6 +34,9 @@ val LocalInputProfile = staticCompositionLocalOf { InputProfile.Touch }
 
 /** 本平台的档位：桌面、Web 为指针，安卓为触屏。 */
 expect val platformInputProfile: InputProfile
+
+/** 宿主监听外接键鼠时可动态设置，主题参数仍可显式覆盖。 */
+val LocalPlatformInputProfile = compositionLocalOf { platformInputProfile }
 
 /** 可点元素的按压：触屏是下沉加变暗（[SinkGlowFeedback]），指针用全局的悬停 / 按压底色。都按节点的裁剪画，圆角元素先 `clip`。卡片里的一行 [sink] 给 false，下沉会露出上下两行之间的缝。 */
 @Composable

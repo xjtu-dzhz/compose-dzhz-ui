@@ -4,25 +4,93 @@ package io.github.dzhz.ui.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.ExperimentalTencentComposeUiApi
+import androidx.compose.ui.LtpoAnimationRateType
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.clearLtpoAnimationFrameRate
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.reportLtpoAnimationFrameRate
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.window.SystemBarProperties
 import androidx.compose.ui.window.setWindowSystemBarProperties
 import androidx.lifecycle.compose.LifecycleStartEffect
+import io.github.dzhz.ui.adaptive.LocalWindowCreasePx
+import io.github.dzhz.ui.background.clearWallpaperCaches
+import io.github.dzhz.ui.input.InputProfile
+import io.github.dzhz.ui.input.LocalPlatformInputProfile
+import io.github.dzhz.ui.motion.LocalAnimationFrameRate
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.theme.LocalSystemSeed
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import platform.AbilityKit.AbilityAccessControl.OH_AT_CheckSelfPermission
 import platform.ArkUI.WindowManager.OH_WindowManager_GetWindowProperties
 import platform.ArkUI.WindowManager.OH_WindowManager_SetWindowKeepScreenOn
+import platform.ArkUI.WindowManager.OH_WindowManager_SetWindowPrivacyMode
 import platform.ArkUI.WindowManager.WindowManager_WindowProperties
+
+internal val LocalOhosWindowId = staticCompositionLocalOf { -1 }
+internal val LocalPrivacyRequests = staticCompositionLocalOf<WindowPrivacy?> { null }
+
+/** ArkTS 传来的当前窗口环境。折痕坐标已减去窗口在屏幕上的偏移。 */
+data class OhosWindowEnvironment(
+    val seed: Color? = null,
+    val creasePx: IntRect? = null,
+    val pointer: Boolean = false,
+    val fontWeightScale: Float = 1f,
+)
+
+/** 在宿主 UI 线程收到内存警告时调用，窗口回到前台时传 false。 */
+fun setOhosLowMemory(low: Boolean) {
+    skiaLowMemory = low
+    if (low) clearWallpaperCaches()
+}
+
+/** 复用 CPF 的 DisplaySync 和帧率仲裁，不额外启动 VSync。 */
+@OptIn(ExperimentalTencentComposeUiApi::class)
+private val animationFrameRate: (Any, Int) -> Unit = { token, fps ->
+    if (fps == 0) clearLtpoAnimationFrameRate(token)
+    else reportLtpoAnimationFrameRate(token, fps, LtpoAnimationRateType.Fallback, isInfinite = true)
+}
 
 /** 每个主窗口在 DzhzTheme 外包一层。windowId 来自 ArkTS 的 getWindowProperties().id。 */
 @Composable
 fun ProvideOhosWindow(windowId: Int, content: @Composable () -> Unit) {
+    ProvideOhosWindow(windowId, 60f, 412f, false, content = content)
+}
+
+/** 宿主监听显示器和无障碍变化。刷新率用 Hz，短边用物理屏幕像素除以 densityPixels。 */
+@Composable
+fun ProvideOhosWindow(
+    windowId: Int,
+    refreshRate: Float,
+    displayShortSideDp: Float,
+    touchExploration: Boolean,
+    environment: OhosWindowEnvironment = OhosWindowEnvironment(),
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     val feedback = LocalHapticFeedback.current
+    val privacy = remember(windowId) {
+        WindowPrivacy(
+            read = {
+                // 部分系统在拒绝设置时仍会改写本地 isPrivacyMode，先校验授权。
+                if (windowId < 0 || !OH_AT_CheckSelfPermission("ohos.permission.PRIVACY_WINDOW")) null
+                else memScoped {
+                    val props = alloc<WindowManager_WindowProperties>()
+                    if (OH_WindowManager_GetWindowProperties(windowId, props.ptr) == 0) props.isPrivacyMode else null
+                }
+            },
+            set = { OH_WindowManager_SetWindowPrivacyMode(windowId, it) == 0 },
+        )
+    }
     val window = remember(windowId, context, feedback) {
         MobileWindow(
             feedback = feedback,
@@ -45,13 +113,33 @@ fun ProvideOhosWindow(windowId: Int, content: @Composable () -> Unit) {
         window.setVisible(true)
         onStopOrDispose { window.setVisible(false) }
     }
-    CompositionLocalProvider(LocalSkikoWindow provides window, content = content)
+    CompositionLocalProvider(
+        LocalSkikoWindow provides window,
+        LocalOhosWindowId provides windowId,
+        LocalPrivacyRequests provides privacy,
+        LocalSystemSeed provides environment.seed,
+        LocalWindowCreasePx provides environment.creasePx,
+        LocalPlatformInputProfile provides if (environment.pointer) InputProfile.Pointer else InputProfile.Touch,
+        LocalSystemFontWeightScale provides environment.fontWeightScale,
+        LocalAnimationFrameRate provides animationFrameRate,
+        LocalDisplayRefreshRate provides (refreshRate.takeIf { it.isFinite() && it > 0f } ?: 60f),
+        LocalDisplayShortSideDp provides (displayShortSideDp.takeIf { it.isFinite() && it > 0f } ?: 412f),
+        LocalTouchExploration provides touchExploration,
+        content = content,
+    )
 }
 
 internal actual fun defaultSkikoWindow(): SkikoWindow? = null
 
 @Composable
-internal actual fun systemReducesMotion(): Boolean = false
+internal actual fun systemReducesMotion(): Boolean = LocalReducedEffects.current
 
-/** 遮不住系统截屏：要防截屏的页面，由外壳给窗口开隐私模式。 */
-actual fun Modifier.sensitive(): Modifier = this
+/** 鸿蒙保护整个窗口，使用此修饰符的宿主需要声明 ohos.permission.PRIVACY_WINDOW。 */
+actual fun Modifier.sensitive(): Modifier = composed {
+    val privacy = LocalPrivacyRequests.current
+    if (privacy != null) DisposableEffect(privacy) {
+        val release = privacy.acquire()
+        onDispose { release() }
+    }
+    this
+}

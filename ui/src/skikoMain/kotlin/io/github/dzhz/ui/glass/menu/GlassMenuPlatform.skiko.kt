@@ -3,6 +3,7 @@ package io.github.dzhz.ui.glass.menu
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInWindow
@@ -13,6 +14,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.PopupProperties
+import io.github.dzhz.ui.platform.LocalTouchExploration
 
 @Composable
 internal actual fun rememberGlassHostWindow(): GlassHostWindow {
@@ -29,9 +31,10 @@ private class SceneHostWindow(private val window: WindowInfo) : GlassHostWindow 
 }
 
 @Composable
-internal actual fun rememberTouchExploration(): () -> Boolean = NoTouchExploration
-
-private val NoTouchExploration = { false }
+internal actual fun rememberTouchExploration(): () -> Boolean {
+    val enabled = rememberUpdatedState(LocalTouchExploration.current)
+    return remember { { enabled.value } }
+}
 
 internal actual fun PopupProperties.withMenuInput(expanded: Boolean): PopupProperties = PopupProperties(
     focusable = expanded && focusable,

@@ -93,9 +93,9 @@ internal sealed class ShowRoute(override val id: String) : PageRoute {
 
 /** 装成应用时的样子：四个页面，把库里的控件放在真实的用途里；「探索」里能单独打开每一个。 */
 @Composable
-fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme()) {
+fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean = false) {
     val look = remember { ShowLook(english) }
-    DzhzTheme(dark = when (look.night) { 1 -> false; 2 -> true; else -> dark }, seed = look.seed) {
+    DzhzTheme(dark = when (look.night) { 1 -> false; 2 -> true; else -> dark }, seed = look.seed, dynamicColor = dynamicColor) {
         DemoLocale(look.english) {
             CompositionLocalProvider(LocalReducedEffects provides (look.calm || LocalReducedEffects.current)) {
                 GlassWindow(glassEffectsSupported) { ShowPages(look) }

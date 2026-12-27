@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import io.github.dzhz.ui.input.AppShortcutHost
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.LocalInputProfile
-import io.github.dzhz.ui.input.platformInputProfile
+import io.github.dzhz.ui.input.LocalPlatformInputProfile
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.motion.TrackSystemMotion
 import io.github.dzhz.ui.platform.systemReducesMotion
@@ -49,7 +49,7 @@ fun DzhzTheme(
     wallpaperSeed: Color? = null,
     skin: AppSkin? = null,
     applySystemBars: Boolean = true,
-    inputProfile: InputProfile = platformInputProfile,
+    inputProfile: InputProfile = LocalPlatformInputProfile.current,
     content: @Composable () -> Unit,
 ) {
     // 选了皮肤就用皮肤的配色；用户再挑主题色时只换掉它的主色，背景和其余颜色跟着重新推

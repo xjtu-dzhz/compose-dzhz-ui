@@ -2,6 +2,7 @@
 package io.github.dzhz.ui.glass.live
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -10,7 +11,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Density
+import io.github.dzhz.ui.platform.LocalDisplayRefreshRate
+import io.github.dzhz.ui.platform.LocalDisplayShortSideDp
+import io.github.dzhz.ui.platform.LocalSystemFontWeightScale
 import io.github.dzhz.ui.theme.AppFontFamily
+import kotlin.math.roundToInt
 
 internal actual val Canvas.glassRunsShaders: Boolean get() = true
 
@@ -18,18 +23,21 @@ internal actual val Canvas.glassRunsShaders: Boolean get() = true
 internal actual fun PointerEvent.isFromPlatform(): Boolean = false
 
 @Composable
-internal actual fun displayRefreshRate(): Float = 60f
-
-/** 窗口大小随便拖，投影不该跟着变：按一般手机的短边算，和安卓上同一副样子。 */
-private val PhoneShortSideDp = lazyOf(412f)
+internal actual fun displayRefreshRate(): Float = LocalDisplayRefreshRate.current
 
 @Composable
-internal actual fun rememberDisplayShortSideDp(): Lazy<Float> = PhoneShortSideDp
+internal actual fun rememberDisplayShortSideDp(): Lazy<Float> {
+    val side = LocalDisplayShortSideDp.current
+    return remember(side) { lazyOf(side) }
+}
 
 internal actual fun Modifier.Node.observePreDraw(onPreDraw: () -> Unit): () -> Unit = {}
 
 @Composable
-internal actual fun glassSystemFontWeight(weight: Int): Int = weight
+internal actual fun glassSystemFontWeight(weight: Int): Int {
+    val scale = LocalSystemFontWeightScale.current
+    return if (scale.isFinite() && scale > 0f) (weight * scale).roundToInt().coerceIn(1, 1000) else weight
+}
 
 internal actual fun glassPlatformTextStyle(includeFontPadding: Boolean): PlatformTextStyle? = null
 

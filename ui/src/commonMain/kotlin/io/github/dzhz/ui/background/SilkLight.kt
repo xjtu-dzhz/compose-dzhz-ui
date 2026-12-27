@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import io.github.dzhz.ui.glass.base.RuntimeShader
 import io.github.dzhz.ui.glass.base.asComposeShader
+import io.github.dzhz.ui.motion.LocalAnimationFrameRate
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.motion.SystemMotion
 import io.github.dzhz.ui.page.LocalPageVisible
@@ -62,12 +63,18 @@ fun SilkLight(colors: SilkColors, modifier: Modifier = Modifier, speed: Float = 
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val running = lifecycle.isAtLeast(Lifecycle.State.RESUMED) && LocalPageVisible.current.value && !LocalReducedEffects.current && SystemMotion.scale > 0f
     val seconds = remember { mutableFloatStateOf(0f) }
-    if (running) LaunchedEffect(Unit) {
+    val report = LocalAnimationFrameRate.current
+    if (running) LaunchedEffect(report) {
         var last = withFrameNanos { it }
-        while (true) withFrameNanos { now ->
-            // 切回来的头一帧隔了很久：不跳
-            seconds.floatValue += ((now - last) / 1e9f).coerceIn(0f, 0.1f) * SystemMotion.loopRate
-            last = now
+        try {
+            while (true) withFrameNanos { now ->
+                report?.invoke(this, 60)
+                // 切回来的头一帧隔了很久：不跳
+                seconds.floatValue += ((now - last) / 1e9f).coerceIn(0f, 0.1f) * SystemMotion.loopRate
+                last = now
+            }
+        } finally {
+            report?.invoke(this, 0)
         }
     }
     Box(modifier.fillMaxSize()) {

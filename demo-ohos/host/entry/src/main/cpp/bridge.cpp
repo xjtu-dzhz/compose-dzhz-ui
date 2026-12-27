@@ -4,33 +4,82 @@
 
 namespace {
 napi_value create(napi_env env, napi_callback_info info) {
-    size_t count = 2;
-    napi_value args[2];
+    size_t count = 3;
+    napi_value args[3];
+    napi_valuetype type;
     int32_t windowId;
     bool hasVibrator;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2 ||
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        napi_typeof(env, args[2], &type) != napi_ok || type != napi_function ||
         napi_get_value_int32(env, args[0], &windowId) != napi_ok ||
         napi_get_value_bool(env, args[1], &hasVibrator) != napi_ok) {
-        napi_throw_type_error(env, nullptr, "Expected a window ID and vibrator availability");
+        napi_throw_type_error(env, nullptr, "Expected a window ID, vibrator availability and touch callback");
         return nullptr;
     }
-    return reinterpret_cast<napi_value>(MainArkUIViewController(env, windowId, hasVibrator));
+    return reinterpret_cast<napi_value>(MainArkUIViewController(env, windowId, hasVibrator, args[2]));
+}
+
+napi_value updateWindowEnvironment(napi_env env, napi_callback_info info) {
+    size_t count = 8;
+    napi_value args[8];
+    int32_t id, left, top, right, bottom;
+    uint32_t seed;
+    bool pointer;
+    double weight;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 8 ||
+        napi_get_value_int32(env, args[0], &id) != napi_ok ||
+        napi_get_value_uint32(env, args[1], &seed) != napi_ok ||
+        napi_get_value_int32(env, args[2], &left) != napi_ok ||
+        napi_get_value_int32(env, args[3], &top) != napi_ok ||
+        napi_get_value_int32(env, args[4], &right) != napi_ok ||
+        napi_get_value_int32(env, args[5], &bottom) != napi_ok ||
+        napi_get_value_bool(env, args[6], &pointer) != napi_ok ||
+        napi_get_value_double(env, args[7], &weight) != napi_ok) {
+        napi_throw_type_error(env, nullptr, "Invalid window environment");
+        return nullptr;
+    }
+    UpdateWindowEnvironment(id, static_cast<int32_t>(seed), left, top, right, bottom, pointer, static_cast<float>(weight));
+    return nullptr;
+}
+
+napi_value disposeWindow(napi_env env, napi_callback_info info) {
+    size_t count = 1;
+    napi_value arg;
+    int32_t id;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok && count == 1 &&
+        napi_get_value_int32(env, arg, &id) == napi_ok) DisposeHostWindow(id);
+    return nullptr;
+}
+
+napi_value setMemoryPressure(napi_env env, napi_callback_info info) {
+    size_t count = 1;
+    napi_value arg;
+    bool low;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok && count == 1 &&
+        napi_get_value_bool(env, arg, &low) == napi_ok) SetHostMemoryPressure(low);
+    return nullptr;
 }
 
 napi_value updateWindowMotion(napi_env env, napi_callback_info info) {
-    size_t count = 3;
-    napi_value args[3];
+    size_t count = 6;
+    napi_value args[6];
     int32_t windowId;
     double cornerPx;
     bool reduced;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+    double refreshRate, shortSideDp;
+    bool touchExploration;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 6 ||
         napi_get_value_int32(env, args[0], &windowId) != napi_ok ||
         napi_get_value_double(env, args[1], &cornerPx) != napi_ok ||
-        napi_get_value_bool(env, args[2], &reduced) != napi_ok) {
-        napi_throw_type_error(env, nullptr, "Expected a window ID, corner radius and reduced motion flag");
+        napi_get_value_bool(env, args[2], &reduced) != napi_ok ||
+        napi_get_value_double(env, args[3], &refreshRate) != napi_ok ||
+        napi_get_value_double(env, args[4], &shortSideDp) != napi_ok ||
+        napi_get_value_bool(env, args[5], &touchExploration) != napi_ok) {
+        napi_throw_type_error(env, nullptr, "Invalid window metrics or accessibility flags");
         return nullptr;
     }
-    UpdateWindowMotion(windowId, static_cast<float>(cornerPx), reduced);
+    UpdateWindowMotion(windowId, static_cast<float>(cornerPx), reduced,
+        static_cast<float>(refreshRate), static_cast<float>(shortSideDp), touchExploration);
     napi_value result;
     napi_get_undefined(env, &result);
     return result;
@@ -41,6 +90,9 @@ napi_value init(napi_env env, napi_value exports) {
     napi_property_descriptor methods[] = {
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"updateWindowMotion", nullptr, updateWindowMotion, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"updateWindowEnvironment", nullptr, updateWindowEnvironment, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"disposeWindow", nullptr, disposeWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setMemoryPressure", nullptr, setMemoryPressure, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
     return exports;

@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -13,6 +14,9 @@ import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageVisible
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
+
+/** 宿主按正在运行动画的标识汇总帧率请求。0 表示撤销，不覆盖手势和转场的高帧率。 */
+internal val LocalAnimationFrameRate = staticCompositionLocalOf<((Any, Int) -> Unit)?> { null }
 
 /**
  * 常驻动画走了多少秒，约 30 帧/秒推进：慢漂移用不着更密，无限动画每个 vsync 都改一次值，整页会跟着一直重画。
@@ -28,12 +32,18 @@ fun rememberAmbientSeconds(running: Boolean = true, decorative: Boolean = true):
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val awake = lifecycle.isAtLeast(if (decorative) Lifecycle.State.RESUMED else Lifecycle.State.STARTED) && !(decorative && LocalReducedEffects.current)
     if (running && awake && SystemMotion.scale > 0f && LocalPageVisible.current.value && !LocalPageSettling.current.value) {
-        LaunchedEffect(Unit) {
+        val report = LocalAnimationFrameRate.current
+        LaunchedEffect(report) {
             var last = TimeSource.Monotonic.markNow()
-            while (true) {
-                delay(FRAME_MS)
-                seconds.floatValue += last.elapsedNow().inWholeMicroseconds / 1_000_000f * SystemMotion.loopRate
-                last = TimeSource.Monotonic.markNow()
+            try {
+                while (true) {
+                    delay(FRAME_MS)
+                    report?.invoke(this, 30)
+                    seconds.floatValue += last.elapsedNow().inWholeMicroseconds / 1_000_000f * SystemMotion.loopRate
+                    last = TimeSource.Monotonic.markNow()
+                }
+            } finally {
+                report?.invoke(this, 0)
             }
         }
     }
