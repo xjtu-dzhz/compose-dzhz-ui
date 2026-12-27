@@ -49,8 +49,8 @@ internal fun splitAtCrease(
 }
 
 @Composable
-internal fun FoldedPanes(
-    crease: IntRect,
+internal fun TwoPaneLayout(
+    crease: IntRect?,
     modifier: Modifier,
     listWidth: Dp,
     list: @Composable () -> Unit,
@@ -58,7 +58,10 @@ internal fun FoldedPanes(
 ) {
     var origin by remember { mutableStateOf(IntOffset.Zero) }
     Layout(
-        modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow().round() },
+        modifier = modifier.fillMaxSize().then(
+            if (crease == null) Modifier
+            else Modifier.onGloballyPositioned { origin = it.positionInWindow().round() },
+        ),
         content = {
             Box { list() }
             Box { detail() }
@@ -68,7 +71,7 @@ internal fun FoldedPanes(
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         val rtl = layoutDirection == LayoutDirection.Rtl
-        val split = if (constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
+        val split = if (crease != null && constraints.hasBoundedWidth && constraints.hasBoundedHeight) {
             splitAtCrease(crease, origin, IntSize(w, h), 180.dp.roundToPx(), rtl)
         } else null
         if (split == null) {

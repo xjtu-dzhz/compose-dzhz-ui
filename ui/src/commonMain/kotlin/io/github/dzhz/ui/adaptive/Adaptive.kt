@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -38,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.tabContentPadding
-import io.github.dzhz.ui.lists.VerticalSectionDivider
 
 /**
  * 宽屏共用布局件。窄屏一律无操作 / 只渲染主内容，手机上的排版不因为它们改变。
@@ -274,14 +271,6 @@ fun TwoPane(
         Box(modifier.fillMaxSize()) { list() }
         return
     }
-    val crease = LocalWindowCreasePx.current
-    if (crease != null) {
-        FoldedPanes(crease, modifier, listWidth, list, detail)
-        return
-    }
-    Row(modifier.fillMaxSize()) {
-        Box(Modifier.width(listWidth).fillMaxHeight()) { list() }
-        VerticalSectionDivider()
-        Box(Modifier.weight(1f).fillMaxHeight()) { detail() }
-    }
+    // 折痕只影响测量。两个内容槽不随折痕出现或消失而离开组合。
+    TwoPaneLayout(LocalWindowCreasePx.current, modifier, listWidth, list, detail)
 }

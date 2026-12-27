@@ -65,6 +65,36 @@ class TapOriginTest {
         assertEquals(1f, assertNotNull(tapped).presence)
     }
 
+    @Test fun changingReducedMotionDoesNotReplaceAnOpenDialog() {
+        var reduced by mutableStateOf(false)
+        InputScene.run(InputProfile.Touch, {
+            CompositionLocalProvider(LocalReducedEffects provides reduced) {
+                OverlayHost {
+                    host = rememberOverlayHost()
+                    CoverCard("相册", { tapped = host?.tapped; show = true }, background = {})
+                    RoundDialog(show, { show = false }, "相册") { Text("详情") }
+                }
+            }
+        }) {
+            advance(200)
+            val at = assertNotNull(find("相册"))
+            touchDown(at); advance(60); touchUp(at)
+            advance(80)
+            assertEquals(0f, assertNotNull(tapped).presence)
+            reduced = true
+            advance(1200)
+            assertNotNull(find("详情"))
+            assertEquals(0f, assertNotNull(tapped).presence)
+            show = false
+            advance(1200)
+            assertNull(find("详情"))
+            assertEquals(1f, tapped?.presence)
+            touchDown(at); advance(60); touchUp(at)
+            advance(80)
+            assertEquals(1f, tapped?.presence)
+        }
+    }
+
     @Test fun movieCoverReturnsAfterClosing() = cover(reduced = false)
 
     @Test fun reducedMotionKeepsTheCoverInPlace() = cover(reduced = true)

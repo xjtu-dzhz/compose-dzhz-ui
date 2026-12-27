@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -20,6 +23,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class WindowCreaseTest {
     private val origin = IntOffset(100, 30)
@@ -41,6 +45,39 @@ class WindowCreaseTest {
         )
         assertNull(splitAtCrease(IntRect(150, 325, 1000, 335), origin, size, 180, false))
         assertNull(splitAtCrease(IntRect(0, 99, 1000, 109), origin, size, 180, false))
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test fun bothPanesKeepStateAcrossCreaseChanges() {
+        val crease = mutableStateOf<IntRect?>(null)
+        var first: Any? = null
+        var second: Any? = null
+        val scene = ImageComposeScene(600, 400) {
+            DzhzTheme(dark = false) {
+                CompositionLocalProvider(LocalWindowCreasePx provides crease.value) {
+                    TwoPane(
+                        twoPane = true,
+                        list = { first = remember { Any() } },
+                        detail = { second = remember { Any() } },
+                    )
+                }
+            }
+        }
+        try {
+            scene.render(0).close()
+            val listState = checkNotNull(first)
+            val detailState = checkNotNull(second)
+            val folds = listOf(IntRect(45, 0, 55, 400), IntRect(270, 0, 290, 400), IntRect(0, 190, 600, 210), null)
+            folds.forEachIndexed { index, fold ->
+                crease.value = fold
+                Snapshot.sendApplyNotifications()
+                scene.render((index + 1) * 16_000_000L).close()
+                assertSame(listState, first)
+                assertSame(detailState, second)
+            }
+        } finally {
+            scene.close()
+        }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
