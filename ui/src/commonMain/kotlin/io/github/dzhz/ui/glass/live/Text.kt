@@ -12,6 +12,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.controls.WithTextOverlay
+import io.github.dzhz.ui.controls.rememberDecoratedText
 import kotlin.math.roundToInt
 
 /** COUI 语义排版预设，可通过 [rememberGlassTextStyle] 获取 Compose 样式。 */
@@ -47,14 +49,23 @@ fun Text(modifier: Modifier = Modifier, text: String, kind: GlassTextKind, color
     onLineCount: (Int) -> Unit = {}, textAlign: TextAlign? = null,
     maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip) {
     val style = rememberGlassTextStyle(kind)
-    BasicText(text, modifier,
-        style = style.copy(color = color.takeOrElse { GlassTheme.contentColor },
-            textAlign = textAlign ?: when (kind) {
-                GlassTextKind.ItemTitle, GlassTextKind.ItemSummary,
-                GlassTextKind.GroupFooter -> TextAlign.Start
-                else -> TextAlign.Center
-            }),
-        onTextLayout = { onLineCount(it.lineCount) }, maxLines = maxLines, overflow = overflow)
+    val resolvedColor = color.takeOrElse { GlassTheme.contentColor }
+    val resolvedStyle = style.copy(
+        color = resolvedColor,
+        textAlign = textAlign ?: when (kind) {
+            GlassTextKind.ItemTitle, GlassTextKind.ItemSummary,
+            GlassTextKind.GroupFooter -> TextAlign.Start
+            else -> TextAlign.Center
+        },
+    )
+    val decorated = rememberDecoratedText(text)
+    if (decorated == null) {
+        BasicText(text, modifier, style = resolvedStyle, onTextLayout = { onLineCount(it.lineCount) }, maxLines = maxLines, overflow = overflow)
+        return
+    }
+    WithTextOverlay(modifier, { onLineCount(it.lineCount) }, decorated.drawOverlay, { resolvedColor }) { mod, layout ->
+        BasicText(decorated.text, mod, style = resolvedStyle, onTextLayout = layout, maxLines = maxLines, overflow = overflow, inlineContent = decorated.inlineContent)
+    }
 }
 
 @Composable
