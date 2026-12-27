@@ -31,6 +31,8 @@ class FillIconTest {
     @Test fun linesInsideTheBodyAreCutOut() {
         assertEquals(listOf(Color.Red, Color.White), colorsAt(SoftIcons.Info, true, 7f to 12f, 12f to 13.5f))
         assertEquals(Color.White, colorsAt(SoftIcons.Info, false, 7f to 12f).single())
+        // 洗衣机里的水是另外一块，也要镂空
+        assertEquals(Color.White, colorsAt(SoftIcons.Washer, true, 12f to 15.2f).single())
     }
 
     /** 杯子上的热气在身子外面，选中了还在。 */
