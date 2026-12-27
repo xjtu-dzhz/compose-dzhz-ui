@@ -3,6 +3,9 @@ package io.github.dzhz.ui.controls
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -38,8 +41,8 @@ class FillIconTest {
     /** 杯子上的热气在身子外面，选中了还在。 */
     @Test fun linesOutsideTheBodyStay() = assertEquals(Color.Red, colorsAt(SoftIcons.Cup, true, 8.4f to 5.1f).single())
 
-    /** 锁梁搭在锁身上，相接的地方不留缺口。 */
-    @Test fun noNotchWhereALineMeetsTheBody() = assertEquals(Color.Red, colorsAt(SoftIcons.Lock, true, 8f to 10.9f).single())
+    /** 支架搭在白板底边上，相接的地方不留缺口。 */
+    @Test fun noNotchWhereALineMeetsTheBody() = assertEquals(Color.Red, colorsAt(SoftIcons.Board, true, 8.8f to 15f).single())
 
     /** 加号没有身子可填，选中时变粗。 */
     @Test fun lineOnlyIconsGetBolder() {
@@ -53,4 +56,28 @@ class FillIconTest {
 
     /** 靠背和坐垫填满后中间留一条缝，不糊成一块。 */
     @Test fun stackedPartsKeepAGap() = assertEquals(listOf(Color.Red, Color.White, Color.Red), colorsAt(SoftIcons.Seat, true, 12f to 8f, 12f to 12f, 12f to 16f))
+
+    /** 点一下以后把动作做完，停下来和一开始就选中的一模一样；转、翻、穿出去、重描、压扁都算上。 */
+    @Test fun everyMoveEndsAtTheSelectedPicture() {
+        for (icon in listOf(SoftIcons.Ball, SoftIcons.Coin, SoftIcons.Send, SoftIcons.Check, SoftIcons.Eye, SoftIcons.Battery, SoftIcons.Route, SoftIcons.Phone)) {
+            var on by mutableStateOf(false)
+            val scene = ImageComposeScene(96, 96, Density(4f)) {
+                DzhzTheme(dark = false) { Box(Modifier.fillMaxSize().background(Color.White)) { FillIcon(icon, on, null, tint = Color.Red) } }
+            }
+            val still = ImageComposeScene(96, 96, Density(4f)) {
+                DzhzTheme(dark = false) { Box(Modifier.fillMaxSize().background(Color.White)) { FillIcon(icon, true, null, tint = Color.Red) } }
+            }
+            try {
+                scene.render(0).close()
+                on = true
+                for (frame in 1..90) scene.render(frame * 16_000_000L).close()
+                val ended = scene.render(91 * 16_000_000L).use { it.toComposeImageBitmap().toPixelMap() }
+                val selected = still.render(0).use { it.toComposeImageBitmap().toPixelMap() }
+                for (x in 0 until 96) for (y in 0 until 96) assertEquals(selected[x, y], ended[x, y], "$x, $y")
+            } finally {
+                scene.close()
+                still.close()
+            }
+        }
+    }
 }
