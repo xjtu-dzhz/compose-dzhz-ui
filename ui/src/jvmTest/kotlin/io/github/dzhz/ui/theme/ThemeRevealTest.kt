@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -29,6 +30,27 @@ class ThemeRevealTest {
     @AfterTest fun reset() { DesktopGraphics.accelerated = false }
 
     private val color = mutableStateOf(Color.White)
+
+    @Test fun switchingBetweenAutomaticAndCustomColorsKeepsPageState() {
+        val seed = mutableStateOf<Color?>(null)
+        var created = 0
+        var accent = Color.Unspecified
+        val scene = ImageComposeScene(200, 400, Density(1f)) {
+            DzhzTheme(dark = false, seed = seed.value) {
+                remember { ++created }
+                accent = DzhzTheme.colors.accent
+            }
+        }
+        try {
+            val choices = listOf(null, Color.Red, Color.Blue, null)
+            choices.forEachIndexed { index, choice ->
+                seed.value = choice
+                scene.render(index * 16_000_000L).close()
+                assertEquals(choice ?: DzhzColors.of(false).accent, accent)
+                assertEquals(1, created)
+            }
+        } finally { scene.close() }
+    }
 
     @Test fun withoutAWindowTheChangeStillHappens() {
         var changed = false

@@ -148,8 +148,9 @@ fun RoundSheet(
 
     val panel: @Composable BoxScope.() -> Unit = { RoundSheetPanel(state, show, title, summary, backgroundColor, sideMargin, modifier, content) }
     if (ownWindow) {
+        val privacy = LocalOverlayPrivacy.current
         Dialog({ if (allowDismiss) dismiss() }, DialogProperties(usePlatformDefaultWidth = false)) {
-            OverlayHost { SheetLayer(state, show, allowDismiss, Color.Transparent, { dismiss() }, panel) }
+            OverlayHost(Modifier.guardOverlay(privacy)) { SheetLayer(state, show, allowDismiss, Color.Transparent, { dismiss() }, panel) }
         }
     } else {
         SheetLayer(state, show, allowDismiss, if (dim) DzhzTheme.colors.scrim else Color.Transparent, { dismiss() }, panel)

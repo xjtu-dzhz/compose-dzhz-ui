@@ -24,7 +24,7 @@ A Compose Multiplatform component library for Android, iOS, HarmonyOS, desktop a
 
 ## 开始使用
 
-把源码放到应用旁边，在应用的 `settings.gradle.kts` 里：
+鸿蒙应用用独立的 [`ui/ohos` 模块](docs/guide/getting-started.md#鸿蒙)。其他平台把源码放到应用旁边，在应用的 `settings.gradle.kts` 里：
 
 ```kotlin
 includeBuild("../compose-dzhz-ui")
@@ -62,7 +62,7 @@ fun App() = DzhzTheme {
 | 桌面 | JVM 21，Windows、macOS、Linux | 自动测试在这里跑 |
 | 网页 | Wasm，玻璃需要硬件加速的 WebGL 2 | 官网演示 |
 | iOS | arm64 真机和模拟器 | 能编译，还没有在真机上用过 |
-| 鸿蒙 | HarmonyOS 5.0.5 起，arm64；用 [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) 编译 | 能打出安装包，还没有在设备上运行过 |
+| 鸿蒙 | HarmonyOS 5.0.5 起，用 [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) 编译 | 展示应用已在 x86_64 模拟器（API 24）运行，ARM64 已打包，待真机验证 |
 
 ## 展示应用
 
@@ -73,7 +73,15 @@ fun App() = DzhzTheme {
 ./gradlew :demo-android:installDebug         # 安卓
 ./gradlew :demo:wasmJsBrowserDevelopmentRun  # 网页
 cd demo-ios && xcodegen && open DzhzDemo.xcodeproj  # iOS，需要 Mac
-bash demo-ohos/tools/build.sh                # 鸿蒙，需要 Linux x64
+bash demo-ohos/tools/build.sh                # 鸿蒙 ARM64，需要 Linux x64 和 JDK 21
+bash demo-ohos/tools/build.sh --simulator    # 鸿蒙 x86_64 模拟器，构建环境同上
+```
+
+鸿蒙模拟器的调试包在 `demo-ohos/build/simulator/`，ARM64 包在 `demo-ohos/build/artifacts/`。用 `hdc list targets` 找到已运行的 x86_64 模拟器，将下面的 `目标地址` 换成对应的地址。
+
+```bash
+hdc -t 目标地址 install -r demo-ohos/build/simulator/*-x86_64-unsigned.hap
+hdc -t 目标地址 shell aa start -b io.github.dzhz.ui.demo -a EntryAbility
 ```
 
 官网推到 `main` 后自动更新，在本机看：

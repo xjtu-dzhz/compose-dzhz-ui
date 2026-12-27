@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.ElementAppearance
 import io.github.dzhz.ui.overlay.ElementCover
@@ -92,6 +93,7 @@ class ZoomOrigin internal constructor(
     internal var shape: Shape = RectangleShape
     internal var round = false
     internal var fill = Color.Unspecified
+    internal var headerHeight: Dp? = null
     internal var zoomFallback = true
     internal var density: Density = Density(1f)
     internal var layoutDirection = LayoutDirection.Ltr
@@ -265,7 +267,7 @@ fun rememberZoomOrigin(
     origin.shape = shape
     origin.round = round
     origin.fill = fill
-    origin.zoomFallback = zoom
+    origin.zoomFallback = zoom && !LocalReducedEffects.current
     origin.density = LocalDensity.current
     origin.layoutDirection = LocalLayoutDirection.current
     // 自绘卡面作为元素的外观交给锚点：放大转场认 ZoomFace，和浮层认玻璃外观是同一条路
@@ -274,6 +276,25 @@ fun rememberZoomOrigin(
         val published = remember(anchor) { ZoomFace { m -> currentFace.value?.invoke(m) } }
         anchor.PublishAppearance(published)
     }
+    return origin
+}
+
+/**
+ * 封面展开为详情页顶部的通栏头图。用同一份绘制内容，按进度从卡片（0）过渡到头图（1）。
+ * [height] 与详情页的头图高度一致。外层窗口负责裁圆角，封面本身无需再次裁剪。
+ */
+@Composable
+fun rememberHeaderZoomOrigin(
+    shape: Shape,
+    height: Dp,
+    face: @Composable (Modifier, Float) -> Unit,
+): ZoomOrigin {
+    require(height.value.isFinite() && height.value > 0f)
+    val origin = rememberZoomOrigin(shape, face = { modifier ->
+        val transition = ExpandOrigins.contentTransition.value
+        if (transition != null) face(modifier, CardZoom.headerProgress(transition.grown))
+    })
+    origin.headerHeight = height
     return origin
 }
 

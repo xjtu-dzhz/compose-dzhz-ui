@@ -14,8 +14,13 @@ Skia，见 Skia.txt。随它带的组件：
   This software is based in part on the work of the FreeType Team.
   This software is based in part on the work of the Independent JPEG Group.
 
-直接拿源码编进来的依赖，坐标和哈希见 demo-ohos/sources.lock：
-  miuix 的导航、材质、圆角（Apache-2.0），MaterialKolor（MIT）与 Material Color Utilities（Apache-2.0），
-  Compose Material Icons（Apache-2.0），kotlinx-collections-immutable（Apache-2.0），
-  Highlights（Apache-2.0），huarangmeng/latex 与 KaTeX 字体（MIT）
-  编译前改了几处：computedStateOf 换成 derivedStateOf，取色库的 Poko 换成 data class
+由 CPF-KMP-CMP 发布的鸿蒙依赖，坐标见 demo-ohos/client/build.gradle.kts
+  JetBrains Markdown、kotlinx-collections-immutable、Highlights（Apache-2.0）
+  huarangmeng/latex 与 KaTeX 字体（MIT，见 LaTeX.txt 和 KaTeX.txt）
+  Latin Modern Math 字体（见 GUST-FONT-LICENSE.txt 和 README-Latin-Modern-Math.txt）
+
+由团队仓库提供的鸿蒙依赖，固定提交见 demo-ohos/tools/team-libs.py
+  miuix 核心、导航、材质和圆角（Apache-2.0）
+  https://github.com/xjtu-dzhz/miuix-ohos
+  MaterialKolor（MIT，见 MaterialKolor.txt）与 Material Color Utilities（Apache-2.0）
+  https://github.com/xjtu-dzhz/material-color-utilities-ohos

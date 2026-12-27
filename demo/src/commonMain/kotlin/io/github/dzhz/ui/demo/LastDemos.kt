@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -419,10 +420,14 @@ private fun WeekGridDemo() {
         add(WeekItem("mei", 3, at(8), at(9, 50), tr("林晚：陶艺", "Lin Wan: pottery"), Brights.Slate, ghost = true))
         if (lunch) add(WeekItem("lunch", 2, at(12, 20), at(13, 10), tr("午饭", "Lunch"), Brights.Violet, tr("面馆", "Noodles")))
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page).safeDrawingPadding()) {
         WeekGrid(
             days, rows, items, { hello = it.title }, today = 2, now = at(15, 20), spans = listOf(WeekSpan(tr("海边", "Seaside"), 4, 6, Brights.Teal)), bottomPadding = 72.dp,
-            header = { Hint(hello?.let { tr("点了$it", "Tapped $it") } ?: tr("周二第三节撞了两件事，左右翻", "Two things clash on Tuesday. Swipe that cell")) },
+            header = {
+                Box(Modifier.padding(12.dp)) {
+                    Hint(hello?.let { tr("点了$it", "Tapped $it") } ?: tr("周二第三节撞了两件事，左右翻", "Two things clash on Tuesday. Swipe that cell"))
+                }
+            },
         )
         PillButton(if (lunch) tr("取消午饭", "Cancel lunch") else tr("约一顿午饭", "Plan a lunch"), { lunch = !lunch }, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }

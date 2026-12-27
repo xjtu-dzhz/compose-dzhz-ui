@@ -4,9 +4,25 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ExpandGeometryTest {
+    @Test
+    fun headerOnlyFadesWhenAlignedWithThePage() {
+        assertEquals(0f, CardZoom.headerProgress(0f))
+        assertEquals(1f, CardZoom.headerAlpha(0f))
+        assertEquals(0f, CardZoom.headerAlpha(1f))
+        for (step in 0..1000) {
+            val grown = step / 1000f
+            if (CardZoom.headerAlpha(grown) < 1f) {
+                assertEquals(1f, CardZoom.headerProgress(grown))
+                assertEquals(1f, CardZoom.pageAlpha(grown, popping = false))
+                assertEquals(1f, CardZoom.pageAlpha(grown, popping = true))
+            }
+        }
+    }
+
     private val full = Size(1080f, 2400f)
     private val sources = listOf(
         Rect(32f, 240f, 252f, 460f),
@@ -25,6 +41,20 @@ class ExpandGeometryTest {
     }
 
     private val screen = Rect(0f, 0f, full.width, full.height)
+
+    @Test
+    fun allLayersShareOneWindowUntilTheSpringAdvances() {
+        val motion = CardMotion(screen)
+        val target = sources.first()
+        motion.advance(0L, target, CardMotion.Mode.Pop)
+        val first = motion.rect
+        motion.grown(target.size, full)
+        assertSame(first, motion.rect)
+        motion.advance(16_666_667L, target, CardMotion.Mode.Pop)
+        val next = motion.rect
+        assertTrue(next.width < first.width)
+        assertSame(next, motion.rect)
+    }
 
     /** 按 120 帧每秒把弹簧推 [millis] 毫秒，逐帧交给 [each]。 */
     private fun run(motion: CardMotion, to: Rect, mode: CardMotion.Mode, millis: Int, from: Long = 0L, each: (Rect) -> Unit = {}): Long {

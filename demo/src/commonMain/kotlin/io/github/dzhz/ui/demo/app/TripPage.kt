@@ -37,13 +37,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.controls.ChoiceTile
 import io.github.dzhz.ui.controls.LikeButton
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.demo.DemoPlaces
-import io.github.dzhz.ui.demo.PlaceName
+import io.github.dzhz.ui.demo.DemoPlace
 import io.github.dzhz.ui.demo.placePicture
 import io.github.dzhz.ui.demo.tr
 import io.github.dzhz.ui.glass.LocalTabBottomPadding
@@ -62,7 +63,7 @@ import io.github.dzhz.ui.lists.SwipeAction
 import io.github.dzhz.ui.lists.SwipeRow
 import io.github.dzhz.ui.lists.rememberSwipeRowsState
 import io.github.dzhz.ui.nav.page
-import io.github.dzhz.ui.nav.rememberZoomOrigin
+import io.github.dzhz.ui.nav.rememberHeaderZoomOrigin
 import io.github.dzhz.ui.overlay.BannerHost
 import io.github.dzhz.ui.overlay.BannerState
 import io.github.dzhz.ui.overlay.DialogButtons
@@ -83,6 +84,7 @@ import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.theme.TextSizes
 /** 行程：一周的格子、要带的东西、去过的地方，在顶栏下沿切换。 */
 @Composable
 internal fun TripPage(push: (ShowRoute) -> Unit) {
@@ -163,13 +165,36 @@ private fun AlbumPart(padding: PaddingValues, push: (ShowRoute) -> Unit) = LazyV
 ) {
     items(DemoPlaces.size) { index ->
         val shape = ContinuousRoundedShape(Corners.Card)
-        val zoom = rememberZoomOrigin(shape)
+        val place = DemoPlaces[index]
+        val zoom = rememberHeaderZoomOrigin(shape, PlaceHeaderHeight) { modifier, progress ->
+            Box(modifier.placePicture(place), Alignment.BottomStart) { PlaceLabel(place, progress) }
+        }
         val to = ShowRoute.Place(index)
         Box(
-            Modifier.fillMaxWidth().height(180.dp).then(zoom.modifier).clip(shape).placePicture(DemoPlaces[index])
-                .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), role = Role.Button) { zoom.open(to) { push(to) } }.padding(16.dp),
+            Modifier.fillMaxWidth().height(180.dp).then(zoom.modifier).clip(shape).placePicture(place)
+                .clickable(remember { MutableInteractionSource() }, appSinkFeedback(), role = Role.Button) { zoom.open(to) { push(to) } },
             Alignment.BottomStart,
-        ) { PlaceName(DemoPlaces[index]) }
+        ) { PlaceLabel(place, 0f) }
+    }
+}
+
+private val PlaceHeaderHeight = 320.dp
+
+@Composable
+private fun PlaceLabel(place: DemoPlace, progress: Float, modifier: Modifier = Modifier) {
+    val type = DzhzTheme.type
+    Column(modifier.padding(lerp(16.dp, 24.dp, progress))) {
+        Text(
+            tr(place.zh, place.en), color = Color.White, maxLines = 1,
+            style = androidx.compose.ui.text.lerp(
+                type.body.copy(fontSize = TextSizes.Body, fontWeight = FontWeight.SemiBold),
+                type.large.copy(fontWeight = FontWeight.Bold), progress,
+            ),
+        )
+        Text(
+            tr(place.dayZh, place.dayEn), color = Color.White.copy(alpha = 0.8f + 0.2f * progress), maxLines = 1,
+            style = androidx.compose.ui.text.lerp(type.body.copy(fontSize = TextSizes.Note), type.small, progress),
+        )
     }
 }
 
@@ -183,11 +208,8 @@ internal fun PlacePage(index: Int, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
         LazyColumn(Modifier.fillMaxSize().stretchesHeader(header), list) {
             item {
-                StretchHeader(header, 320.dp, overlay = {
-                    Column(Modifier.align(Alignment.BottomStart).padding(24.dp)) {
-                        Text(tr(place.zh, place.en), color = Color.White, style = DzhzTheme.type.large, fontWeight = FontWeight.Bold)
-                        Text(tr(place.dayZh, place.dayEn), color = Color.White, style = DzhzTheme.type.small)
-                    }
+                StretchHeader(header, PlaceHeaderHeight, overlay = {
+                    PlaceLabel(place, 1f, Modifier.align(Alignment.BottomStart))
                 }) { Box(Modifier.fillMaxSize().placePicture(place)) }
             }
             item {

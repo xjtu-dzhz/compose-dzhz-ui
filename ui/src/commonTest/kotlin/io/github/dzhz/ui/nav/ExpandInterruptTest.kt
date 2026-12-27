@@ -33,6 +33,30 @@ class ExpandInterruptTest {
         ExpandOrigins.report(origin, progress, full, popping = true, running = true, held = false)
 
     @Test
+    fun pushingWhileCancelledGestureSettlesKeepsTheOriginalPage() {
+        val origin = openDetailFromCard()
+        ExpandOrigins.report(origin, 0.96f, full, popping = true, running = true, held = true)
+        assertEquals(ExpandOrigins.Frame.Draw, ExpandOrigins.atRest(origin))
+        // 手势已反悔，叠加层还在等下一帧交还。此时打开下一页，再回来时详情页仍应可见。
+        ExpandOrigins.onPush(TestPage.Settings, aboveRoot = false)
+        assertNull(ExpandOrigins.contentTransition.value)
+        assertSame(origin, ExpandOrigins.originOf(TestPage.Detail::class))
+        assertEquals(ExpandOrigins.Frame.Draw, ExpandOrigins.atRest(origin))
+        assertEquals(ExpandOrigins.Frame.Draw, reportPop(origin, 0.8f))
+    }
+
+    @Test
+    fun onlyCommittedReturnCanRetireAPageAfterHalfway() {
+        val origin = openDetailFromCard()
+        // 深拉后反悔，中间帧被跳过，下一次导航上报就已回到栈顶。
+        ExpandOrigins.report(origin, 0.2f, full, popping = true, running = true, held = true)
+        assertEquals(ExpandOrigins.Frame.Draw, ExpandOrigins.atRest(origin))
+        // 同样的进度，松手确认返回后，导航收尾多报的那帧不能让整页重新闪现。
+        assertEquals(ExpandOrigins.Frame.Draw, reportPop(origin, 0.2f))
+        assertEquals(ExpandOrigins.Frame.Hide, ExpandOrigins.atRest(origin))
+    }
+
+    @Test
     fun anotherPageTakingOverEndsTheCollapseInFlight() {
         val origin = openDetailFromCard()
         assertEquals(ExpandOrigins.Frame.Draw, reportPop(origin, 0.5f))

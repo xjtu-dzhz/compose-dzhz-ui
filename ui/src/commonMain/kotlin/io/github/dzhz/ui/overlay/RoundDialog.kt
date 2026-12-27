@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -93,9 +94,11 @@ fun RoundDialog(
     val state = remember { RoundDialogState() }
     val growth = remember { ElementGrowth() }
     // 没指定从哪儿长出来，就是刚点的那个按钮（见 TapOrigin）；只在打开那一刻认一次
-    val tapped = remember { Snapshot.withoutReadObservation { host?.tapped } }
-    val origin = if (anchor === ElementAnchor.None) null else anchor ?: tapped
-    val source by rememberUpdatedState(origin)
+    val reduced = LocalReducedEffects.current
+    val origin = remember {
+        if (anchor === ElementAnchor.None || reduced) null
+        else anchor ?: Snapshot.withoutReadObservation { host?.tapped }
+    }
     // 只在打开那一刻定，开着的时候不换：画在哪个窗口、从哪儿出来。不订阅元素位置，它每次排版都在变
     val ownWindow = remember { host == null || host.sheets.anyWindowOpen }
     var growing by remember {
@@ -105,7 +108,7 @@ fun RoundDialog(
         if (show) {
             if (growing) growth.open() else state.open()
         } else {
-            if (growing && !growth.close { host?.let { h -> source?.startIn(h) } }) {
+            if (growing && !growth.close { host?.let { h -> origin?.startIn(h) } }) {
                 state.show()
                 growing = false
             }
@@ -126,8 +129,9 @@ fun RoundDialog(
         return
     }
     if (ownWindow) {
+        val privacy = LocalOverlayPrivacy.current
         Dialog({ if (allowDismiss) dismiss() }, DialogProperties(usePlatformDefaultWidth = false)) {
-            OverlayHost { DialogLayer(state, show, { dismiss() }, pane, allowDismiss, backgroundColor, Color.Transparent, zIndex, body) }
+            OverlayHost(Modifier.guardOverlay(privacy)) { DialogLayer(state, show, { dismiss() }, pane, allowDismiss, backgroundColor, Color.Transparent, zIndex, body) }
         }
     } else {
         DialogLayer(state, show, { dismiss() }, pane, allowDismiss, backgroundColor, DzhzTheme.colors.scrim, zIndex, body)

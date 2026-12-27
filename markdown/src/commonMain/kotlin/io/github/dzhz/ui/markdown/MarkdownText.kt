@@ -46,6 +46,7 @@ import androidx.compose.ui.text.withAnnotation
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.hrm.latex.parser.LatexParser
@@ -311,6 +312,17 @@ private val numberedRe = Regex("""^(\d+)[.)]\s+(.*)""")
 private val ruleRe = Regex("""^(-{3,}|\*{3,}|_{3,})$""")
 private val taskRe = Regex("""^\[([ xX])]\s+(.*)""")
 
+// 流式切段和基础解析必须对同一行作出相同判断，避免把代码内的空行当成提交边界。
+private fun String.openingFence(): String? {
+    val line = trimStart()
+    if (!line.startsWith("```") && !line.startsWith("~~~")) return null
+    val fence = line.takeWhile { it == line[0] }
+    return fence.takeUnless { line[0] == '`' && line.indexOf('`', fence.length) >= 0 }
+}
+
+private fun String.closesFence(fence: String): Boolean =
+    trim().let { line -> line.length >= fence.length && line.all { it == fence[0] } }
+
 /**
  * 一直在往后长的文字：前面写完的段落不重新解析，每次只解析最后一个空行以后的。
  * 空行一定是段落的边界，除非在代码块里。
@@ -323,13 +335,18 @@ internal class GrowingBlocks(private val parseMath: Boolean) {
         if (!text.startsWith(done)) { done = ""; doneBlocks = emptyList() }
         var cut = done.length
         var at = cut
-        var fenced = false
+        var fence: String? = null
         while (true) {
             val end = text.indexOf('\n', at)
             if (end < 0) break
             val line = text.substring(at, end).trim()
             at = end + 1
-            if (line.startsWith("```")) fenced = !fenced else if (line.isEmpty() && !fenced) cut = at
+            // GFM 支持波浪线和更长的围栏。代码示例里的短围栏不能提前结束代码块。
+            when {
+                fence != null -> if (line.closesFence(fence)) fence = null
+                line.isEmpty() -> cut = at
+                else -> fence = line.openingFence()
+            }
         }
         if (cut > done.length) {
             doneBlocks = doneBlocks + parseBlocks(text.substring(done.length, cut), parseMath)
@@ -339,7 +356,7 @@ internal class GrowingBlocks(private val parseMath: Boolean) {
     }
 }
 
-internal fun parseBlocks(text: String, parseMath: Boolean = true): List<MdBlock> {
+internal fun parseBasicBlocks(text: String, parseMath: Boolean): List<MdBlock> {
     val out = ArrayList<MdBlock>()
     val lines = text.replace("\r\n", "\n").split("\n")
     var i = 0
@@ -347,6 +364,7 @@ internal fun parseBlocks(text: String, parseMath: Boolean = true): List<MdBlock>
         val raw = lines[i]
         val line = raw.trimStart()
         val indent = (raw.length - line.length) / 2
+        val fence = line.openingFence()
 
         // 表格：| 表头 | 行，下一行是 | --- | --- | 分隔
         if (line.startsWith("|") && i + 1 < lines.size && isTableSep(lines[i + 1].trim())) {
@@ -366,11 +384,11 @@ internal fun parseBlocks(text: String, parseMath: Boolean = true): List<MdBlock>
                 val m = imageLineRe.find(line.trimEnd())!!
                 out.add(MdBlock.Image(m.groupValues[1], m.groupValues[2]))
             }
-            line.startsWith("```") -> {
-                val language = line.removePrefix("```").trim()
+            fence != null -> {
+                val language = line.drop(fence.length).trim()
                 val sb = StringBuilder()
                 i++
-                while (i < lines.size && !lines[i].trimStart().startsWith("```")) {
+                while (i < lines.size && !lines[i].closesFence(fence)) {
                     sb.appendLine(lines[i]); i++
                 }
                 out.add(MdBlock.Code(sb.toString().trimEnd('\n'), language))
@@ -445,7 +463,7 @@ private fun parseParaWithMath(lines: List<String>, start: Int, out: MutableList<
     }
 }
 
-private fun String.isMathStop(): Boolean = trimStart().let { it.isBlank() || it.startsWith("```") || headingRe.matches(it) }
+private fun String.isMathStop(): Boolean = trimStart().let { it.isBlank() || it.openingFence() != null || headingRe.matches(it) }
 
 // 顺序即优先级：图片 | ***粗斜*** | **粗** | ~~删除~~ | `码` | *斜* | _斜_ | [文字](链接) | 行内公式
 private const val INLINE_BASE =
@@ -621,10 +639,11 @@ private fun MdText(
     val config = remember(color, style.fontSize) { mathConfig(color, style.fontSize) }
     val measurer = rememberLatexMeasurer(config)
     val dark = LocalIsDarkTheme.current
-    val content: Map<String, InlineTextContent> = remember(texes, measurer, dark, live) {
+    val density = LocalDensity.current
+    val content: Map<String, InlineTextContent> = remember(texes, measurer, config, density, dark, live) {
         if (!live) emptyMap() else texes.mapNotNull { tex ->
             if (!texParses(tex)) null
-            else runCatching { measurer.inlineContent(tex, config, dark) }.getOrNull()
+            else runCatching { measurer.inlineFormula(tex, config, dark, density) }.getOrNull()
                 ?.let { TEX_ID_PREFIX + tex to it }
         }.toMap()
     }

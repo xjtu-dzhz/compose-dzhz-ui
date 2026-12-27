@@ -14,6 +14,14 @@ import kotlin.math.tanh
  * 窗口怎么动见 [CardMotion]。
  */
 object CardZoom {
+    // 先让封面和头图的画面完全重合，再淡出封面，避免地名、图案在两处同时可见。
+    private const val HEADER_JOIN = 0.36f
+    internal fun headerProgress(grown: Float): Float = smooth(grown / HEADER_JOIN)
+    internal fun headerAlpha(grown: Float): Float = 1f - smoother((grown - HEADER_JOIN) / 0.22f)
+
+    internal fun pageScale(window: Rect, full: Size): Float =
+        maxOf(window.width.coerceAtLeast(1f) / full.width, window.height.coerceAtLeast(1f) / full.height).coerceIn(0.05f, 1.06f)
+
     // 卡面始终铺满窗口、跟着窗口一起长大或缩回，和下面的页面交叉淡化。
     // 打开：长到一成就开始露页面，六成时卡面已退完。返回：缩到四成以下卡面才浮出来，到原位时已全是卡片。
 
@@ -85,8 +93,11 @@ class CardMotion(start: Rect) {
 
     enum class Mode { Open, Pop, Held }
 
-    /** 这一帧窗口画在哪。 */
-    val rect: Rect
+    /** 页面、卡面和后退深度共用一份帧几何。弹簧只在 [advance] 里变化，由调用方通知重绘。 */
+    private var frameRect = start
+    val rect: Rect get() = frameRect
+
+    private val projectedRect: Rect
         get() {
             var x = cx
             var y = cy
@@ -186,6 +197,7 @@ class CardMotion(start: Rect) {
             if ((w - to.width) * sideW < 0f) { w = to.width; vw = 0f }
             if ((h - to.height) * sideH < 0f) { h = to.height; vh = 0f }
         }
+        frameRect = projectedRect
     }
 
     /** 往 [side] 那一侧偏出去的量按 [cap] 软封顶（越过越难再过），另一侧原样。 */

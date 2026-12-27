@@ -4,6 +4,7 @@
     "type": "entry",
     "mainElement": "EntryAbility",
     "deviceTypes": ["phone", "tablet"],
+    "requestPermissions": [{ "name": "ohos.permission.VIBRATE" }],
     "deliveryWithInstall": true,
     "installationFree": false,
     "compressNativeLibs": true,

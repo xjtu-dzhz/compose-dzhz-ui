@@ -3,31 +3,137 @@
 package io.github.dzhz.ui.demo
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import io.github.dzhz.ui.demo.app.ShowApp
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
+import io.github.dzhz.ui.platform.OhosWindowEnvironment
+import io.github.dzhz.ui.platform.OhosWindowPrivacy
+import io.github.dzhz.ui.platform.ProvideOhosWindow
+import io.github.dzhz.ui.platform.setOhosLowMemory
 import kotlinx.coroutines.initMainHandler
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 
+private data class WindowMotion(
+    val cornerPx: Float,
+    val reduced: Boolean,
+    val refreshRate: Float,
+    val shortSideDp: Float,
+    val touchExploration: Boolean,
+)
+
+// ArkTS 在 UI 线程推送初值和变化，窗口销毁时恢复默认值并移除对应条目。
+private val windowMotion = mutableStateMapOf<Int, WindowMotion>()
+private val environments = mutableStateMapOf<Int, OhosWindowEnvironment>()
+private val protections = mutableMapOf<Int, OhosWindowPrivacy>()
+private val touches = mutableMapOf<Int, TouchCallback>()
+
+@CName("UpdateWindowEnvironment")
+fun updateWindowEnvironment(
+    windowId: Int, seed: Int, left: Int, top: Int, right: Int, bottom: Int, pointer: Boolean, weight: Float,
+) {
+    val crease = if (left >= 0 && top >= 0 && right >= left && bottom >= top &&
+        (right > left || bottom > top)
+    ) IntRect(left, top, right, bottom) else null
+    environments[windowId] = OhosWindowEnvironment(
+        seed = seed.takeIf { it ushr 24 != 0 }?.let { Color(it) },
+        creasePx = crease,
+        pointer = pointer,
+        fontWeightScale = weight.takeIf { it.isFinite() && it > 0f } ?: 1f,
+    )
+}
+
+@CName("DisposeHostWindow")
+fun disposeHostWindow(windowId: Int, destroyed: Boolean) {
+    if (destroyed) protections.remove(windowId)?.close()
+    touches.remove(windowId)?.close()
+    environments.remove(windowId)
+    windowMotion.remove(windowId)
+}
+
+@CName("SetHostMemoryPressure")
+fun setHostMemoryPressure(low: Boolean) = setOhosLowMemory(low)
+
+@CName("UpdateWindowMotion")
+fun updateWindowMotion(
+    windowId: Int,
+    cornerPx: Float,
+    reduced: Boolean,
+    refreshRate: Float,
+    shortSideDp: Float,
+    touchExploration: Boolean,
+) {
+    val corner = cornerPx.takeIf { it.isFinite() && it > 0f } ?: 0f
+    if (corner == 0f && !reduced && refreshRate == 0f && shortSideDp == 0f && !touchExploration) {
+        windowMotion.remove(windowId)
+    } else {
+        windowMotion[windowId] = WindowMotion(corner, reduced, refreshRate, shortSideDp, touchExploration)
+    }
+}
+
 /** 展示应用的鸿蒙入口，外壳在 `demo-ohos/host`。 */
 @CName("MainArkUIViewController")
-fun mainController(env: napi_env): napi_value {
+fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: napi_value): napi_value {
     initMainHandler(env)
+    val owner = if (windowId >= 0) protections.getOrPut(windowId) { OhosWindowPrivacy(windowId) } else null
+    touches.remove(windowId)?.close()
+    val touch = if (hasVibrator) TouchCallback(env, play).also { touches[windowId] = it } else null
     return ComposeArkUIViewController(env) {
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
-        CompositionLocalProvider(LocalWindowInfo provides remember(window, density) { SizedWindowInfo(window, density) }) {
-            ShowApp(english = Locale.current.language != "zh")
+        val motion = windowMotion[windowId]
+        val fallback = LocalHapticFeedback.current
+        val feedback = remember(touch, fallback) {
+            if (touch == null) NoVibrator else PresetFeedback(touch, fallback)
+        }
+        CompositionLocalProvider(
+            LocalWindowCornerRadiusPx provides (motion?.cornerPx ?: 0f),
+            LocalReducedEffects provides (motion?.reduced ?: false),
+            LocalWindowInfo provides remember(window, density) { SizedWindowInfo(window, density) },
+            LocalHapticFeedback provides feedback,
+        ) {
+            ProvideOhosWindow(
+                windowId, motion?.refreshRate ?: 0f, motion?.shortSideDp ?: 0f, motion?.touchExploration ?: false,
+                environment = (environments[windowId] ?: OhosWindowEnvironment()).copy(privacy = owner),
+            ) {
+                ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+            }
         }
     }
+}
+
+/** 与 ArkTS TouchFeedback 的预设顺序对应，其他 Compose 反馈由原来的实现处理。 */
+private class PresetFeedback(private val touch: TouchCallback, private val fallback: HapticFeedback) : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+        val kind = when (hapticFeedbackType) {
+            HapticFeedbackType.SegmentTick -> 0
+            HapticFeedbackType.SegmentFrequentTick -> 1
+            HapticFeedbackType.ContextClick -> 2
+            HapticFeedbackType.Confirm -> 3
+            HapticFeedbackType.Reject -> 4
+            else -> -1
+        }
+        if (kind < 0 || !touch.play(kind)) fallback.performHapticFeedback(hapticFeedbackType)
+    }
+}
+
+private object NoVibrator : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
 
 /** 这一版移植只更新窗口的像素尺寸，按 dp 的一直是零，面板会没有高度；缺的时候自己换算。 */

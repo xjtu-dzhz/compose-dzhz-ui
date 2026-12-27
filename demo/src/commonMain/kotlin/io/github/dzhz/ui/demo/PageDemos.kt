@@ -101,6 +101,7 @@ import io.github.dzhz.ui.page.sideDockInsets
 import io.github.dzhz.ui.page.stretchesHeader
 import io.github.dzhz.ui.page.underPageLevel
 import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.theme.TextSizes
 import kotlinx.coroutines.delay
 import io.github.dzhz.ui.nav.pageStackOf
@@ -247,7 +248,13 @@ private fun PlacePage(place: DemoPlace, onBack: () -> Unit, openNotes: () -> Uni
                     Modifier.padding(horizontal = 24.dp, vertical = 20.dp), color = DzhzTheme.colors.muted,
                 )
             }
-            item { PillButton(tr("查看备注", "Open notes"), openNotes, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), primary = true) }
+            item {
+                val zoom = rememberZoomOrigin(ContinuousCapsule, fill = DzhzTheme.colors.accent)
+                PillButton(
+                    tr("查看备注", "Open notes"), { zoom.open(AlbumPage.Notes, open = openNotes) },
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().then(zoom.modifier), primary = true,
+                )
+            }
         }
     }
 }

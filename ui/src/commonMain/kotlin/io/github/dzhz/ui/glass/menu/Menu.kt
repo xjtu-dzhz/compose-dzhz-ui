@@ -112,7 +112,9 @@ import io.github.dzhz.ui.glass.live.rememberGlassTouchMotion
 import io.github.dzhz.ui.glass.overlay.GlassAnchorSurface
 import io.github.dzhz.ui.overlay.CoverWhile
 import io.github.dzhz.ui.overlay.ElementTransform
+import io.github.dzhz.ui.overlay.LocalOverlayPrivacy
 import io.github.dzhz.ui.overlay.OverlayHostState
+import io.github.dzhz.ui.overlay.guardOverlay
 import io.github.dzhz.ui.overlay.OverlayLayer
 import io.github.dzhz.ui.overlay.SurfaceFrame
 import io.github.dzhz.ui.overlay.rememberOverlayHost
@@ -748,13 +750,14 @@ internal fun GlassMenuPopup(
         }
         return
     }
+    val privacy = LocalOverlayPrivacy.current
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
         properties = properties.withMenuInput(expanded),
     ) {
         Box(
-            modifier = Modifier.fillMaxSize().onGloballyPositioned { coordinates ->
+            modifier = Modifier.fillMaxSize().guardOverlay(privacy).onGloballyPositioned { coordinates ->
                 positionProvider.popupOriginInHostWindow = hostWindow.originOf(coordinates)
                 onPositioned(positionProvider)
             }.then(rootModifier),

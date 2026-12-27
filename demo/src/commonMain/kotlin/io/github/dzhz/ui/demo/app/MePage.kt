@@ -37,14 +37,17 @@ import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.glass.toPaddingValues
 import io.github.dzhz.ui.lists.ArrowPreference
+import io.github.dzhz.ui.lists.PreferenceSpec
 import io.github.dzhz.ui.lists.SettingsCard
 import io.github.dzhz.ui.lists.SettingsIcon
 import io.github.dzhz.ui.lists.SmallTitle
 import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.overlay.AppDropdownPreference
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.surface.SolidCard
+import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.DzhzTheme
 /** 我的：换颜色、换明暗、减弱动效，改了整个应用跟着变。 */
@@ -80,7 +83,15 @@ internal fun MePage(look: ShowLook, push: (ShowRoute) -> Unit) {
             }
             item {
                 SmallTitle(tr("关于", "About"))
-                SettingsCard { ArrowPreference(tr("设计准则", "Design notes"), { push(ShowRoute.About) }, summary = tr("为什么长这样", "Why it looks this way"), startAction = { SettingsIcon(SoftIcons.Idea.duo, Brights.Amber) }) }
+                SettingsCard {
+                    val zoom = rememberZoomOrigin(ContinuousRoundedShape(PreferenceSpec.cardCorner), fill = DzhzTheme.colors.card)
+                    val to = ShowRoute.About
+                    ArrowPreference(
+                        tr("设计准则", "Design notes"), { zoom.open(to) { push(to) } }, zoom.modifier,
+                        summary = tr("为什么长这样", "Why it looks this way"),
+                        startAction = { SettingsIcon(SoftIcons.Idea.duo, Brights.Amber) },
+                    )
+                }
             }
         }
     }

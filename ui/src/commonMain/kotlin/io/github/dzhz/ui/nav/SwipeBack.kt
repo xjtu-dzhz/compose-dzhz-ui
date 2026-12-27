@@ -14,8 +14,9 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.dp
-import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 
 /**
@@ -28,10 +29,10 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
  */
 fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher ?: return@composed this
-    val input = remember(dispatcher) { DirectNavigationEventInput() }
+    val input = remember(dispatcher) { SwipeBackInput() }
     DisposableEffect(dispatcher, input) {
         dispatcher.addInput(input)
-        onDispose { dispatcher.removeInput(input) }
+        onDispose { input.detach() }
     }
     val allowed by rememberUpdatedState(enabled)
     pointerInput(input) {
@@ -77,6 +78,21 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
             }
         }
     }
+}
+
+// 嵌套页面退出时，父分发器可能先于子页面的 DisposableEffect 释放输入。
+// 以 onRemoved 为准，页面稍后销毁时就不会再访问已释放的分发器。
+internal class SwipeBackInput : NavigationEventInput() {
+    private var owner: NavigationEventDispatcher? = null
+
+    override fun onAdded(dispatcher: NavigationEventDispatcher) { owner = dispatcher }
+    override fun onRemoved() { owner = null }
+    fun detach() { owner?.removeInput(this) }
+
+    fun backStarted(event: NavigationEvent) = dispatchOnBackStarted(event)
+    fun backProgressed(event: NavigationEvent) = dispatchOnBackProgressed(event)
+    fun backCompleted() = dispatchOnBackCompleted()
+    fun backCancelled() = dispatchOnBackCancelled()
 }
 
 /** 滑过这么宽，松手就返回。 */

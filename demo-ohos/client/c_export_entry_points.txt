@@ -1,4 +1,8 @@
 // 只导出外壳要用的入口，其余几万个符号不进动态库。
 function io.github.dzhz.ui.demo.mainController
+function io.github.dzhz.ui.demo.updateWindowMotion
+function io.github.dzhz.ui.demo.updateWindowEnvironment
+function io.github.dzhz.ui.demo.disposeHostWindow
+function io.github.dzhz.ui.demo.setHostMemoryPressure
 function androidx.compose.export.ui.arkui.*
 function org.jetbrains.compose.ohos.generated.*
