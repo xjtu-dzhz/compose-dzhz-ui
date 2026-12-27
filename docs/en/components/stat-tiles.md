@@ -15,8 +15,8 @@ A row of figures. When tappable, the chosen tile widens and its colour spreads f
 ```kotlin
 StatTiles(
     listOf(
-        StatItem("想法", "12", Icons.Default.Lightbulb, Accents.Amber.color),
-        StatItem("问题", "5", Icons.Default.BugReport, Accents.Rose.color),
+        StatItem("想法", "12", SoftIcons.Idea.outline, Accents.Amber.color),
+        StatItem("问题", "5", SoftIcons.Bug.outline, Accents.Rose.color),
     ),
     selected = filter, onSelect = { filter = it },
 )

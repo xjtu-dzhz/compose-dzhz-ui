@@ -27,7 +27,7 @@ Icons bring their own padding. The field adds none on a side that has an icon.
 ```kotlin
 TextField(
     place, { place = it }, label = "Destination",
-    leadingIcon = { Icon(Icons.Default.Place, null, Modifier.padding(horizontal = 14.dp)) },
+    leadingIcon = { Icon(SoftIcons.Pin.outline, null, Modifier.padding(horizontal = 14.dp)) },
 )
 ```
 

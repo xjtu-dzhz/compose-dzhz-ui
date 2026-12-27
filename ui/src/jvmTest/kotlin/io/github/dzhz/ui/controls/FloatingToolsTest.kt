@@ -1,7 +1,5 @@
 package io.github.dzhz.ui.controls
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.geometry.Offset
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -26,9 +24,9 @@ class FloatingToolsTest {
     @Test fun toolsPickWhereTheFingerLifts() = run({
         FloatingTools(
             listOf(
-                FloatingTool(Icons.Default.Check, "一") { done += "一" },
-                FloatingTool(Icons.Default.Check, "二") { done += "二" },
-                FloatingTool(Icons.Default.Check, "三", enabled = false) { done += "三" },
+                FloatingTool(SoftIcons.Check.outline, "一") { done += "一" },
+                FloatingTool(SoftIcons.Check.outline, "二") { done += "二" },
+                FloatingTool(SoftIcons.Check.outline, "三", enabled = false) { done += "三" },
             ),
         )
     }) {

@@ -124,7 +124,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** 社区、说话、图和行，还有周表和底栏面板。和 PartDemos 一样不用 Material 图标，小网页也编它。 */
+/** 社区、说话、图和行，还有周表和底栏面板。小网页也编它。 */
 internal val LastDemos: List<Demo> = listOf(
     Demo("like-button", "点赞", "Like button", DemoGroup.Controls) { LikeDemo() },
     Demo("reactions", "表情回应", "Reactions", DemoGroup.Controls) { ReactionsDemo() },

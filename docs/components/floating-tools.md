@@ -15,8 +15,8 @@ order: 16
 ```kotlin
 FloatingTools(
     listOf(
-        FloatingTool(Icons.Default.Layers, "图层", on = layers) { layers = !layers },
-        FloatingTool(Icons.Default.MyLocation, "定位", busy = locating) { locate() },
+        FloatingTool(SoftIcons.Layers.outline, "图层", on = layers) { layers = !layers },
+        FloatingTool(SoftIcons.Locate.outline, "定位", busy = locating) { locate() },
     ),
     Modifier.align(Alignment.CenterEnd),
     vertical = true,

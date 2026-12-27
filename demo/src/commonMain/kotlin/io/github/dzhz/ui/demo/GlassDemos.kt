@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -42,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.GlassPanel
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
@@ -101,11 +98,11 @@ private fun GlassTopBarDemo() {
         actions = {
             GlassToolbarActionButton({ liked = !liked }) {
                 Icon(
-                    if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder, tr("喜欢", "Like"),
+                    if (liked) SoftIcons.Heart.solid else SoftIcons.Heart.outline, tr("喜欢", "Like"),
                     tint = if (liked) DzhzTheme.colors.danger else DzhzTheme.colors.ink,
                 )
             }
-            GlassIconMenu(menu, { menu = it }, icon = { Icon(Icons.Default.MoreVert, tr("更多", "More")) }) {
+            GlassIconMenu(menu, { menu = it }, icon = { Icon(SoftIcons.MoreVertical.outline, tr("更多", "More")) }) {
                 option(large, selected = folds) { folds = true }
                 option(pinned, selected = !folds) { folds = false }
             }

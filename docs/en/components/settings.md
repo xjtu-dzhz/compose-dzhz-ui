@@ -32,7 +32,7 @@ SettingsCard {
 Pass the icon through `startAction`. `SettingsIcon` has the size and spacing that line up with the dividers.
 
 ```kotlin
-ArrowPreference("Profile", { openProfile() }, startAction = { SettingsIcon(Icons.Default.Person, color) })
+ArrowPreference("Profile", { openProfile() }, startAction = { SettingsIcon(SoftIcons.Person.duo, color) })
 ```
 
 ## Switches that wait for a result

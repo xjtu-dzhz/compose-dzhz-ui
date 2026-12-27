@@ -104,7 +104,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-/** 小零件、输入、提示和内容行。这个文件不用 Material 图标，小网页（`demo-lite`）只编它，快得多。 */
+/** 小零件、输入、提示和内容行。小网页（`demo-lite`）只编它，快得多。 */
 internal val PartDemos: List<Demo> = listOf(
     Demo("icon-button", "图标按钮", "Icon button", DemoGroup.Controls) { IconButtonDemo() },
     Demo("number-grid", "数字格子", "Number grid", DemoGroup.Controls) { NumberGridDemo() },

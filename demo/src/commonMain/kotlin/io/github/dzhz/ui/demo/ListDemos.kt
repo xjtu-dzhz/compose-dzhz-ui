@@ -27,22 +27,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DirectionsBus
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.LocalCafe
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.MarkEmailRead
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.glass.tabContentPadding
 import io.github.dzhz.ui.input.appCombinedClickable
 import io.github.dzhz.ui.lists.AppSelectionBarHost
@@ -156,11 +141,11 @@ private class ListBill(val icon: ImageVector, val name: String, val amount: Int)
 private fun SectionDividerDemo() = DemoColumn {
     var count by remember { mutableIntStateOf(3) }
     val all = listOf(
-        ListBill(Icons.Default.Restaurant, tr("午餐", "Lunch"), 28),
-        ListBill(Icons.Default.DirectionsBus, tr("公交", "Bus"), 4),
-        ListBill(Icons.Default.LocalCafe, tr("咖啡", "Coffee"), 19),
-        ListBill(Icons.Default.ShoppingCart, tr("超市", "Groceries"), 86),
-        ListBill(Icons.Default.Movie, tr("电影", "Cinema"), 45),
+        ListBill(SoftIcons.Meal.outline, tr("午餐", "Lunch"), 28),
+        ListBill(SoftIcons.Bus.outline, tr("公交", "Bus"), 4),
+        ListBill(SoftIcons.Cup.outline, tr("咖啡", "Coffee"), 19),
+        ListBill(SoftIcons.Bag.outline, tr("超市", "Groceries"), 86),
+        ListBill(SoftIcons.Film.outline, tr("电影", "Cinema"), 45),
     )
     val shown = all.take(count)
     ListCard {
@@ -202,8 +187,8 @@ private fun SwipeRowDemo() = DemoColumn {
     val todos = remember { mutableStateListOf(0, 1, 2, 3) }
     val pinned = remember { mutableStateListOf(1) }
     val rows = rememberSwipeRowsState()
-    val pinIcon = Icons.Default.PushPin
-    val deleteIcon = Icons.Default.Delete
+    val pinIcon = SoftIcons.Pushpin.outline
+    val deleteIcon = SoftIcons.Trash.outline
     val pinLabel = tr("置顶", "Pin")
     val unpinLabel = tr("取消置顶", "Unpin")
     val deleteLabel = tr("删除", "Delete")
@@ -261,8 +246,8 @@ private fun SwipeActionRowDemo() = DemoColumn {
         inbox.toList().forEach { id ->
             key(id) {
                 SwipeActionRow(
-                    swipeLeft = SwipeSpec(archive, Icons.Default.Archive, Color(0xFF2E9E5B)) { inbox.remove(id) },
-                    swipeRight = SwipeSpec(if (id in read) markUnread else markRead, Icons.Default.MarkEmailRead, Color(0xFF3478F6), removesRow = false) {
+                    swipeLeft = SwipeSpec(archive, SoftIcons.Archive.outline, Color(0xFF2E9E5B)) { inbox.remove(id) },
+                    swipeRight = SwipeSpec(if (id in read) markUnread else markRead, SoftIcons.DoneAll.outline, Color(0xFF3478F6), removesRow = false) {
                         if (id in read) read.remove(id) else read.add(id)
                     },
                 ) {
@@ -278,9 +263,9 @@ private fun SwipeActionRowDemo() = DemoColumn {
 @Composable
 private fun CardPagerDemo() = DemoColumn {
     val pages = listOf(
-        Triple(Icons.Default.PhotoCamera, tr("拍下票据", "Snap a receipt"), tr("金额和日期会自动填好。", "Amount and date are filled in for you.")),
-        Triple(Icons.Default.Map, tr("按地点查看", "Browse by place"), tr("同一趟旅行的花费排在一起。", "Spending from one trip stays together.")),
-        Triple(Icons.Default.Share, tr("一起记账", "Share a ledger"), tr("邀请同行的人，各记各的。", "Invite companions and track costs together.")),
+        Triple(SoftIcons.Camera.outline, tr("拍下票据", "Snap a receipt"), tr("金额和日期会自动填好。", "Amount and date are filled in for you.")),
+        Triple(SoftIcons.Map.outline, tr("按地点查看", "Browse by place"), tr("同一趟旅行的花费排在一起。", "Spending from one trip stays together.")),
+        Triple(SoftIcons.Share.outline, tr("一起记账", "Share a ledger"), tr("邀请同行的人，各记各的。", "Invite companions and track costs together.")),
     )
     val state = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
@@ -321,9 +306,9 @@ private fun SelectionBarDemo() = ListStage {
         selecting = selecting,
         status = tr("已选 ${picked.size} 张", "${picked.size} selected"),
         actions = listOf(
-            SelectionAction(ListPick.Star, tr("收藏", "Star"), Icons.Default.Star, enabled = some),
-            SelectionAction(ListPick.Share, tr("分享", "Share"), Icons.Default.Share, enabled = some),
-            SelectionAction(ListPick.Delete, tr("删除", "Delete"), Icons.Default.Delete, enabled = some, danger = true),
+            SelectionAction(ListPick.Star, tr("收藏", "Star"), SoftIcons.Star.outline, enabled = some),
+            SelectionAction(ListPick.Share, tr("分享", "Share"), SoftIcons.Share.outline, enabled = some),
+            SelectionAction(ListPick.Delete, tr("删除", "Delete"), SoftIcons.Trash.outline, enabled = some, danger = true),
         ),
         onAction = { action ->
             when (action) {
@@ -350,7 +335,7 @@ private fun SelectionBarDemo() = ListStage {
                     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                 ) {
                     Text(names[id], Modifier.weight(1f), fontSize = TextSizes.Body)
-                    if (id in starred) Icon(Icons.Default.Star, tr("已收藏", "Starred"), Modifier.size(18.dp), tint = DzhzTheme.colors.accent)
+                    if (id in starred) Icon(SoftIcons.Star.solid, tr("已收藏", "Starred"), Modifier.size(18.dp), tint = DzhzTheme.colors.accent)
                     if (selecting) AppCheckbox(id in picked, null)
                 }
             }
@@ -404,7 +389,7 @@ private fun InsightPanelDemo() = DemoColumn {
             )
         },
         primary = {
-            PillButton(tr("全部加入行程", "Add all to trip"), { saved.addAll(shown.filter { it !in saved }) }, icon = Icons.Default.Explore, small = true, primary = true)
+            PillButton(tr("全部加入行程", "Add all to trip"), { saved.addAll(shown.filter { it !in saved }) }, icon = SoftIcons.Compass.outline, small = true, primary = true)
         },
         content = if (round == 0) null else ({
             InsightSummary(tr("都在一小时以内，先去最近的那个。", "All within an hour. Start with the closest."))
@@ -412,7 +397,7 @@ private fun InsightPanelDemo() = DemoColumn {
                 val place = places[index]
                 ListRow(
                     place.title, note = place.detail, noteLines = Int.MAX_VALUE, overline = place.area, marker = DzhzTheme.colors.accent,
-                    trailing = { InsightIconAction(Icons.Default.BookmarkBorder, tr("加入行程", "Add to trip"), { saved.add(index) }, done = index in saved) },
+                    trailing = { InsightIconAction(SoftIcons.Bookmark.outline, tr("加入行程", "Add to trip"), { saved.add(index) }, done = index in saved) },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 )
             }

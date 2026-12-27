@@ -1,12 +1,11 @@
 package io.github.dzhz.ui.board
 
+import io.github.dzhz.ui.controls.SoftIcons
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -49,7 +48,7 @@ class HeadGlassTest {
         val scroll = ScrollState(0)
         val image = mutableStateOf<HeadImage>(HeadImage.Solid(Color.Blue))
         val layout = BoardLayout(listOf(BoardGroup("g", tiles = listOf(BoardTile("a", "a", 0f, 0f, 2f, 4f))), BoardGroup("h", "下面", tiles = List(8) { BoardTile("b$it", "b", 0f, it * 2f, 4f, 2f) })))
-        val faces = listOf("a", "b").associateWith { CardFace(it, Icons.Default.Add, it, colors = CardColors.of(Color.Gray), onClick = {}) }
+        val faces = listOf("a", "b").associateWith { CardFace(it, SoftIcons.Add.outline, it, colors = CardColors.of(Color.Gray), onClick = {}) }
         var timeout = 0L
         val scene = ImageComposeScene(400, 800, Density(1f), coroutineContext = clock) {
             DzhzTheme(dark = true) {

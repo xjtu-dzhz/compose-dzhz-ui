@@ -46,7 +46,7 @@ AppDropdownMenu(open, { open = false }) {
     submenu("分组方式", summary = groupName) {
         option("按类别", selected = true) { groupBy(Category) }
     }
-    option("复制合计", icon = Icons.Default.ContentCopy) { copy() }
+    option("复制合计", icon = SoftIcons.Copy.outline) { copy() }
 }
 ```
 

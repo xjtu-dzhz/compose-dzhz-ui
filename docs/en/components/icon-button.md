@@ -13,7 +13,7 @@ A small icon button for the end of a row: delete, favourite, expand. It has no f
 ## Usage
 
 ```kotlin
-AppIconButton({ remove(photo) }) { Icon(Icons.Outlined.Delete, "删除", Modifier.size(22.dp)) }
+AppIconButton({ remove(photo) }) { Icon(SoftIcons.Trash.outline, "删除", Modifier.size(22.dp)) }
 ```
 
 The touch target is at least 40dp however small the icon is. Give the icon a `contentDescription` for screen readers.

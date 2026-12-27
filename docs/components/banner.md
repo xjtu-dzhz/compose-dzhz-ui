@@ -22,7 +22,7 @@ Box {
     BannerHost(banner)
 }
 
-banner.show("照片已同步", detail = "新增 24 张", icon = Icons.Default.CheckCircle)
+banner.show("照片已同步", detail = "新增 24 张", icon = SoftIcons.Done.outline)
 ```
 
 没有消息时不占触摸。底部面板和对话框打开时，消息仍显示在它们上面，前提是最外层有 `GlassWindow`。

@@ -1,13 +1,11 @@
 package io.github.dzhz.ui.lists
 
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
@@ -37,7 +35,7 @@ class SwipeRowTest {
         val state = rememberSwipeRowsState()
         Column(Modifier.fillMaxWidth()) {
             for (name in listOf("甲", "乙")) SwipeRow(
-                listOf(SwipeAction("删除$name", Icons.Default.Delete, danger = true) { done += "删$name" }, SwipeAction("推迟$name", Icons.Default.Schedule) { done += "推$name" }),
+                listOf(SwipeAction("删除$name", SoftIcons.Trash.outline, danger = true) { done += "删$name" }, SwipeAction("推迟$name", SoftIcons.Pending.outline) { done += "推$name" }),
                 state,
             ) { Box(Modifier.fillMaxWidth().height(80.dp)) { Text(name) } }
         }
