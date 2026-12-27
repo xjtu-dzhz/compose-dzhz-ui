@@ -1,7 +1,8 @@
 # Third-Party Notices
 
-This project bundles third-party assets. The project itself remains licensed
-under the terms in [`LICENSE`](./LICENSE).
+For the UI project license, see ../../LICENSE in the source checkout
+or ../LICENSE in the packaged NOTICE directory. The renderer license
+is in LaTeX.txt alongside this file.
 
 ## KaTeX fonts
 

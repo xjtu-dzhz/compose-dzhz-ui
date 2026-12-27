@@ -96,7 +96,7 @@ import io.github.dzhz.ui.glass.live.glassEffectsSupported
 import io.github.dzhz.ui.theme.DzhzTheme
 
 @Composable
-fun App() = DzhzTheme {
+fun App(dynamicColor: Boolean = false) = DzhzTheme(dynamicColor = dynamicColor) {
     GlassWindow(glass = glassEffectsSupported) {
         var taps by remember { mutableIntStateOf(0) }
         Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp), Alignment.Center) {
@@ -251,7 +251,7 @@ import io.github.dzhz.ui.platform.ProvideOhosWindow
 
 // Inside ComposeArkUIViewController
 ProvideOhosWindow(windowId) {
-    DzhzTheme { App() }
+    App()
 }
 ```
 
@@ -275,9 +275,10 @@ ProvideOhosWindow(
         creasePx = crease,               // IntRect? in window coordinates
         pointer = hasPointer,
         fontWeightScale = weightScale,
+        hostPrivacyRequested = false,
     ),
 ) {
-    DzhzTheme(dynamicColor = true) { App() }
+    App(dynamicColor = true)
 }
 ```
 
@@ -291,7 +292,9 @@ Set `OHOS_SDK_HOME` to the SDK's `openharmony` directory and run `node --test de
 
 ### Sensitive content
 
-For `Modifier.sensitive()` to protect the whole window, the host must declare and obtain `ohos.permission.PRIVACY_WINDOW`. The last sensitive element to leave composition restores the previous window state. Without permission, the library suppresses its own menu snapshots. System screenshots remain possible. The sample only requests vibration permission.
+`Modifier.sensitive()` blocks menu snapshots even without system permission. By default, `hostPrivacyRequested = null` leaves the system privacy switch entirely under host control. Use one `ProvideOhosWindow` per window.
+
+To delegate the switch, declare and obtain `ohos.permission.PRIVACY_WINDOW`. Pass the host's privacy request through `hostPrivacyRequested` for the window's lifetime. Pass `false` when only sensitive components need protection. While delegated, the host must route all requests through this value. Protection stays active until the host and the last sensitive component release it. A pre-existing privacy setting is preserved. The sample only requests vibration permission, so it cannot prevent system screenshots.
 
 ### Images and menus
 

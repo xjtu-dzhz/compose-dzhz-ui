@@ -96,7 +96,7 @@ import io.github.dzhz.ui.glass.live.glassEffectsSupported
 import io.github.dzhz.ui.theme.DzhzTheme
 
 @Composable
-fun App() = DzhzTheme {
+fun App(dynamicColor: Boolean = false) = DzhzTheme(dynamicColor = dynamicColor) {
     GlassWindow(glass = glassEffectsSupported) {
         var taps by remember { mutableIntStateOf(0) }
         Box(Modifier.fillMaxSize().background(DzhzTheme.colors.page).padding(24.dp), Alignment.Center) {
@@ -249,7 +249,7 @@ import io.github.dzhz.ui.platform.ProvideOhosWindow
 
 // 在 ComposeArkUIViewController 的内容里
 ProvideOhosWindow(windowId) {
-    DzhzTheme { App() }
+    App()
 }
 ```
 
@@ -273,9 +273,10 @@ ProvideOhosWindow(
         creasePx = crease,                 // IntRect?，相对窗口左上角的像素坐标
         pointer = hasPointer,
         fontWeightScale = weightScale,
+        hostPrivacyRequested = false,
     ),
 ) {
-    DzhzTheme(dynamicColor = true) { App() }
+    App(dynamicColor = true)
 }
 ```
 
@@ -289,7 +290,9 @@ ProvideOhosWindow(
 
 ### 敏感内容
 
-使用 `Modifier.sensitive()` 时，宿主需要在 `module.json5` 声明并获得 `ohos.permission.PRIVACY_WINDOW`。保护范围是整个窗口，最后一处敏感内容离开组合后才恢复窗口原来的状态。没有授权时，组件库仍会停用自己的菜单快照，但无法阻止系统截屏。展示应用默认只声明振动权限。
+`Modifier.sensitive()` 即使没有系统权限也会停用菜单快照。每个窗口只提供一个 `ProvideOhosWindow`。默认的 `hostPrivacyRequested = null` 表示由宿主独占系统隐私开关，组件库不会改写它。
+
+如需委托组件库管理，请声明并获得 `ohos.permission.PRIVACY_WINDOW`，在窗口整个生命周期内用 `hostPrivacyRequested` 传入宿主的隐私需求。只有敏感组件需要保护时传 `false`。委托期间，宿主也通过这个参数发出所有请求，避免直接改写系统开关。宿主和最后一个敏感组件都解除请求后，组件库才会撤销自己开启的保护。窗口原本已开启的保护会保留。展示应用只声明振动权限，无法阻止系统截屏。
 
 ### 图片和菜单
 
