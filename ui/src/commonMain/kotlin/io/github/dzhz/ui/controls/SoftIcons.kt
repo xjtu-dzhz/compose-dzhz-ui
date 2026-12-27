@@ -109,8 +109,9 @@ fun FillIcon(icon: SoftIcon, on: Boolean, contentDescription: String?, modifier:
 
 /** 先用黑色画出形状，最后一次上色：颜色半透明时，身子和线叠着的地方不会变深。 */
 private fun DrawScope.drawFilling(icon: SoftIcon, part: Float, rest: Color, tint: Color) {
+    val mirrored = icon.autoMirror && layoutDirection == LayoutDirection.Rtl
     withTransform({
-        if (icon.autoMirror && layoutDirection == LayoutDirection.Rtl) scale(-1f, 1f)
+        if (mirrored) scale(-1f, 1f)
         scale(size.width / 24f, size.height / 24f, Offset.Zero)
     }) {
         if (icon.body.isEmpty()) drawPath(icon.linePath, Color.Black, style = pen(LineWidth + Bolder * part))
