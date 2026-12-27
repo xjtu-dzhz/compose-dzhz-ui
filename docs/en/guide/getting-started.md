@@ -15,9 +15,9 @@ dzhz-ui is a component library written in Compose Multiplatform. It is not on Ma
 | Desktop | JVM on Windows, macOS and Linux |
 | Web | Wasm. Glass needs a browser with hardware-accelerated WebGL 2 |
 | iOS | arm64 devices and simulators |
-| HarmonyOS | HarmonyOS 5.0.5 and later, arm64; needs its own toolchain, see [HarmonyOS](#harmonyos) |
+| HarmonyOS | HarmonyOS 5.0.5 and later on ARM64 devices and x86_64 emulators. See the [HarmonyOS toolchain](#harmonyos). |
 
-All five compile, and the automated tests run on desktop. So far only Android has been used on real devices, and the HarmonyOS build has not been run on a device yet.
+All five compile, and the automated tests run on desktop. Android has been used on real devices. The HarmonyOS demo has run on an x86_64 emulator (API 24). Testing on ARM64 hardware is still pending.
 
 The library is built with Kotlin 2.4.20, Compose Multiplatform 1.13.0, AGP 9.4.1, Gradle 9.6.1 and JDK 21. Keep the Kotlin and Compose versions of your app as close to these as you can.
 
@@ -200,6 +200,8 @@ project(":dzhz-ui").projectDir = file("../compose-dzhz-ui/ui/ohos")
 
 Add `implementation(project(":dzhz-ui"))` to the app's `commonMain.dependencies`. This module builds the UI library for `ohosArm64` and `ohosX64`. The sample app handles Markdown, math fonts and icons separately in `demo-ohos/client`.
 
+Link the host's `libentry.so` against `librawfile.z.so` for the resource APIs that Compose calls during startup. If your linker drops indirect dependencies, see `demo-ohos/host/entry/src/main/cpp/CMakeLists.txt` for how to keep this library. Run `bash demo-ohos/tools/build.sh --simulator` to build the x86_64 debug HAP.
+
 | Dependency | HarmonyOS build |
 | --- | --- |
 | `miuix-nav` | Verifies and compiles the 0.9.5-rc03 navigation, material and squircle sources with a Compose 1.12 state API adaptation |
@@ -234,4 +236,6 @@ ProvideOhosWindow(windowId) {
 }
 ```
 
-For Compose haptics, declare `ohos.permission.VIBRATE` in `module.json5`. Status bar icons follow the theme, with a temporary light override for dark headers. `KeepScreenOn(true)` pauses in the background and releases the request when its last owner leaves. Apps with their own window implementation can continue to supply `LocalSkikoWindow`.
+For Compose haptics, declare `ohos.permission.VIBRATE` in `module.json5`. On API 19 and later, the demo checks for vibrators. When the list is empty, the host supplies a no-op `LocalHapticFeedback` outside `ProvideOhosWindow` so the emulator skips vibration requests.
+
+Status bar icons follow the theme, with a temporary light override for dark headers. `KeepScreenOn(true)` pauses in the background and releases the request when its last owner leaves. Apps with their own window implementation can continue to supply `LocalSkikoWindow`.

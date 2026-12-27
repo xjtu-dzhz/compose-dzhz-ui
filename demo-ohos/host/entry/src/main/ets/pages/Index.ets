@@ -1,6 +1,24 @@
 import { common } from '@kit.AbilityKit'
+import { deviceInfo } from '@kit.BasicServicesKit'
+import { vibrator } from '@kit.SensorServiceKit'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import native from 'libentry.so'
+
+// 部分模拟器提供振动服务，但没有振动器。API 19 之前仍由系统处理。
+function hasVibrator(): boolean {
+  if (!canIUse('SystemCapability.Sensors.MiscDevice')) {
+    return false
+  }
+  if (deviceInfo.sdkApiVersion < 19) {
+    return true
+  }
+  try {
+    return vibrator.getVibratorInfoSync().length > 0
+  } catch (e) {
+    console.warn(`getVibratorInfoSync: ${e}`)
+    return false
+  }
+}
 
 @Entry
 @Component
@@ -16,7 +34,7 @@ struct Index {
     } catch (e) {
       console.warn(`getWindowProperties: ${e}`)
     }
-    this.controller = native.create(windowId)
+    this.controller = native.create(windowId, hasVibrator())
   }
 
   build() {

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -374,7 +375,7 @@ private fun WeekPreviewDemo() {
     val drop = tr("这周不去", "Skip this week")
     val hint = tr("长按一格，电脑上是右键", "Long press a cell, or right-click")
     val seen = tr("看了", "Opened ")
-    Column(Modifier.fillMaxSize().background(DzhzTheme.colors.page)) {
+    Column(Modifier.fillMaxSize().background(DzhzTheme.colors.page).safeDrawingPadding()) {
         Box(Modifier.padding(12.dp)) { Hint(said.ifBlank { hint }) }
         WeekGrid(
             names.mapIndexed { i, name -> WeekDay(name, "6/${8 + i}") }, rows, items, { said = seen + it.title }, today = 1,

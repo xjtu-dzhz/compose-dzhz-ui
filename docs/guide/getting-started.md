@@ -15,9 +15,9 @@ dzhz-ui 是用 Compose Multiplatform 写成的控件库。目前还没有发布�
 | 桌面 | JVM，Windows、macOS、Linux |
 | 网页 | Wasm；浏览器有硬件加速的 WebGL 2 时才画玻璃 |
 | iOS | arm64 真机和模拟器 |
-| 鸿蒙 | HarmonyOS 5.0.5 起，arm64；要用单独的工具链，见[鸿蒙](#鸿蒙) |
+| 鸿蒙 | HarmonyOS 5.0.5 起，ARM64 真机和 x86_64 模拟器，需单独的[鸿蒙工具链](#鸿蒙) |
 
-五个平台都能编译，自动测试在桌面端跑。目前只有安卓在真机上用过，鸿蒙还没有在设备上运行过。
+五个平台都能编译，自动测试在桌面端跑。安卓已在真机使用，鸿蒙展示应用已在 x86_64 模拟器（API 24）运行，尚未验证 ARM64 真机。
 
 库自己用的版本是 Kotlin 2.4.20、Compose Multiplatform 1.13.0、AGP 9.4.1、Gradle 9.6.1、JDK 21。应用的 Kotlin 和 Compose 版本尽量与它一致。
 
@@ -198,6 +198,8 @@ project(":dzhz-ui").projectDir = file("../compose-dzhz-ui/ui/ohos")
 
 在应用的 `commonMain.dependencies` 里加 `implementation(project(":dzhz-ui"))`。这个模块支持 `ohosArm64` 和 `ohosX64`，只编译控件库。展示应用的 Markdown、公式字体和图标由 `demo-ohos/client` 单独处理。
 
+宿主的 `libentry.so` 需要链接 `librawfile.z.so`，Compose 初始化时会调用其中的资源接口。链接器若移除未直接引用的库，请参考 `demo-ohos/host/entry/src/main/cpp/CMakeLists.txt` 保留这项依赖。运行 `bash demo-ohos/tools/build.sh --simulator` 可构建 x86_64 调试包。
+
 | 依赖 | 鸿蒙如何引入 |
 | --- | --- |
 | `miuix-nav` | 校验并编译 0.9.5-rc03 的导航、材质和圆角源码，适配 Compose 1.12 的状态接口 |
@@ -232,4 +234,6 @@ ProvideOhosWindow(windowId) {
 }
 ```
 
-触感使用 Compose 的系统反馈，应用需在 `module.json5` 声明 `ohos.permission.VIBRATE`。状态栏图标随主题变化，深色头图可以临时申请浅色图标。`KeepScreenOn(true)` 在窗口退到后台时暂停，最后一个使用者离开后释放。已有窗口实现的应用可继续传入 `LocalSkikoWindow`。
+触感使用 Compose 的系统反馈，应用需在 `module.json5` 声明 `ohos.permission.VIBRATE`。展示应用在 API 19 及以上检查振动器列表。没有振动器时，宿主在 `ProvideOhosWindow` 外提供空的 `LocalHapticFeedback`，避免模拟器反复请求振动。
+
+状态栏图标随主题变化，深色头图可以临时申请浅色图标。`KeepScreenOn(true)` 在窗口退到后台时暂停，最后一个使用者离开后释放。已有窗口实现的应用可继续传入 `LocalSkikoWindow`。

@@ -43,6 +43,25 @@ class BackGestureTest {
     private val small = Rect(210f, 120f, 384f, 220f)
     private val wide = Rect(16f, 260f, 384f, 350f)
 
+    @Test fun swipeInputCanLeaveAfterItsParentDispatcher() {
+        val parent = NavigationEventDispatcher()
+        val child = NavigationEventDispatcher(parent)
+        val swipe = SwipeBackInput()
+        child.addInput(swipe)
+        parent.dispose()
+        swipe.detach()
+    }
+
+    @Test fun swipeInputCanLeaveBeforeItsParentDispatcher() {
+        val dispatcher = NavigationEventDispatcher()
+        val swipe = SwipeBackInput()
+        dispatcher.addInput(swipe)
+        swipe.detach()
+        dispatcher.addInput(swipe)
+        swipe.detach()
+        dispatcher.dispose()
+    }
+
     @Test fun pageShrinksUnderTheFingerInsteadOfReopening() = listOf(small, wide).forEach { card ->
         play(card) {
             pull(0.6f, 10)

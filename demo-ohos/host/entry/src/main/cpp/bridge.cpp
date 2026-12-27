@@ -4,15 +4,17 @@
 
 namespace {
 napi_value create(napi_env env, napi_callback_info info) {
-    size_t count = 1;
-    napi_value arg;
+    size_t count = 2;
+    napi_value args[2];
     int32_t windowId;
-    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) != napi_ok || count == 0 ||
-        napi_get_value_int32(env, arg, &windowId) != napi_ok) {
-        napi_throw_type_error(env, nullptr, "Expected a window ID");
+    bool hasVibrator;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2 ||
+        napi_get_value_int32(env, args[0], &windowId) != napi_ok ||
+        napi_get_value_bool(env, args[1], &hasVibrator) != napi_ok) {
+        napi_throw_type_error(env, nullptr, "Expected a window ID and vibrator availability");
         return nullptr;
     }
-    return reinterpret_cast<napi_value>(MainArkUIViewController(env, windowId));
+    return reinterpret_cast<napi_value>(MainArkUIViewController(env, windowId, hasVibrator));
 }
 
 napi_value init(napi_env env, napi_value exports) {

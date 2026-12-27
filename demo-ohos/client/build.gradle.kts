@@ -32,14 +32,17 @@ fun ported(set: String) = portedSources.map { it.destinationDir.resolve(set) }
 
 kotlin {
     compilerOptions { freeCompilerArgs.add("-Xreturn-value-checker=check") } // kotlinx-collections-immutable 的源码要开着它编
-    ohosArm64 {
-        binaries.sharedLib(listOf(NativeBuildType.RELEASE)) {
-            baseName = "kn"
-            export("org.jetbrains.compose.export:export:$cmp")
-            linkerOpts("--icf=safe", "--build-id")
+    val simulator = providers.gradleProperty("ohosSimulator").orNull == "true"
+    val target = if (simulator) ohosX64() else ohosArm64()
+    val mode = if (simulator) NativeBuildType.DEBUG else NativeBuildType.RELEASE
+    target.binaries.sharedLib(listOf(mode)) {
+        baseName = "kn"
+        export("org.jetbrains.compose.export:export:$cmp")
+        linkerOpts("--icf=safe", "--build-id")
+        freeCompilerArgs += listOf("-Xbinary=cExportEntryPointsPath=${file("c_export_entry_points.txt").absolutePath}")
+        if (buildType == NativeBuildType.RELEASE) {
             // 整程序优化要十几 GB 内存，CI 的机器放不下
             freeCompilerArgs += listOf(
-                "-Xbinary=cExportEntryPointsPath=${file("c_export_entry_points.txt").absolutePath}",
                 "-Xbinary=smallBinary=true",
                 "-Xbinary=codesizeOpt=true",
                 "-Xbinary=llvmOptimizationLevel=Os",
@@ -64,7 +67,7 @@ kotlin {
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0-0.1.0")
             }
         }
-        ohosArm64Main {
+        ohosMain {
             for (set in listOf("nativeMain", "appleMain", "jvmMain")) kotlin.srcDir(ported(set))
             dependencies {
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")

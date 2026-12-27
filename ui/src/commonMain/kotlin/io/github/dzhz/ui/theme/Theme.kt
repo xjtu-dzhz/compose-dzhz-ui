@@ -54,7 +54,9 @@ fun DzhzTheme(
 ) {
     // 选了皮肤就用皮肤的配色；用户再挑主题色时只换掉它的主色，背景和其余颜色跟着重新推
     val tone = skin?.tone(dark, accent = seed)
-    val taken = seed ?: wallpaperSeed ?: if (dynamicColor) systemSeed() else null
+    // 让读取系统配色的组合调用独立于可空颜色的短路求值，切换自动色时保留内容的状态。
+    val system = if (dynamicColor && seed == null && wallpaperSeed == null) systemSeed() else null
+    val taken = seed ?: wallpaperSeed ?: system
     val colors = remember(dark, tone, taken, seed) {
         when {
             tone != null -> tone.toColors()
