@@ -44,7 +44,33 @@ Canvas(
 
 `graphicsLayer()` gives the background its own layer so moving cards do not redraw it. When the background changes it is captured again automatically, after about 0.1 seconds. It does not suit a background that never stops moving.
 
-## Two kinds of card
+## Ready-made parts
+
+With a wallpaper in place, these let it through, and fall back to a solid fill without one. There is nothing to check yourself:
+
+```kotlin
+WallpaperCard(hue = DzhzTheme.colors.accent, onClick = { open() }) {
+    ListRow("Ferry to the lighthouse", note = "Leaves at 9:40")
+}
+```
+
+- `WallpaperCard` is a card. `hue` adds a light tint and `strength` sets how much. Secondary text inside it darkens when the wallpaper shows.
+- [`WallpaperPanel`](/en/components/wallpaper-panel) is the strip at the top of a page.
+- The cells of a [`WeekGrid`](/en/components/week-grid) do it on their own.
+
+For other shapes, use `wallpaperGlass`. It returns a modifier, or `null` without a wallpaper, in which case you draw a solid fill:
+
+```kotlin
+val glass = wallpaperGlass(corner = 26.dp, fill = DzhzTheme.colors.card.copy(alpha = 0.68f))
+Box {
+    Spacer(Modifier.matchParentSize().then(glass ?: Modifier.clip(shape).background(DzhzTheme.colors.card)))
+    Content()
+}
+```
+
+Call it once for each element. Do not share one modifier between two.
+
+## Choosing the glass yourself
 
 Keep the glass in its own node behind the text, so the text is not redrawn when the card moves:
 
@@ -64,6 +90,10 @@ Where `wallpaperGlassSupported` is false (Android 12 and below), `liquidGlass` i
 
 | Name | Parameter | Default |
 | --- | --- | --- |
+| `WallpaperCard` | `hue`, the tint | none |
+| | `strength`, how much of it | `1f` |
+| | `onClick`, `onLongPress`, `corner`, `padding` | same as `SolidCard` |
+| `wallpaperGlass` | `corner`, `fill` for when nothing can be sampled | required |
 | `rememberWallpaperGlass` | `backgroundLayer`, the background's layer | required |
 | | `enabled`, whether to capture | required |
 | | `frostRadius`, how much to blur | required |

@@ -134,11 +134,18 @@ fun SolidCard(
     onClickLabel: String? = null,
     onLongPressLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
+) = CardBody(modifier, onClick, onLongPress, color, corner, padding, onClickLabel, onLongPressLabel, Modifier, content)
+
+/** @param behind 垫在底色下面的东西，跟着卡片一起裁圆角、一起沉 */
+@Composable
+internal fun CardBody(
+    modifier: Modifier, onClick: (() -> Unit)?, onLongPress: (() -> Unit)?, color: Color, corner: Dp, padding: PaddingValues,
+    onClickLabel: String?, onLongPressLabel: String?, behind: Modifier, content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = remember(corner) { ContinuousRoundedShape(corner) }
     val origin = rememberTapOrigin(corner, onClick != null)
     if (onClick == null && onLongPress == null) {
-        Column(modifier.then(origin.modifier).clip(shape).background(color).padding(padding)) { CompositionLocalProvider(LocalInCard provides true) { content() } }
+        Column(modifier.then(origin.modifier).clip(shape).then(behind).background(color).padding(padding)) { CompositionLocalProvider(LocalInCard provides true) { content() } }
         return
     }
     val source = remember { MutableInteractionSource() }
@@ -150,7 +157,7 @@ fun SolidCard(
     val press = if (onLongPress != null) Modifier.appCombinedClickable(source, hover, role = Role.Button, onClickLabel = onClickLabel, onLongClickLabel = onLongPressLabel, onClick = tap ?: {}, onLongClick = onLongPress)
     else Modifier.clickable(source, hover, onClickLabel = onClickLabel, role = Role.Button, onClick = tap ?: {})
     Column(
-        modifier.then(origin.modifier).pressScale(source, 0.975f).then(own.watch).touchable(touch).clip(shape)
+        modifier.then(origin.modifier).pressScale(source, 0.975f).then(own.watch).touchable(touch).clip(shape).then(behind)
             .softRim(shape, color, false, touch.dark, touch.rim, own::mine).drawBehind { if (own.mine()) touch.light?.invoke(this) }
             .then(press).padding(padding),
     ) { CompositionLocalProvider(LocalInCard provides true) { content() } }

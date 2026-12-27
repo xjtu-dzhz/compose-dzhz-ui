@@ -67,6 +67,11 @@ class TabPageMotion(private val count: Int, first: Int) {
     /** 松手时的速度（页 / 秒），接下来那一程从它走起。 */
     private var speed = 0f
 
+    private var running by mutableStateOf(false)
+
+    /** 正在换页：手指拖着，或者还没走到位。 */
+    val moving: Boolean get() = running || pages.any { it.floatValue > 0f && it.floatValue < 1f }
+
     /** 画在上面的那页：正要显出来的，滑一半放弃时是正要退回去的。 */
     var top by mutableIntStateOf(first)
         private set
@@ -81,6 +86,7 @@ class TabPageMotion(private val count: Int, first: Int) {
         if (shown(target) < 0.5f) top = target
         val start = speed
         speed = 0f
+        running = true
         job = launch {
             pages.forEachIndexed { i, page ->
                 val to = if (i == target) 1f else 0f
@@ -89,7 +95,7 @@ class TabPageMotion(private val count: Int, first: Int) {
                     animate(from, to, if (to > from) start else -start, spring(1f, 320f, 0.001f)) { v, _ -> page.floatValue = v }
                 }
             }
-        }
+        }.also { mine -> mine.invokeOnCompletion { if (job === mine) running = false } }
     }
 
     fun snapTo(target: Int) {
@@ -231,6 +237,7 @@ fun Modifier.tabPageSwipe(
  * @param animated 换页时交接；false 时直接换，宽屏侧栏用
  * @param overWallpaper 页面后面铺着壁纸：两页都变淡会闪出底色，改成只有上面那页淡入淡出
  * @param canSelect 能不能滑到这一页
+ * @param motion 换页的进度，外面要知道是不是正在换页时自己建一个传进来
  * @param prewarm 这一页可以提前落地：连副作用（读缓存、解图）也在后台先跑完，切过去第一帧就是现成的
  */
 @Composable
@@ -244,9 +251,9 @@ fun TabPageHost(
     overWallpaper: Boolean = false,
     canSelect: (Int) -> Boolean = { true },
     prewarm: (Int) -> Boolean = { false },
+    motion: TabPageMotion = remember(pageCount) { TabPageMotion(pageCount, selected) },
     page: @Composable (Int) -> Unit,
 ) {
-    val motion = remember(pageCount) { TabPageMotion(pageCount, selected) }
     val regions = remember(pageCount) { List(pageCount) { TabSwipeRegions() } }
     val saved = rememberSaveableStateHolder()
     val current by rememberUpdatedState(selected)

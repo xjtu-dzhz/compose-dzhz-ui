@@ -5,12 +5,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.background.LocalPageWallpaper
+import io.github.dzhz.ui.background.PageWallpaper
 import io.github.dzhz.ui.skin.AppSkin
+import io.github.dzhz.ui.skin.SkinWallpaper
 import io.github.dzhz.ui.skin.TestSkin
 import io.github.dzhz.ui.theme.DzhzTheme
 import java.io.File
@@ -45,6 +50,21 @@ class PageStateRenderTest {
                 EmptyState("这个榜还是空的", "打一局就是第一名", compact = true)
             }
         })
+    }
+
+    /** 整页的提示直接写在壁纸上，字要换成深的；卡片里的紧凑提示和主题自带的背景不变。 */
+    @Test fun onlyFullPageTextChangesOnUserWallpaper() {
+        val own = PageWallpaper("test", 0)
+        val system = PageWallpaper("", 0, system = true)
+        val skin = PageWallpaper("", 0, skin = SkinWallpaper(listOf(Color.White, Color.Black)))
+        fun draw(wallpaper: PageWallpaper?, compact: Boolean = false) = render("state-wallpaper", dark = true, {
+            CompositionLocalProvider(LocalPageWallpaper provides wallpaper) { EmptyState("没有找到结果", "换个关键词再试试", compact = compact) }
+        })
+        val plain = draw(null)
+        assertTrue(plain.contentEquals(draw(skin)))
+        assertFalse(plain.contentEquals(draw(system)))
+        assertTrue(draw(system).contentEquals(draw(own)))
+        assertTrue(draw(null, compact = true).contentEquals(draw(system, compact = true)))
     }
 
     @Test fun artKeepsStatesTheSameSize() {

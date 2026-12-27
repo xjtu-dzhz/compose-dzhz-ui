@@ -82,6 +82,10 @@ import io.github.dzhz.ui.theme.TextSizes
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import androidx.compose.ui.graphics.compositeOver
+import io.github.dzhz.ui.background.hasUserWallpaper
+import io.github.dzhz.ui.background.pageMutedColor
+import io.github.dzhz.ui.theme.readableOn
 
 /** 一列的列头。[note] 是日期，[special] 把它标红（放假）。 */
 @Immutable
@@ -270,7 +274,7 @@ private fun DayHeads(days: List<WeekDay>, today: Int, axis: Dp) = Row(Modifier.f
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(day.title, color = if (on) scheme.onAccent else scheme.ink, fontSize = TextSizes.Note, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
-            if (day.note.isNotBlank()) Small(day.note, if (on) scheme.onAccent.copy(alpha = 0.86f) else if (day.special) scheme.danger else scheme.muted)
+            if (day.note.isNotBlank()) Small(day.note, if (on) scheme.onAccent.copy(alpha = 0.86f) else if (day.special && !hasUserWallpaper) scheme.danger else pageMutedColor)
         }
     }
 }
@@ -278,7 +282,8 @@ private fun DayHeads(days: List<WeekDay>, today: Int, axis: Dp) = Row(Modifier.f
 @Composable
 private fun Axis(bands: List<WeekBand>, heights: List<Dp>, open: List<Boolean>, shift: WeekShift?, axis: Dp) = Column {
     val scheme = DzhzTheme.colors
-    val quiet = scheme.muted
+    val quiet = pageMutedColor
+    val onWallpaper = hasUserWallpaper
     bands.forEachIndexed { i, band ->
         val from = clockText(band.main.first)
         val to = clockText(band.main.second)
@@ -292,7 +297,7 @@ private fun Axis(bands: List<WeekBand>, heights: List<Dp>, open: List<Boolean>, 
             if (band.row != null) Text(band.label, color = scheme.ink, fontSize = TextSizes.Body, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             else if (band.label.isNotBlank()) Small(band.label, quiet, weight = FontWeight.SemiBold)
             if (band.row != null && other == null) { Small(from, quiet); Small(to, quiet) } else Small("$from-$to", quiet)
-            if (other != null) Small(other, quiet.copy(alpha = 0.75f))
+            if (other != null) Small(other, if (onWallpaper) quiet else quiet.copy(alpha = 0.75f))
         }
     }
 }
@@ -301,9 +306,9 @@ internal fun clockText(minute: Int): String = "${(minute / 60).toString().padSta
 
 @Composable
 private fun GhostCell(item: WeekItem, modifier: Modifier, onClick: () -> Unit) {
-    val ink = DzhzTheme.colors.muted
+    val ink = pageMutedColor
     Column(
-        modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(ink.copy(alpha = 0.10f))
+        modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(overWallpaper(DzhzTheme.colors.muted.copy(alpha = 0.10f)))
             .clickable(remember { MutableInteractionSource() }, appSinkFeedback(sink = false), role = Role.Button, onClick = onClick).padding(horizontal = 7.dp, vertical = 8.dp),
     ) {
         Small(item.title, ink, lines = 4, align = TextAlign.Start)
@@ -372,19 +377,27 @@ private fun SpanStrip(spans: List<WeekSpan>, days: Int, axis: Dp) {
     val lanes = remember(spans) { laneSpans(spans) }
     val hidden = (0 until days).associateWith { day -> lanes.count { (span, lane) -> lane >= SPAN_LANES && day in span.from..span.to } }.filterValues { it > 0 }
     val count = minOf(lanes.maxOf { it.second } + 1, SPAN_LANES) + if (hidden.isEmpty()) 0 else 1
-    val quiet = DzhzTheme.colors.muted
+    val quiet = pageMutedColor
+    val onWallpaper = hasUserWallpaper
     val tall = maxOf(18.dp, with(LocalDensity.current) { CompactTypography.lineHeight.toDp() } + 4.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 4.dp).height(tall * count + 2.dp * (count - 1))) {
         val column = (maxWidth - axis) / days
         Box(Modifier.size(axis, tall), Alignment.Center) { Small(LocalUiWords.current.allDay, quiet) }
-        for ((span, lane) in lanes) if (lane < SPAN_LANES) Box(
-            Modifier.offset(axis + column * span.from, (tall + 2.dp) * lane).size(column * (span.to - span.from + 1), tall).padding(horizontal = 1.5.dp)
-                .clip(ContinuousCapsule).background(span.color.copy(alpha = 0.18f)).padding(horizontal = 8.dp),
-            Alignment.CenterStart,
-        ) { Small(span.title, span.color, weight = FontWeight.Medium, align = TextAlign.Start) }
+        for ((span, lane) in lanes) if (lane < SPAN_LANES) {
+            val fill = overWallpaper(span.color.copy(alpha = 0.18f))
+            Box(
+                Modifier.offset(axis + column * span.from, (tall + 2.dp) * lane).size(column * (span.to - span.from + 1), tall).padding(horizontal = 1.5.dp)
+                    .clip(ContinuousCapsule).background(fill).padding(horizontal = 8.dp),
+                Alignment.CenterStart,
+            ) { Small(span.title, if (onWallpaper) readableOn(fill, DzhzTheme.colors.ink) else span.color, weight = FontWeight.Medium, align = TextAlign.Start) }
+        }
         for ((day, n) in hidden) Box(Modifier.offset(axis + column * day, (tall + 2.dp) * SPAN_LANES).size(column, tall), Alignment.Center) { Small("+$n", quiet) }
     }
 }
+
+/** 一层淡色。垫着壁纸时先衬一层卡片底，不然图的花纹透上来，字就看不清了。 */
+@Composable
+private fun overWallpaper(tint: Color): Color = if (hasUserWallpaper) tint.compositeOver(DzhzTheme.colors.card) else tint
 
 /** 给横条排行：不重叠的共用一行，早开始的、长的在上。 */
 internal fun laneSpans(spans: List<WeekSpan>): List<Pair<WeekSpan, Int>> {

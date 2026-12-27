@@ -44,7 +44,33 @@ Canvas(
 
 `graphicsLayer()` 让背景单独成一层，卡片移动时不会连带重画。背景变了以后会自动重新抓图，约 0.1 秒后生效；一直在动的背景不适合用它。
 
-## 两种卡片
+## 直接能用的
+
+有了上面的壁纸，页面上的东西用这几个就会透出来，没有壁纸时自动是实底，不用自己判断：
+
+```kotlin
+WallpaperCard(hue = DzhzTheme.colors.accent, onClick = { open() }) {
+    ListRow("去灯塔的船", note = "9:40 出发")
+}
+```
+
+- `WallpaperCard`：卡片。`hue` 染一层淡色，`strength` 是染得多重。透出壁纸时里面的次要文字自动加深。
+- [`WallpaperPanel`](/components/wallpaper-panel)：页面顶上的横条。
+- [`WeekGrid`](/components/week-grid)：周表的格子自己会透。
+
+别的形状用 `wallpaperGlass`。它返回一个修饰符，没有壁纸时是 `null`，这时自己铺实底：
+
+```kotlin
+val glass = wallpaperGlass(corner = 26.dp, fill = DzhzTheme.colors.card.copy(alpha = 0.68f))
+Box {
+    Spacer(Modifier.matchParentSize().then(glass ?: Modifier.clip(shape).background(DzhzTheme.colors.card)))
+    Content()
+}
+```
+
+每个东西各调一次，不要把同一个修饰符用在两处。
+
+## 自己选哪种玻璃
 
 玻璃放在文字后面，单独一块，移动时文字不用重画：
 
@@ -64,6 +90,10 @@ Box {
 
 | 名称 | 参数 | 默认 |
 | --- | --- | --- |
+| `WallpaperCard` | `hue` 染什么颜色 | 不染 |
+| | `strength` 染得多重 | `1f` |
+| | `onClick`、`onLongPress`、`corner`、`padding` | 与 `SolidCard` 相同 |
+| `wallpaperGlass` | `corner` 圆角、`fill` 采不到样时的底色 | 必填 |
 | `rememberWallpaperGlass` | `backgroundLayer` 背景那一层 | 必填 |
 | | `enabled` 抓不抓图 | 必填 |
 | | `frostRadius` 糊多少 | 必填 |

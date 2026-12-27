@@ -34,6 +34,7 @@ import io.github.dzhz.ui.glass.rememberWallpaperGlass
 import io.github.dzhz.ui.glass.wallpaperGlassHasDetail
 import io.github.dzhz.ui.skin.SkinWallpaper
 import io.github.dzhz.ui.skin.SkinWallpaperPicture
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
 @Immutable
 data class PageWallpaper(
@@ -70,6 +71,18 @@ val LocalWallpaperBackdrop = compositionLocalOf<GlassPageBackdrop?> { null }
 val LocalWallpaperFrost = compositionLocalOf<GlassLayer?> { null }
 
 val LocalPageWallpaper = compositionLocalOf<PageWallpaper?> { null }
+
+/** 页面垫着用户自己的图或系统壁纸。主题自带的背景不算，它的字和卡片由主题配好。 */
+val hasUserWallpaper: Boolean
+    @Composable get() = LocalPageWallpaper.current?.let { it.skin == null } == true
+
+/** 直接写在页面上的次要文字：数量、日期、说明。垫着壁纸时用最深的字，灰字压在图上看不清；卡片里的仍用 `muted`。 */
+val pageMutedColor: Color
+    @Composable get() = when {
+        !hasUserWallpaper -> DzhzTheme.colors.muted
+        LocalIsDarkTheme.current -> Color.White
+        else -> Color.Black
+    }
 
 /** 只供页面底层使用，卡片和弹窗仍从主题取自己的颜色。 */
 val pageBackgroundColor: Color

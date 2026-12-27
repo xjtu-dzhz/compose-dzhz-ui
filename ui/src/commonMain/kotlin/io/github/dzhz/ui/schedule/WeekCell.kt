@@ -80,7 +80,7 @@ fun WeekCell(item: WeekItem, rows: Int, onClick: () -> Unit, menu: WeekItemMenu?
     val ground = fill.compositeOver(under.compositeOver(scheme.page))
     val ink = if (wallpaper == null) Color.White else readableOn(ground, scheme.ink)
     val touch = rememberTouch(light = SpotlightPreset.OpaqueSmall1, follow = false, press = false, letGoOnScroll = true)
-    val look = CellLook(item, rows, ink, fill, if (wallpaper != null) wallpaperGlass(Corners.Menu, fill) else null, tinted = wallpaper == null || !wallpaper.system, touch, dark)
+    val look = CellLook(item, rows, ink, fill, wallpaper != null, tinted = wallpaper == null || !wallpaper.system, touch, dark)
 
     // 底和内容分成两份：格子自己用，长成详情时也交这两份，两头才对得上
     val source = rememberMorphSource(pressedScale = 0.96f)
@@ -103,16 +103,18 @@ fun WeekCell(item: WeekItem, rows: Int, onClick: () -> Unit, menu: WeekItemMenu?
     }
 }
 
-private class CellLook(val item: WeekItem, val rows: Int, val ink: Color, val fill: Color, val glass: Modifier?, val tinted: Boolean, val touch: Touch, val dark: Boolean)
+private class CellLook(val item: WeekItem, val rows: Int, val ink: Color, val fill: Color, val onWallpaper: Boolean, val tinted: Boolean, val touch: Touch, val dark: Boolean)
 
 @Composable
 private fun BoxScope.CellBack(look: CellLook) {
-    if (look.glass != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(look.glass))
-    if (look.tinted || look.glass == null) Spacer(
+    // 格子和它长成详情时的那一份各取各的玻璃：同一份会共用位置，两边抢着改，采到的壁纸就错位
+    val glass = if (look.onWallpaper) wallpaperGlass(Corners.Menu, look.fill) else null
+    if (glass != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(glass))
+    if (look.tinted || glass == null) Spacer(
         // 没有壁纸时就是按钮那种实底；垫着壁纸时玻璃自己有光，颜色平着压上去。先铺满再画，长成详情时四角不露
         Modifier.matchParentSize().drawBehind {
             drawRect(look.fill)
-            if (look.glass != null) { look.touch.light?.invoke(this); return@drawBehind }
+            if (glass != null) { look.touch.light?.invoke(this); return@drawBehind }
             val box = Rect(Offset.Zero, size)
             val r = Corners.Menu.toPx()
             drawSolid(Path().apply { addContinuousRoundRect(box, r, r) }, box, look.fill, true, look.dark, touch = look.touch)

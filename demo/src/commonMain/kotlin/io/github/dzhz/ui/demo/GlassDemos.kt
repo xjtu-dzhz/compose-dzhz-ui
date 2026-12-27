@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.demo
 
+import io.github.dzhz.ui.surface.WallpaperCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -170,6 +171,7 @@ private fun WallpaperGlassDemo() {
             Column(Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 320.dp), Arrangement.spacedBy(20.dp)) {
                 LiquidCard(glass)
                 SoftCard(glass)
+                TripCard()
             }
         }
         PillButton(
@@ -199,6 +201,15 @@ private fun SoftCard(glass: WallpaperGlass) {
             ),
         )
         GlassCardText(tr("柔光玻璃", "Soft glass"), tr("只有模糊和柔光，没有折射。", "Blur and a soft light, no refraction."))
+    }
+}
+
+@Composable
+private fun TripCard() {
+    var done by remember { mutableStateOf(false) }
+    WallpaperCard(Modifier.fillMaxWidth(), DzhzTheme.colors.accent, onClick = { done = !done }, padding = PaddingValues(20.dp)) {
+        Text(tr("去灯塔的船", "Ferry to the lighthouse"), style = DzhzTheme.type.body, fontWeight = FontWeight.SemiBold)
+        Text(if (done) tr("已经上船", "On board") else tr("9:40 开，点一下标记上船", "Leaves at 9:40. Tap when on board"), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small)
     }
 }
 

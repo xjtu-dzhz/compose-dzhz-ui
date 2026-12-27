@@ -114,11 +114,13 @@ class WallpaperGlass {
     }
 
     internal fun publish(frost: ImageBitmap) {
+        WallpaperGlassShader.invalidate()
         frostShader = frost.toLinearShader()
         frostImage = frost
     }
 
     internal fun clear() {
+        WallpaperGlassShader.invalidate()
         frostShader = null
         frostImage = null
     }
@@ -274,16 +276,55 @@ val wallpaperGlassSupported: Boolean by lazy { isRuntimeShaderSupported() }
 
 /** 全进程一份：每次画之前设好参数再取快照，录下来的是当时那份，几张卡共用不会串。 */
 private object WallpaperGlassShader {
-    private var shader: RuntimeShader? = null
+    private var shader: GlassProgram? = null
     private var failed = false
 
-    fun obtain(): RuntimeShader? {
+    /** 换了背景快照，下次全部参数重写一遍。 */
+    fun invalidate() { shader?.invalidate() }
+
+    fun obtain(): GlassProgram? {
         if (failed || !wallpaperGlassSupported) return null
         shader?.let { return it }
-        return runCatching { RuntimeShader(WallpaperGlassShaderString) }
+        return runCatching { GlassProgram(RuntimeShader(WallpaperGlassShaderString)) }
             .onFailure { failed = true }
             .getOrNull()
             ?.also { shader = it }
+    }
+}
+
+/** 记着上次写过的参数，一样就不再写：滚动时每张卡每帧都要画，其实只有位置在变。记在着色器上而不是卡上，因为相邻两次画的多半是不同的卡。 */
+internal class GlassProgram(val shader: RuntimeShader) {
+    private val names = ArrayList<String>()
+    private val last = ArrayList<FloatArray>()
+    private var valid = false
+    private var keep = false
+    private var next = 0
+
+    fun invalidate() { valid = false }
+
+    /** [write] 里每次都按同样的顺序写同样的几个参数。写到一半出错，下次全部重写。 */
+    fun bind(write: GlassProgram.() -> Unit) {
+        keep = valid
+        valid = false
+        next = 0
+        write()
+        valid = true
+    }
+
+    fun set(name: String, a: Float) { if (changed(name, a)) shader.setFloatUniform(name, a) }
+
+    fun set(name: String, a: Float, b: Float) { if (changed(name, a, b)) shader.setFloatUniform(name, a, b) }
+
+    fun set(name: String, a: Float, b: Float, c: Float, d: Float) { if (changed(name, a, b, c, d)) shader.setFloatUniform(name, a, b, c, d) }
+
+    private fun changed(name: String, a: Float, b: Float = 0f, c: Float = 0f, d: Float = 0f): Boolean {
+        val i = next++
+        if (i == names.size) { names += name; last += FloatArray(4) }
+        check(names[i] == name) { "参数的先后变了：${names[i]} → $name" }
+        val old = last[i]
+        if (keep && old[0].toRawBits() == a.toRawBits() && old[1].toRawBits() == b.toRawBits() && old[2].toRawBits() == c.toRawBits() && old[3].toRawBits() == d.toRawBits()) return false
+        old[0] = a; old[1] = b; old[2] = c; old[3] = d
+        return true
     }
 }
 
@@ -340,38 +381,40 @@ private class LiquidGlassNode(
         val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
         // 第一次画时位置回调可能还没来（或背景层的坐标晚一步）：现算一次
         val map = mapping ?: glass.mappingOf(requireLayoutCoordinates())?.also { mapping = it }
-        val shader = WallpaperGlassShader.obtain()
-        if (frost == null || map == null || shader == null) {
+        val program = WallpaperGlassShader.obtain()
+        if (frost == null || map == null || program == null) {
             // 快照还没到的那几帧：先铺一层更浓的白，别透出没糊的壁纸
             drawRoundRect(tint.copy(alpha = (tint.alpha * 1.8f).coerceAtMost(0.9f)), cornerRadius = CornerRadius(r))
             drawContent()
             return
         }
         trace("compose-dzhz-ui:draw:liquidGlass") {
-            shader.setInputShader("frost", frost)
             val ahead = front
             val aheadImage = ahead?.still?.let { still -> still.frostImage?.let { still.frostShader } }
             val aheadMap = if (aheadImage == null) null else frontMapping ?: ahead.mappingOf(requireLayoutCoordinates())?.also { frontMapping = it }
-            // 没有压在图上时也得给一张：着色器的输入不能空着
-            shader.setInputShader("front", aheadImage ?: frost)
-            shader.setFloatUniform("frontAlpha", if (aheadMap == null) 0f else ahead!!.alpha().coerceIn(0f, 1f))
-            shader.setFloatUniform("frontOrigin", aheadMap?.origin?.x ?: 0f, aheadMap?.origin?.y ?: 0f)
-            shader.setFloatUniform("frontAxis", aheadMap?.axis?.x ?: 1f, aheadMap?.axis?.y ?: 1f)
-            shader.setFloatUniform("frontFade", ahead?.fadeStart ?: 0f, ahead?.fadeEnd ?: 1f)
-            shader.setFloatUniform("size", size.width, size.height)
-            shader.setFloatUniform("cornerRadius", r)
-            shader.setFloatUniform("origin", map.origin.x, map.origin.y)
-            shader.setFloatUniform("axis", map.axis.x, map.axis.y)
-            shader.setFloatUniform("frostScale", FROST_SCALE)
-            shader.setFloatUniform("refractionHeight", REFRACTION_HEIGHT.toPx().coerceAtMost(r.coerceAtLeast(1f)))
-            shader.setFloatUniform("refractionAmount", -REFRACTION_AMOUNT.toPx())
-            shader.setFloatUniform("saturation", GLASS_SATURATION)
-            shader.setFloatUniform("dispersion", GLASS_DISPERSION)
-            val a = tint.alpha
-            shader.setFloatUniform("tint", tint.red * a, tint.green * a, tint.blue * a, a)
-            shader.setFloatUniform("rimAlpha", rimAlpha)
-            shader.setFloatUniform("rimWidth", RIM_WIDTH.toPx())
-            drawRoundRect(ShaderBrush(shader.asComposeShader()), cornerRadius = CornerRadius(r))
+            // 图每次都给：换卡就换图。没有压在图上时也得给一张，着色器的输入不能空着
+            program.shader.setInputShader("frost", frost)
+            program.shader.setInputShader("front", aheadImage ?: frost)
+            program.bind {
+                set("frontAlpha", if (aheadMap == null) 0f else ahead!!.alpha().coerceIn(0f, 1f))
+                set("frontOrigin", aheadMap?.origin?.x ?: 0f, aheadMap?.origin?.y ?: 0f)
+                set("frontAxis", aheadMap?.axis?.x ?: 1f, aheadMap?.axis?.y ?: 1f)
+                set("frontFade", ahead?.fadeStart ?: 0f, ahead?.fadeEnd ?: 1f)
+                set("size", size.width, size.height)
+                set("cornerRadius", r)
+                set("origin", map.origin.x, map.origin.y)
+                set("axis", map.axis.x, map.axis.y)
+                set("frostScale", FROST_SCALE)
+                set("refractionHeight", REFRACTION_HEIGHT.toPx().coerceAtMost(r.coerceAtLeast(1f)))
+                set("refractionAmount", -REFRACTION_AMOUNT.toPx())
+                set("saturation", GLASS_SATURATION)
+                set("dispersion", GLASS_DISPERSION)
+                val a = tint.alpha
+                set("tint", tint.red * a, tint.green * a, tint.blue * a, a)
+                set("rimAlpha", rimAlpha)
+                set("rimWidth", RIM_WIDTH.toPx())
+            }
+            drawRoundRect(ShaderBrush(program.shader.asComposeShader()), cornerRadius = CornerRadius(r))
         }
         drawContent()
     }

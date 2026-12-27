@@ -31,6 +31,8 @@ import io.github.dzhz.ui.skin.SkinArt
 import io.github.dzhz.ui.skin.SkinLoading
 import io.github.dzhz.ui.skin.SkinPicture
 import kotlinx.coroutines.delay
+import io.github.dzhz.ui.background.hasUserWallpaper
+import io.github.dzhz.ui.background.pageMutedColor
 
 // 一块地方没有内容可看，只有四种原因：在加载（LoadingState）、是空的（EmptyState）、出错了（ErrorState）、
 // 还没开放（ClosedState）。页面都用这四个，不自己拼图标和文字：主题的图、颜色、字号只在这里接。
@@ -83,7 +85,7 @@ fun LoadingState(
                     // 没说在加载什么时，主题可以换一句自己的；说了具体内容的不换
                     LocalAppSkin.current?.loadingText?.takeIf { message == defaultText } ?: message,
                     style = DzhzTheme.type.small,
-                    color = DzhzTheme.colors.muted,
+                    color = stateInk(compact),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -124,10 +126,10 @@ fun ErrorState(
     }
     StateBlock(LocalAppSkin.current?.error, icon, DzhzTheme.colors.danger, modifier, compact) {
         if (title != null) {
-            StateTitle(title)
+            StateTitle(title, compact)
             Spacer(Modifier.height(4.dp))
         }
-        StateDetail(message)
+        StateDetail(message, compact)
         if (onRetry != null) {
             Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
             val words = LocalUiWords.current
@@ -157,8 +159,8 @@ fun ClosedState(
 ) {
     val skin = LocalAppSkin.current
     StateBlock(skin?.closed ?: skin?.empty, icon, quietTint(), modifier, compact) {
-        StateTitle(message)
-        StateSubtitle(subtitle)
+        StateTitle(message, compact)
+        StateSubtitle(subtitle, compact)
         if (onRefresh != null) {
             Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
             val words = LocalUiWords.current
@@ -183,8 +185,8 @@ fun EmptyState(
     action: (@Composable () -> Unit)? = null,
 ) {
     StateBlock(LocalAppSkin.current?.empty, icon, quietTint(), modifier, compact) {
-        StateTitle(title)
-        StateSubtitle(subtitle)
+        StateTitle(title, compact)
+        StateSubtitle(subtitle, compact)
         if (action != null) {
             Spacer(Modifier.height(8.dp))
             action()
@@ -218,33 +220,39 @@ private fun StateBlock(
     }
 }
 
+/** 整页的提示直接写在页面上，垫着壁纸时不能再淡；紧凑的在卡片和弹层里，有自己的底。 */
 @Composable
-private fun StateTitle(text: String) = Text(
+private fun stateInk(compact: Boolean, opacity: Float = 1f): Color {
+    if (!compact && hasUserWallpaper) return pageMutedColor
+    return DzhzTheme.colors.muted.let { it.copy(alpha = it.alpha * opacity) }
+}
+
+@Composable
+private fun StateTitle(text: String, compact: Boolean) = Text(
     text,
     style = DzhzTheme.type.small.strong,
-    color = DzhzTheme.colors.muted,
+    color = stateInk(compact),
     textAlign = TextAlign.Center,
     modifier = Modifier.padding(horizontal = 32.dp),
 )
 
 @Composable
-private fun StateDetail(text: String) = Text(
+private fun StateDetail(text: String, compact: Boolean) = Text(
     text,
     style = DzhzTheme.type.small,
-    color = DzhzTheme.colors.muted,
+    color = stateInk(compact),
     textAlign = TextAlign.Center,
     modifier = Modifier.padding(horizontal = 32.dp),
 )
 
 @Composable
-private fun StateSubtitle(text: String) {
+private fun StateSubtitle(text: String, compact: Boolean) {
     if (text.isBlank()) return
-    val ink = DzhzTheme.colors.muted
     Spacer(Modifier.height(4.dp))
     Text(
         text,
         style = DzhzTheme.type.note,
-        color = ink.copy(alpha = ink.alpha * 0.7f),
+        color = stateInk(compact, 0.7f),
         textAlign = TextAlign.Center,
         modifier = Modifier.padding(horizontal = 32.dp)
     )
