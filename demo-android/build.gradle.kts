@@ -10,8 +10,21 @@ android {
         applicationId = "io.github.dzhz.ui.demo"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("buildNumber").orElse("1").get().toInt()
+        versionName = project.version.toString()
+    }
+    signingConfigs {
+        // 演示应用的签名，公开放在仓库里：谁打的包都能互相覆盖安装。不要拿它签别的应用
+        create("demo") {
+            storeFile = file("demo.keystore")
+            storePassword = "dzhz-ui-demo"
+            keyAlias = "demo"
+            keyPassword = "dzhz-ui-demo"
+        }
+    }
+    buildTypes {
+        debug { signingConfig = signingConfigs.getByName("demo") }
+        release { signingConfig = signingConfigs.getByName("demo") }
     }
     buildFeatures { compose = true }
 }

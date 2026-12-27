@@ -1,0 +1,160 @@
+name: 发版
+
+# 推 v 开头的标签：打五个平台的展示应用，放到发布页。手动运行只打包、不发布。
+# 版本号写在根目录 build.gradle.kts，发布页的说明取 CHANGELOG.md 里同名的一节。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+
+permissions:
+  contents: read
+
+env:
+  BUILD: --console=plain --no-configuration-cache -PbuildNumber=${{ github.run_number }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.read.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: |
+          name=$(sed -n 's/^ *version = "\(.*\)".*/\1/p' build.gradle.kts | head -1)
+          [ -n "$name" ]
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$name" ]; then
+            echo "::error::标签 $GITHUB_REF_NAME 和 build.gradle.kts 里的版本 $name 对不上"; exit 1
+          fi
+          awk -v v="## $name" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          grep -q . notes.md || { echo "::error::CHANGELOG.md 里没有 $name 这一节"; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with: { name: notes, path: notes.md }
+
+  test:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: ./gradlew --console=plain --continue :ui:jvmTest :markdown:jvmTest
+        shell: bash
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OUT: dzhz-ui-${{ needs.version.outputs.name }}-android.apk
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: 装 Android SDK 37
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" --channel=3 > /dev/null
+      - run: bash ./gradlew $BUILD :demo-android:assembleRelease
+      - name: 核对签名
+        run: |
+          mv demo-android/build/outputs/apk/release/demo-android-release.apk "$OUT"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$OUT"
+      - uses: actions/upload-artifact@v7
+        with: { name: app-android, path: "${{ env.OUT }}" }
+
+  desktop:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, ext: msi, file: windows.msi, bin: dzhz-ui/dzhz-ui.exe }
+          - { os: macos-latest, ext: dmg, file: macos-arm64.dmg, bin: dzhz-ui.app/Contents/MacOS/dzhz-ui }
+          - { os: ubuntu-latest, ext: deb, file: linux.deb, bin: dzhz-ui/bin/dzhz-ui }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run: { shell: bash }
+    env:
+      OUT: dzhz-ui-${{ needs.version.outputs.name }}-${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: bash ./gradlew $BUILD :demo:createDistributable :demo:packageDistributionForCurrentOS
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libgl1 libegl1
+      # 缺运行时模块、缺资源这类错编译时看不出来，打好的应用打开放十五秒，还活着才算过
+      - name: 打开试一下
+        run: |
+          app="demo/build/compose/binaries/main/app/${{ matrix.bin }}"
+          if [ "$RUNNER_OS" = Linux ]; then Xvfb :9 -screen 0 1280x900x24 & export DISPLAY=:9; sleep 2; fi
+          "$app" > app.log 2>&1 & pid=$!
+          sleep 15
+          kill -0 $pid || { cat app.log; echo "::error::应用打开就退出了"; exit 1; }
+          if grep -q "^Exception in thread" app.log; then cat app.log; exit 1; fi
+          kill $pid || true
+      - run: mv demo/build/compose/binaries/main/${{ matrix.ext }}/*.${{ matrix.ext }} "$OUT"
+      - uses: actions/upload-artifact@v7
+        with: { name: "app-${{ matrix.ext }}", path: "${{ env.OUT }}" }
+
+  ios:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      OUT: dzhz-ui-${{ needs.version.outputs.name }}-ios-unsigned.ipa
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      # 机器只有 7 GB 内存，链接时堆之外还要留地方
+      - name: 准备
+        run: |
+          mkdir -p ~/.gradle
+          printf 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8\norg.gradle.workers.max=2\n' >> ~/.gradle/gradle.properties
+          chmod +x gradlew
+          brew install xcodegen
+      - name: 编译
+        working-directory: demo-ios
+        run: |
+          set -o pipefail
+          xcodegen
+          xcodebuild -project DzhzDemo.xcodeproj -scheme DzhzDemo -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO build | tee xcode.log
+      - name: 打成 ipa
+        run: |
+          mkdir -p ipa/Payload
+          cp -R demo-ios/build/Build/Products/Release-iphoneos/DzhzDemo.app ipa/Payload/
+          codesign --force --sign - ipa/Payload/DzhzDemo.app
+          (cd ipa && ditto -c -k --keepParent Payload "../$OUT")
+      - uses: actions/upload-artifact@v7
+        with: { name: app-ios, path: "${{ env.OUT }}" }
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [version, test, android, desktop, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NAME: ${{ needs.version.outputs.name }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { pattern: "app-*", merge-multiple: true, path: files }
+      - uses: actions/download-artifact@v7
+        with: { name: notes }
+      - run: |
+          ls -la files; [ "$(ls files | wc -l)" = 5 ]
+          case "$NAME" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "$NAME" --notes-file notes.md $pre

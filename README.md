@@ -4,7 +4,7 @@
 
 A Compose Multiplatform component library for Android, desktop, web and iOS. [English docs](https://xjtu-dzhz.github.io/compose-dzhz-ui/en/)
 
-> 目前是 0.1 版的开发阶段，还没有发布到 Maven，接口仍会调整。
+> 目前是 `0.1.0-alpha01`，还没有发布到 Maven，接口仍会调整。
 
 ## 有什么
 
@@ -34,8 +34,8 @@ includeBuild("../compose-dzhz-ui")
 
 ```kotlin
 commonMain.dependencies {
-    implementation("io.github.dzhz:ui:0.1.0")
-    implementation("io.github.dzhz:markdown:0.1.0") // 要显示 Markdown、公式、代码时
+    implementation("io.github.dzhz:ui:0.1.0-alpha01")
+    implementation("io.github.dzhz:markdown:0.1.0-alpha01") // 要显示 Markdown、公式、代码时
 }
 ```
 
@@ -65,7 +65,7 @@ fun App() = DzhzTheme {
 
 ## 展示应用
 
-`demo` 是一份完整的示例应用：首页卡片板、行程、控件目录、设置，几个平台用同一份界面。
+`demo` 是一份完整的示例应用：首页卡片板、行程、控件目录、设置，几个平台用同一份界面。安卓、Windows、macOS、Linux 和 iOS 的安装包在[发布页](https://github.com/xjtu-dzhz/compose-dzhz-ui/releases)下载，也可以自己编：
 
 ```bash
 ./gradlew :demo:run                          # 桌面
@@ -87,11 +87,14 @@ cd docs && npm install && npm run demo && npm run dev
 - `markdown/`：Markdown、公式、代码高亮，单独引用
 - `demo/`、`demo-android/`、`demo-ios/`：展示应用和官网里的演示
 - `docs/`：官网，中英文
+- `CHANGELOG.md`：每一版改了什么
 - `TODO.md`：接下来做什么
 
 ## 参与
 
 提问题和建议用 [Issues](https://github.com/xjtu-dzhz/compose-dzhz-ui/issues)。改控件前先看[设计原则](docs/guide/design.md)，新增控件要同时有演示和中英文说明，写法见 [docs/WRITING.md](docs/WRITING.md)。测试用 `./gradlew :ui:jvmTest`。
+
+发版：改根目录 `build.gradle.kts` 里的版本号，在 `CHANGELOG.md` 写上同名的一节，再推标签 `v版本号`，安装包会自动打好放到发布页。
 
 ## 许可证
 

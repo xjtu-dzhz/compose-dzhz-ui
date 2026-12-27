@@ -44,9 +44,9 @@ Then declare it like any other dependency. Gradle matches the coordinates and us
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.dzhz:ui:0.1.0")
+            implementation("io.github.dzhz:ui:0.1.0-alpha01")
             // Only for Markdown, formulas and code
-            implementation("io.github.dzhz:markdown:0.1.0")
+            implementation("io.github.dzhz:markdown:0.1.0-alpha01")
         }
     }
 }

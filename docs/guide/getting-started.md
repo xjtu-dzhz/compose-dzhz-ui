@@ -44,9 +44,9 @@ includeBuild("../compose-dzhz-ui")
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.dzhz:ui:0.1.0")
+            implementation("io.github.dzhz:ui:0.1.0-alpha01")
             // 要显示 Markdown、公式、代码时再加
-            implementation("io.github.dzhz:markdown:0.1.0")
+            implementation("io.github.dzhz:markdown:0.1.0-alpha01")
         }
     }
 }

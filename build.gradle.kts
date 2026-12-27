@@ -9,5 +9,5 @@ plugins {
 // 坐标 io.github.dzhz:ui、io.github.dzhz:markdown；别的工程用 includeBuild 引源码时也按它对上
 allprojects {
     group = "io.github.dzhz"
-    version = "0.1.0"
+    version = "0.1.0-alpha01"
 }

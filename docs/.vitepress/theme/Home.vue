@@ -54,6 +54,7 @@ const looks = [
           <a class="pill main" :href="at('/guide/getting-started')">{{ t("开始使用", "Get started") }}</a>
           <a class="pill" :href="at('/components/button')">{{ t("看控件", "Browse components") }}</a>
           <a class="pill" :href="at('/guide/design')">{{ t("设计原则", "Design principles") }}</a>
+          <a class="pill" href="https://github.com/xjtu-dzhz/compose-dzhz-ui/releases" target="_blank" rel="noreferrer">{{ t("下载展示应用", "Download the demo app") }}</a>
         </nav>
       </div>
       <div class="phone"><Demo id="app" :height="660" finger bare /></div>
