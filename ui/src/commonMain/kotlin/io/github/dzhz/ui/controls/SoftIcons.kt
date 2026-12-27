@@ -6,9 +6,9 @@ import androidx.compose.ui.geometry.Offset
 object SoftIcons {
     private fun soft(name: String, vararg parts: IconPart, autoMirror: Boolean = false) = SoftIcon(name, parts.asList(), autoMirror)
 
-    /** 加。 */
+    /** 添加。 */
     val Add by lazy { soft("Add", IconPart(line = "M12 5.5V18.5M5.5 12H18.5", motion = IconMotion(spin = 0.25f))) }
-    /** 横过来。 */
+    /** 横屏。 */
     val Rotate by lazy {
         soft(
             "Rotate",
@@ -16,9 +16,9 @@ object SoftIcons {
             IconPart(line = "M6.6 7.4C7.8 5.5 9.8 4.4 12 4.4C14.3 4.4 16.4 5.6 17.6 7.5M17.9 4.2V7.7H14.4", redraw = true),
         )
     }
-    /** 往右。 */
+    /** 向右。 */
     val ArrowRight by lazy { soft("ArrowRight", IconPart(line = "M9.6 6.4L15.2 12L9.6 17.6", motion = IconMotion(hop = Offset(2.4f, 0f))), autoMirror = true) }
-    /** 往上，发送。 */
+    /** 向上。 */
     val ArrowUp by lazy { soft("ArrowUp", IconPart(line = "M12 18.8V5.4M6.4 10.8L12 5.2L17.6 10.8", window = "M0 0H24V24H0Z", motion = IconMotion(through = Offset(0f, -24f)))) }
     /** 提醒。 */
     val Bell by lazy {
@@ -28,7 +28,7 @@ object SoftIcons {
             IconPart(dot = "M13.8 20.3A1.8 1.8 0 1 1 10.2 20.3A1.8 1.8 0 1 1 13.8 20.3Z", motion = IconMotion(swing = 9.5f, pivot = Offset(12f, 4f), times = 2)),
         )
     }
-    /** 图片坏了。 */
+    /** 图片失效。 */
     val Broken by lazy {
         soft(
             "Broken",
@@ -46,7 +46,7 @@ object SoftIcons {
     }
     /** 对勾。 */
     val Check by lazy { soft("Check", IconPart(line = "M5.4 12.6L10 17.1L18.8 7.4", redraw = true)) }
-    /** 叉。 */
+    /** 关闭。 */
     val Close by lazy { soft("Close", IconPart(line = "M6.6 6.6L17.4 17.4M17.4 6.6L6.6 17.4", motion = IconMotion(spin = 0.25f))) }
     /** 备份。 */
     val Cloud by lazy {
@@ -56,7 +56,7 @@ object SoftIcons {
             IconPart(line = "M12 15.6V10.6M9.8 12.6L12 10.4L14.2 12.6", window = "M7.6 18.6C5.4 18.6 3.7 16.9 3.7 14.8C3.7 12.9 5.1 11.3 6.9 11C7.3 8 9.6 5.8 12.5 5.8C15.3 5.8 17.5 7.7 18 10.4C19.5 10.9 20.4 12.4 20.4 14.1C20.4 16.6 18.5 18.6 16.1 18.6Z", inside = true, motion = IconMotion(through = Offset(0f, -13f))),
         )
     }
-    /** 空的收件盒。 */
+    /** 空收件盒。 */
     val Empty by lazy {
         soft(
             "Empty",
@@ -72,7 +72,7 @@ object SoftIcons {
             IconPart(line = "M12 7.8V12.6M12 16V16.05", inside = true, motion = IconMotion(shake = Offset(1.5f, 0f), times = 3)),
         )
     }
-    /** 上下选。 */
+    /** 上下选择。 */
     val ExpandBoth by lazy {
         soft(
             "ExpandBoth",
@@ -80,7 +80,7 @@ object SoftIcons {
             IconPart(line = "M8.2 14.6L12 18.4L15.8 14.6", motion = IconMotion(hop = Offset(0f, 1.8f))),
         )
     }
-    /** 往下。 */
+    /** 展开。 */
     val ExpandDown by lazy { soft("ExpandDown", IconPart(line = "M6.4 9.6L12 15.2L17.6 9.6", motion = IconMotion(hop = Offset(0f, 2.4f)))) }
     /** 文件夹。 */
     val Folder by lazy { soft("Folder", IconPart(body = "M3.8 8.4C3.8 6.6 5.2 5.2 7 5.2H9.1C9.9 5.2 10.6 5.5 11.1 6.1L12.3 7.3H17C18.8 7.3 20.2 8.7 20.2 10.5V15.6C20.2 17.4 18.8 18.8 17 18.8H7C5.2 18.8 3.8 17.4 3.8 15.6Z", motion = IconMotion(squeeze = Offset(-0.05f, 0.2f), pivot = Offset(12f, 18.8f)))) }
@@ -128,7 +128,7 @@ object SoftIcons {
     }
     /** 调色盘。 */
     val Palette by lazy { soft("Palette", IconPart(body = "M12 3.8C7.4 3.8 3.8 7.4 3.8 12C3.8 16.6 7.4 20.2 12 20.2C13.3 20.2 14 19.3 14 18.3C14 17.2 13.3 16.8 13.3 15.8C13.3 14.9 14 14.2 15 14.2H16.6C18.7 14.2 20.2 12.8 20.2 10.8C20.2 6.8 16.6 3.8 12 3.8Z", line = "M8.1 12V12.05M9.7 8.2V8.25M14.2 7.8V7.85", motion = IconMotion(spin = 1f))) }
-    /** 等着。 */
+    /** 等待中。 */
     val Pending by lazy {
         soft(
             "Pending",
@@ -137,7 +137,7 @@ object SoftIcons {
             IconPart(line = "M12 12L15 14.1", inside = true, motion = IconMotion(tilt = 30f)),
         )
     }
-    /** 人。 */
+    /** 个人。 */
     val Person by lazy {
         soft(
             "Person",
@@ -153,7 +153,7 @@ object SoftIcons {
             IconPart(line = "M15.2 8.6V8.65", inside = true, motion = IconMotion(hop = Offset(-6.6f, 0.4f))),
         )
     }
-    /** 地点。 */
+    /** 位置。 */
     val Pin by lazy { soft("Pin", IconPart(body = "M12 20.4C12 20.4 18.4 15.6 18.4 10.2C18.4 6.6 15.6 3.8 12 3.8C8.4 3.8 5.6 6.6 5.6 10.2C5.6 15.6 12 20.4 12 20.4Z", line = "M14.2 10.2A2.2 2.2 0 1 1 9.8 10.2A2.2 2.2 0 1 1 14.2 10.2Z", motion = IconMotion(hop = Offset(0f, -3f), times = 2))) }
     /** 提问。 */
     val Question by lazy {
@@ -172,9 +172,9 @@ object SoftIcons {
             IconPart(line = "M9.4 12.2H13", inside = true, redraw = true, motion = IconMotion(delay = 0.35f)),
         )
     }
-    /** 重来。 */
+    /** 刷新。 */
     val Refresh by lazy { soft("Refresh", IconPart(line = "M18.9 9.4C17.8 6.7 15.1 4.8 12 4.8C8 4.8 4.8 8 4.8 12C4.8 16 8 19.2 12 19.2C15.2 19.2 17.9 17.1 18.8 14.3M19.2 4.9V9.5H14.6", motion = IconMotion(spin = 1f))) }
-    /** 存下来。 */
+    /** 保存。 */
     val Save by lazy {
         soft(
             "Save",
@@ -232,7 +232,7 @@ object SoftIcons {
             IconPart(line = "M5 11V19.4"),
         )
     }
-    /** 说话。 */
+    /** 麦克风。 */
     val Mic by lazy {
         soft(
             "Mic",
@@ -269,7 +269,7 @@ object SoftIcons {
             IconPart(line = "M7.4 18.8V20.6M16.6 18.8V20.6"),
         )
     }
-    /** 券。 */
+    /** 卡券。 */
     val Ticket by lazy {
         soft(
             "Ticket",
@@ -464,7 +464,7 @@ object SoftIcons {
     val ZoomIn by lazy { soft("ZoomIn", IconPart(line = "M16.6 10.6A6 6 0 1 1 4.6 10.6A6 6 0 1 1 16.6 10.6ZM15.1 15.1L19.6 19.6M10.6 8.3V12.9M8.3 10.6H12.9", motion = IconMotion(squeeze = Offset(-0.2f, -0.2f), pivot = Offset(10.6f, 10.6f)))) }
     /** 缩小。 */
     val ZoomOut by lazy { soft("ZoomOut", IconPart(line = "M16.6 10.6A6 6 0 1 1 4.6 10.6A6 6 0 1 1 16.6 10.6ZM15.1 15.1L19.6 19.6M8.3 10.6H12.9", motion = IconMotion(squeeze = Offset(0.24f, 0.24f), pivot = Offset(10.6f, 10.6f)))) }
-    /** 没搜到。 */
+    /** 无结果。 */
     val SearchOff by lazy { soft("SearchOff", IconPart(line = "M16.6 10.6A6 6 0 1 1 4.6 10.6A6 6 0 1 1 16.6 10.6ZM15.1 15.1L19.6 19.6M9 9L12.2 12.2M12.2 9L9 12.2", motion = IconMotion(swing = 20f, pivot = Offset(19.6f, 19.6f)))) }
     /** 全屏。 */
     val Expand by lazy {
@@ -809,7 +809,7 @@ object SoftIcons {
     val Heart by lazy { soft("Heart", IconPart(body = "M12 19.9C11.5 19.9 11.1 19.7 10.7 19.4C7.6 17.1 3.8 13.7 3.8 9.5C3.8 6.8 5.8 4.7 8.3 4.7C9.9 4.7 11.2 5.5 12 6.8C12.8 5.5 14.1 4.7 15.7 4.7C18.2 4.7 20.2 6.8 20.2 9.5C20.2 13.7 16.4 17.1 13.3 19.4C12.9 19.7 12.5 19.9 12 19.9Z", motion = IconMotion(squeeze = Offset(-0.18f, -0.18f), times = 2))) }
     /** 书签。 */
     val Bookmark by lazy { soft("Bookmark", IconPart(body = "M6 7.8C6 5.6 7.4 4.2 9.6 4.2H14.4C16.6 4.2 18 5.6 18 7.8V18.3C18 19.6 16.6 20.3 15.5 19.5L12.9 17.6C12.4 17.2 11.6 17.2 11.1 17.6L8.5 19.5C7.4 20.3 6 19.6 6 18.3Z", motion = IconMotion(squeeze = Offset(0f, 0.45f), pivot = Offset(12f, 4.2f)))) }
-    /** 旗。 */
+    /** 旗帜。 */
     val Flag by lazy {
         soft(
             "Flag",
@@ -1113,7 +1113,7 @@ object SoftIcons {
     val TrendUp by lazy { soft("TrendUp", IconPart(line = "M3.8 16.8L8.4 12.2C8.9 11.7 9.7 11.7 10.2 12.2L12.2 14.2C12.7 14.7 13.5 14.7 14 14.2L20 8.2M15.2 7.6H20.4V12.8", redraw = true)) }
     /** 下降。 */
     val TrendDown by lazy { soft("TrendDown", IconPart(line = "M3.8 7.2L8.4 11.8C8.9 12.3 9.7 12.3 10.2 11.8L12.2 9.8C12.7 9.3 13.5 9.3 14 9.8L20 15.8M15.2 16.4L20.4 16.4L20.4 11.2", redraw = true)) }
-    /** 楼。 */
+    /** 楼宇。 */
     val Building by lazy {
         soft(
             "Building",
@@ -1232,9 +1232,9 @@ object SoftIcons {
             IconPart(dot = "M16.1 4.1C16.3 3.3 17.3 3.3 17.5 4.1C17.8 5.6 18.4 6.2 19.9 6.5C20.7 6.7 20.7 7.7 19.9 7.9C18.4 8.2 17.8 8.8 17.5 10.3C17.3 11.1 16.3 11.1 16.1 10.3C15.8 8.8 15.2 8.2 13.7 7.9C12.9 7.7 12.9 6.7 13.7 6.5C15.2 6.2 15.8 5.6 16.1 4.1Z", motion = IconMotion(from = Offset(2f, -1.6f))),
         )
     }
-    /** 水。 */
+    /** 水滴。 */
     val Drop by lazy { soft("Drop", IconPart(body = "M10.6 4.6C11.4 3.7 12.6 3.7 13.4 4.6C15.6 7.1 18.4 10.6 18.4 13.9C18.4 17.5 15.6 20.2 12 20.2C8.4 20.2 5.6 17.5 5.6 13.9C5.6 10.6 8.4 7.1 10.6 4.6Z", line = "M9 14.2C9.1 15.8 10.2 16.9 11.8 17", window = "M0 0H24V24H0Z", motion = IconMotion(through = Offset(0f, 24f)))) }
-    /** 雨。 */
+    /** 雨伞。 */
     val Umbrella by lazy {
         soft(
             "Umbrella",
