@@ -93,8 +93,11 @@ class CardMotion(start: Rect) {
 
     enum class Mode { Open, Pop, Held }
 
-    /** 这一帧窗口画在哪。 */
-    val rect: Rect
+    /** 页面、卡面和后退深度共用一份帧几何。弹簧只在 [advance] 里变化，由调用方通知重绘。 */
+    private var frameRect = start
+    val rect: Rect get() = frameRect
+
+    private val projectedRect: Rect
         get() {
             var x = cx
             var y = cy
@@ -194,6 +197,7 @@ class CardMotion(start: Rect) {
             if ((w - to.width) * sideW < 0f) { w = to.width; vw = 0f }
             if ((h - to.height) * sideH < 0f) { h = to.height; vh = 0f }
         }
+        frameRect = projectedRect
     }
 
     /** 往 [side] 那一侧偏出去的量按 [cap] 软封顶（越过越难再过），另一侧原样。 */

@@ -81,9 +81,13 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             // 结束后叠加层还留两帧（防空帧），这两帧必须不画：原卡已经放出来了，两张半透明玻璃卡叠着会亮一下。
             // 「藏叠加层」和「放原卡」都在绘制阶段读同一个 ending，同一帧生效
             // 返回接近原位时真卡片接手，替身在它上面淡掉（见 ExpandOrigins.follow）
-            alpha = if (transition.ending || !transition.overlayReady) 0f
-            else if (headerHeight != null) CardZoom.headerAlpha(grown) * transition.standIn
-            else CardZoom.veilAlpha(transition.grown, transition.popping) * transition.standIn
+            val cover = when {
+                transition.ending || !transition.overlayReady -> 0f
+                headerHeight != null -> CardZoom.headerAlpha(grown)
+                else -> CardZoom.veilAlpha(grown, transition.popping)
+            }
+            // 卡面完全透明时不必把原卡的坐标换算到根布局。
+            alpha = if (cover > 0f) cover * transition.standIn else 0f
         }
             // 窗口比卡片长得快：多出来的部分用页面底色填上。
             // 回到原位附近时底色退掉，只剩卡面本身的材质，和原处的玻璃卡对得上
@@ -97,8 +101,10 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             // 点开那一刻的按压压暗接着画，开头一小段里退掉
             .drawWithContent {
                 drawContent()
-                val dim = origin.pressDim * CardZoom.pressLeft(transition.grown, transition.popping)
-                if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
+                if (origin.pressDim > 0f && !transition.popping) {
+                    val dim = origin.pressDim * CardZoom.pressLeft(transition.grown)
+                    if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
+                }
             },
     ) {
         if (headerHeight != null) {
@@ -128,35 +134,32 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
         }
         // 卡面铺满窗口但不拉伸：内容等比放大一部分，其余由卡面自己按更大的尺寸排版，
         // 材质、边缘顺着延出去，内容不变形
-        // 返回 [宽, 高, 缩放, 外扩]（屏幕像素）。卡面自己的圆角跟着放大，会比窗口的圆角大，四角露出底色：
-        // 把卡面四边各外扩一点，让它的圆角整段落在窗口圆角之外，角上由窗口来裁
-        fun fit(): FloatArray {
-            val window = transition.window
-            val from = origin.bounds
-            val tight = minOf(
-                window.width / from.width.coerceAtLeast(1f),
-                window.height / from.height.coerceAtLeast(1f),
-            ).coerceAtLeast(0.01f)
-            // 放大和延边各担一部分：全靠放大，图标和字会放大好几倍叠在页面上
-            val scale = if (tight > 1f) 1f + (tight - 1f) * FACE_ZOOM else tight
-            val windowCorner = lerp(origin.cornerPx, screenCornerPx, transition.grown)
-            val bleed = (origin.cornerPx * scale - windowCorner).coerceAtLeast(0f) * CORNER_BLEED
-            return floatArrayOf(window.width, window.height, scale, bleed)
-        }
+        // 测量和放置共用这一次的坐标与比例，图层不再重新读取锚点。
         Box(
             Modifier.layout { measurable, _ ->
-                val (w, h, scale, bleed) = fit()
-                val width = ((w + bleed * 2f) / scale).roundToInt().coerceAtLeast(1)
-                val height = ((h + bleed * 2f) / scale).roundToInt().coerceAtLeast(1)
+                val window = transition.window
+                val from = origin.bounds
+                val tight = minOf(
+                    window.width / from.width.coerceAtLeast(1f),
+                    window.height / from.height.coerceAtLeast(1f),
+                ).coerceAtLeast(0.01f)
+                // 放大和延边各担一部分：全靠放大，图标和字会放大好几倍叠在页面上
+                val scale = if (tight > 1f) 1f + (tight - 1f) * FACE_ZOOM else tight
+                // 卡面圆角随缩放变大，四边外扩到窗口圆角之外，角上由窗口来裁。
+                val windowCorner = lerp(origin.cornerPx, screenCornerPx, transition.grown)
+                val bleed = (origin.cornerPx * scale - windowCorner).coerceAtLeast(0f) * CORNER_BLEED
+                val width = ((window.width + bleed * 2f) / scale).roundToInt().coerceAtLeast(1)
+                val height = ((window.height + bleed * 2f) / scale).roundToInt().coerceAtLeast(1)
                 val placeable = measurable.measure(Constraints.fixed(width, height))
-                layout(width, height) { placeable.place(0, 0) }
-            }.graphicsLayer {
-                val (_, _, scale, bleed) = fit()
-                transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = scale
-                scaleY = scale
-                translationX = -bleed
-                translationY = -bleed
+                layout(width, height) {
+                    placeable.placeWithLayer(0, 0) {
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = -bleed
+                        translationY = -bleed
+                    }
+                }
             },
         ) { snapshot(Modifier.fillMaxSize()) }
     }

@@ -83,7 +83,8 @@ object ExpandOrigins {
          * 飞回去要落在它现在的位置上。元素读不到时：返回途中见过它，就停在最后见到的位置（[landing]）；
          * 没见过（比如被盖住的那页还没组合回来）才退回点开那一刻记下的矩形。
          */
-        val bounds: Rect get() = source?.liveBounds() ?: landing ?: armedBounds
+        val bounds: Rect get() = source?.liveBounds() ?: fallbackBounds
+        internal val fallbackBounds: Rect get() = landing ?: armedBounds
 
         /** 起点自己的大小，不受所在那一页正在后退缩小的影响：算窗口长到几成用它，否则「退多深」又反过来改自己。 */
         internal val size: Size get() = source?.localSize() ?: armedBounds.size
@@ -133,22 +134,24 @@ object ExpandOrigins {
         /** 卡面还在动（返回落位、回弹没停稳）。 */
         internal val moving: Boolean get() = !motion.settled
 
+        /** 拖着页面或取消手势时页面仍在栈中，不能把它当成已出栈的页面。 */
+        internal val returningToCard: Boolean get() = popping && !held
+
         /**
          * 返回时飞着的那一块离原位还有多远：1 以上 = 还远，0 = 就在原位。大小差到 [NEAR_SIZE]、位置差到短边的 [NEAR_SHIFT] 各算 1，取大的。
          * 小于 1 起由真元素自己接着飞（见 [ExpandOrigins.follow]），叠加层的替身同时淡出。
          */
-        internal val away: Float
-            get() {
-                if (!popping || held) return Float.MAX_VALUE
-                val at = window
-                val anchor = origin.bounds
-                val size = maxOf(
-                    kotlin.math.abs(at.width / anchor.width.coerceAtLeast(1f) - 1f),
-                    kotlin.math.abs(at.height / anchor.height.coerceAtLeast(1f) - 1f),
-                ) / NEAR_SIZE
-                val shift = (at.center - anchor.center).getDistance() / (anchor.minDimension.coerceAtLeast(1f) * NEAR_SHIFT)
-                return maxOf(size, shift)
-            }
+        internal val away: Float get() = if (returningToCard) awayFrom(origin.bounds) else Float.MAX_VALUE
+
+        internal fun awayFrom(anchor: Rect): Float {
+            val at = window
+            val size = maxOf(
+                kotlin.math.abs(at.width / anchor.width.coerceAtLeast(1f) - 1f),
+                kotlin.math.abs(at.height / anchor.height.coerceAtLeast(1f) - 1f),
+            ) / NEAR_SIZE
+            val shift = (at.center - anchor.center).getDistance() / (anchor.minDimension.coerceAtLeast(1f) * NEAR_SHIFT)
+            return maxOf(size, shift)
+        }
 
         /** 叠加层的替身还剩几成：真卡片接手后在它上面淡掉，贴近原位之前就退完。 */
         internal val standIn: Float
@@ -170,25 +173,22 @@ object ExpandOrigins {
         internal fun advance(frameNanos: Long) {
             val m = motion
             if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
-            if (popping && origin.source != null) {
-                // 原卡所在的页在离场（又按了一次返回）或列表把它滚走回收了：卡面一直追着它，
-                // 它离开布局的那一刻转场取消，停在最后见到的位置，不折回点开时的位置
-                val live = origin.source.liveBounds()
-                if (live != null) origin.landing = live
-                else if (origin.landing != null) {
-                    origin.gone = true
-                    lost = true
-                    return
-                }
-            }
-            val anchor = origin.bounds
-            val whole = Rect(0f, 0f, full.width, full.height)
             when {
-                !popping -> m.advance(frameNanos, whole, CardMotion.Mode.Open)
+                !popping -> m.advance(frameNanos, Rect(Offset.Zero, full), CardMotion.Mode.Open)
                 // 返回手势按着（或反悔后正弹回去）：整页带着阻尼缩小一截，松手才收成卡片
                 held -> m.advance(frameNanos, heldWindow(full, progress, pull), CardMotion.Mode.Held)
-                // 松手或按返回键：追原卡此刻的真实位置
-                else -> m.advance(frameNanos, anchor, CardMotion.Mode.Pop)
+                else -> {
+                    // 确认返回后才追原卡。每帧只做一次根坐标换算，落点和弹簧目标用同一份位置。
+                    val live = origin.source?.liveBounds()
+                    if (live != null) origin.landing = live
+                    else if (origin.landing != null) {
+                        // 又按返回或列表回收了原卡，停在最后见到的位置。
+                        origin.gone = true
+                        lost = true
+                        return
+                    }
+                    m.advance(frameNanos, live ?: origin.fallbackBounds, CardMotion.Mode.Pop)
+                }
             }
             tick = ++ticks
         }
@@ -285,13 +285,15 @@ object ExpandOrigins {
     internal fun follow(source: ZoomOrigin): ElementTransform? {
         val transition = contentState.value ?: return null
         if (transition.origin.source !== source || transition.ending || !transition.overlayReady) return null
-        if (transition.away >= 1f) return null
+        if (!transition.returningToCard) return null
+        val live = source.liveBounds()
+        val rest = live ?: transition.origin.fallbackBounds
+        if (transition.awayFrom(rest) >= 1f) return null
         val size = source.localSize() ?: return null
         val at = transition.window
-        val rest = transition.origin.bounds
         val shift = at.topLeft - rest.topLeft
         // 原位是此刻现读的根坐标，要按这一页此刻被缩放到的比例换回本地
-        val page = ((source.liveBounds()?.width ?: size.width) / size.width).takeIf { it > 0f } ?: 1f
+        val page = ((live?.width ?: size.width) / size.width).takeIf { it > 0f } ?: 1f
         return pivotAtCenter(
             shift / page, at.width / rest.width.coerceAtLeast(1f), at.height / rest.height.coerceAtLeast(1f), size,
         )
@@ -327,7 +329,7 @@ object ExpandOrigins {
         val current = contentState.value?.takeIf { it.origin === origin } ?: return Frame.Draw
         clearContent()
         // 返回演过半程却回到了「停稳」：是出栈收尾时导航库多报的一帧，这一页其实已经走了，不能整页画出来
-        if (current.popping && current.lastRaw < 0.5f) {
+        if (current.returningToCard && current.lastRaw < 0.5f) {
             origin.gone = true
             return Frame.Hide
         }
@@ -338,7 +340,7 @@ object ExpandOrigins {
     internal fun offScreen(origin: Origin) {
         val current = contentState.value?.takeIf { it.origin === origin } ?: return
         clearContent()
-        if (current.popping) origin.gone = true
+        if (current.returningToCard) origin.gone = true
     }
 
     /** 正在进出的那一页每帧上报（绘制阶段）。 */
@@ -354,14 +356,14 @@ object ExpandOrigins {
             // 别的起点那次到这儿必然已经不在动了（同一时刻只有一页在进出），直接换掉
             val carried = current?.takeIf { it.origin === origin && !it.ending }
             // 被顶掉的是另一页的返回（它的收起还没落地，这一页就开始进出了）：那一页之后不再画，同 [interrupt]
-            if (current != null && current.origin !== origin && current.popping) current.origin.gone = true
+            if (current != null && current.origin !== origin && current.returningToCard) current.origin.gone = true
             val motion = when {
                 carried != null -> carried.motion
                 popping -> CardMotion(Rect(0f, 0f, full.width, full.height))
                 else -> CardMotion(pressed(origin))
             }
             // 被顶掉的那次返回还没落地：这一页的内容正被它压着往后退，接着从那个深度回来，不先跳回原大
-            val receded = if (popping && current?.popping == true && !current.ending) current.grown else 0f
+            val receded = if (popping && current?.returningToCard == true && !current.ending) current.grown else 0f
             ContentTransition(origin, progress, full, popping, motion).also {
                 it.receded = if (carried != null) carried.receded else receded
                 if (carried != null) it.overlayReady = carried.overlayReady
@@ -475,7 +477,7 @@ object ExpandOrigins {
      */
     internal fun interrupt() {
         val current = contentState.value ?: return
-        if (current.popping) current.origin.gone = true
+        if (current.returningToCard) current.origin.gone = true
         contentState.value = null
     }
 
