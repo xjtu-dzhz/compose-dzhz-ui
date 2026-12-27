@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 下载没有鸿蒙版的依赖的源码，核对哈希后放进 .deps。哈希对不上就停，不会拿去编。
+# 只下载演示图标的源码包，核对哈希后放进 .deps。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .deps

@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import zipfile
 
 
 root = Path(__file__).resolve().parents[1]
@@ -25,8 +24,10 @@ else:
     output = root / "build/artifacts"
 
 native = root / "client/build/bin" / target / f"{mode}Shared"
-fonts = root / ".deps/katex-fonts.jar"
-for file in (native / "libkn.so", native / "libkn_api.h", fonts):
+fonts = root / "client/build/latexFonts" / target / "composeResources"
+if not fonts.is_dir():
+    raise SystemExit(f"缺少 {fonts}，请先为 {abi} 链接公式渲染器和字体")
+for file in (native / "libkn.so", native / "libkn_api.h"):
     if not file.is_file():
         raise SystemExit(f"缺少 {file}，请先为 {abi} 编译并链接")
 gradle = (root.parent / "build.gradle.kts").read_text(encoding="utf-8")
@@ -63,10 +64,7 @@ with tempfile.TemporaryDirectory(dir=work, prefix="host.") as folder:
         directory.mkdir(parents=True)
     shutil.copy2(native / "libkn.so", libs)
     shutil.copy2(native / "libkn_api.h", include)
-    with zipfile.ZipFile(fonts) as archive:
-        for name in archive.namelist():
-            if name.startswith("composeResources/com.hrm.latex.fonts.katex.resources/font/") and name.endswith(".ttf"):
-                archive.extract(name, raw)
+    shutil.copytree(fonts, raw / "composeResources", dirs_exist_ok=True)
     for file in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(root.parent / file, raw / "NOTICE")
     for directory in (root.parent / "licenses", root / "notice"):

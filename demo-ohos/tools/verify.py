@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import zipfile
 
-FONTS = "resources/rawfile/composeResources/com.hrm.latex.fonts.katex.resources/font/"
+FONTS = "resources/rawfile/composeResources/latex.latex_renderer.generated.resources/font/"
 
 
 def check(ok, message):
@@ -58,10 +58,11 @@ with zipfile.ZipFile(args.path) as hap:
     check("ets/modules.abc" in names and hap.read("ets/modules.abc")[:5] == b"PANDA", "没有 ArkTS 字节码")
     check("resources.index" in names, "没有资源索引")
 
-    fonts = sorted(name for name in names if name.startswith(FONTS) and name.endswith(".ttf"))
+    # CPF LaTeX 1.4.7 包含 20 个 KaTeX 字体和默认的 Latin Modern Math。
+    fonts = sorted(name for name in names if name.startswith(FONTS) and name.endswith((".ttf", ".otf")))
     digest = hashlib.sha256()
     for name in fonts:
         digest.update(name.removeprefix("resources/rawfile/").encode() + hashlib.sha256(hap.read(name)).digest())
-    check(len(fonts) == 20 and digest.hexdigest() == "f7e0a30952a60796da1d98cfdb8643be7980a66784a1db4ac6488234f0f90faf",
+    check(len(fonts) == 21 and digest.hexdigest() == "009d2cea59e461d2599938473a6bc99e9e40846013da2c07b894ba48a863bbd2",
           f"公式字体不全或内容不同，找到 {len(fonts)} 个")
 print(f"HAP 检查通过：{args.version} ({args.build})，{abi}，{len(libs)} 个动态库")

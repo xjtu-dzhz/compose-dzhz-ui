@@ -13,6 +13,9 @@ elif [[ $# != 0 ]]; then
 fi
 bash demo-ohos/tools/sources.sh
 source demo-ohos/tools/konan.sh
+if [[ -z ${ORG_GRADLE_PROJECT_teamRepository:-} ]]; then
+    python3 demo-ohos/tools/team-libs.py
+fi
 args=(-p demo-ohos --console=plain "-Pkotlin.native.home=$CPF_KOTLIN_NATIVE_HOME")
 if [[ ${CI:-} == true ]]; then args+=(--no-daemon); fi
 if [[ $target == OhosX64 ]]; then args+=(-PohosSimulator=true); fi

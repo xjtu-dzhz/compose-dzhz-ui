@@ -7,11 +7,21 @@ pluginManagement {
     }
 }
 dependencyResolutionManagement {
+    // 团队的两个仓库发布的是 OHOS KLIB。只允许这些模块使用本地仓库。
+    val repo = providers.gradleProperty("teamRepository").orNull
     repositories {
-        mavenCentral {
-            content {
-                includeGroup("top.yukonga.miuix.kmp")
-                includeGroup("com.materialkolor")
+        exclusiveContent {
+            forRepository {
+                if (repo == "mavenLocal") mavenLocal()
+                else maven { url = uri(repo ?: "build/team-maven") }
+            }
+            filter {
+                for (suffix in listOf("", "-ohosarm64", "-ohosx64")) {
+                    includeModule("io.github.xjtu-dzhz", "material-color-utilities$suffix")
+                    for (module in listOf("nav", "core", "squircle", "material")) {
+                        includeModule("io.github.jimmywang0417", "miuix-$module$suffix")
+                    }
+                }
             }
         }
         maven("https://maven.eazytec-cloud.com/nexus/repository/maven-public/")
