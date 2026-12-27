@@ -2,7 +2,7 @@
 
 岱宗盒子的 Compose Multiplatform 控件库。安卓、桌面、网页和 iOS 用同一份代码，按钮、列表、弹窗、图表、周表、页面转场都有，外观和手感统一。
 
-A Compose Multiplatform component library for Android, desktop, web and iOS. [English docs](docs/en/guide/getting-started.md)
+A Compose Multiplatform component library for Android, desktop, web and iOS. [English docs](https://xjtu-dzhz.github.io/compose-dzhz-ui/en/)
 
 > 目前是 0.1 版的开发阶段，还没有发布到 Maven，接口仍会调整。
 
@@ -20,7 +20,7 @@ A Compose Multiplatform component library for Android, desktop, web and iOS. [En
 | 卡片板 | 能拖动、改大小、分组的主页卡片 |
 | 动效与主题 | 内容替换、流光、逐字出现、明暗切换、整套换肤 |
 
-每个控件都有说明和可以直接操作的演示，见 `docs/`。设计上的取舍写在[设计原则](docs/guide/design.md)。
+每个控件都有说明和可以直接操作的演示，见[官网](https://xjtu-dzhz.github.io/compose-dzhz-ui/)。设计上的取舍写在[设计原则](docs/guide/design.md)。
 
 ## 开始使用
 
@@ -74,7 +74,7 @@ fun App() = DzhzTheme {
 cd demo-ios && xcodegen && open DzhzDemo.xcodeproj  # iOS，需要 Mac
 ```
 
-官网在本机看：
+官网推到 `main` 后自动更新，在本机看：
 
 ```bash
 ./gradlew :demo:wasmJsBrowserDistribution
