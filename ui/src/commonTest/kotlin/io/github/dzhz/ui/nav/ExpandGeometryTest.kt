@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ExpandGeometryTest {
@@ -40,6 +41,20 @@ class ExpandGeometryTest {
     }
 
     private val screen = Rect(0f, 0f, full.width, full.height)
+
+    @Test
+    fun allLayersShareOneWindowUntilTheSpringAdvances() {
+        val motion = CardMotion(screen)
+        val target = sources.first()
+        motion.advance(0L, target, CardMotion.Mode.Pop)
+        val first = motion.rect
+        motion.grown(target.size, full)
+        assertSame(first, motion.rect)
+        motion.advance(16_666_667L, target, CardMotion.Mode.Pop)
+        val next = motion.rect
+        assertTrue(next.width < first.width)
+        assertSame(next, motion.rect)
+    }
 
     /** 按 120 帧每秒把弹簧推 [millis] 毫秒，逐帧交给 [each]。 */
     private fun run(motion: CardMotion, to: Rect, mode: CardMotion.Mode, millis: Int, from: Long = 0L, each: (Rect) -> Unit = {}): Long {
