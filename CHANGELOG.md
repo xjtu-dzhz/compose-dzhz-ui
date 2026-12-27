@@ -21,5 +21,5 @@
 | `windows.msi` | Windows 10 起，64 位 | 没有签名，系统提示时选「仍要运行」 |
 | `macos-arm64.dmg` | Apple 芯片的 Mac | 没有签名，第一次打开要在「隐私与安全性」里允许 |
 | `linux.deb` | Debian、Ubuntu，64 位 | `sudo apt install ./文件名` |
-| `ios-unsigned.ipa` | iOS 16 起 | 需要自己签名，没有在真机上验证过；是调试版，运行会慢一些 |
+| `ios-unsigned.ipa` | iOS 16 起 | 编译较慢，比其他包晚一些上传；需要自己签名，没有在真机上验证过；是调试版，运行会慢一些 |
 | `ohos-arm64-unsigned.hap` | HarmonyOS 5.0.5 起 | 需要自己签名，没有在设备上运行过 |

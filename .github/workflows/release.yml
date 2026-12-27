@@ -1,6 +1,7 @@
 name: 发版
 
 # 推 v 开头的标签：打六个平台的展示应用，放到发布页。手动运行只打包、不发布。
+# iOS 编得慢，不拦着其他平台：编好以后由 ios-upload 补到同一个发布页，失败了单独重跑即可。
 # 版本号写在根目录 build.gradle.kts，发布页的说明取 CHANGELOG.md 里同名的一节。
 on:
   push:
@@ -146,7 +147,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [version, test, android, desktop, ios, ohos]
+    needs: [version, test, android, desktop, ohos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -160,6 +161,21 @@ jobs:
       - uses: actions/download-artifact@v7
         with: { name: notes }
       - run: |
-          ls -la files; [ "$(ls files | wc -l)" = 6 ]
+          rm -f files/*-ios-unsigned.ipa
+          ls -la files; [ "$(ls files | wc -l)" = 5 ]
           case "$NAME" in *-*) pre=--prerelease ;; *) pre= ;; esac
           gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "$NAME" --notes-file notes.md $pre
+
+  ios-upload:
+    if: github.ref_type == 'tag'
+    needs: [ios, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { name: app-ios, path: files }
+      - run: gh release upload "$GITHUB_REF_NAME" files/*.ipa --clobber
