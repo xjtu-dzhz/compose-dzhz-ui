@@ -204,9 +204,13 @@ Link the host's `libentry.so` against `librawfile.z.so` for the resource APIs th
 
 | Dependency | HarmonyOS build |
 | --- | --- |
-| `miuix-nav` | Verifies and compiles the 0.9.5-rc03 navigation, material and squircle sources with a Compose 1.12 state API adaptation |
-| `material-color-utilities` | Verifies and compiles the 6.1.0 color algorithms with Kotlin data classes in place of Poko-generated code |
+| `miuix-nav` | [Team build](https://github.com/xjtu-dzhz/miuix-ohos/tree/92c24e224920736d0bb9805f5eb9396f57c92dc0/harmony) of `io.github.jimmywang0417:miuix-nav:0.9.5-ohos.1-SNAPSHOT`, including its core, material and squircle dependencies |
+| `material-color-utilities` | [Team build](https://github.com/xjtu-dzhz/material-color-utilities-ohos/tree/3a8f0a7fe34d6e9ad4ec01e2b5ec63d7f3eadb6d/harmony) of `io.github.xjtu-dzhz:material-color-utilities:6.1.0-ohos.1` for color calculations |
 | `graphics-shapes` | Shares the CPF `org.jetbrains.androidx.graphics:graphics-shapes:1.1.0-0.1.0` KLIB with Material 3 |
+
+By default, `demo-ohos/tools/link.sh` runs `team-libs.py` to build both architectures from pinned commits in the two team repositories. The script publishes the artifacts to `demo-ohos/build/team-maven`. Before invoking Gradle directly, set `CPF_KOTLIN_NATIVE_HOME` and run `python3 demo-ohos/tools/team-libs.py` from the repository root. Repeat this step if you clean the Maven directory.
+
+For a separate host, copy the `exclusiveContent` filter from `demo-ohos/settings.gradle.kts` and point it at this Maven directory. Keep the filters for the root and platform modules. If you already have the same artifacts, use `-PteamRepository=<path-or-URL>` or `-PteamRepository=mavenLocal`. With the shell scripts, set `ORG_GRADLE_PROJECT_teamRepository` to skip building the team dependencies.
 
 ### Hosts that already compile these dependencies
 
@@ -223,6 +227,21 @@ kotlin.sourceSets {
 
 Keep `skikoMain` and `ohosMain` separate for platform declarations and implementations. The former depends on `commonMain`, the latter on `skikoMain`. See `ui/ohos/build.gradle.kts` for other dependencies.
 
+### Markdown, math and syntax highlighting
+
+The sample resolves the following KLIBs from the CPF Maven repository. Gradle selects the architecture. See `demo-ohos/client/build.gradle.kts` and the [CPF 2.4 library list](https://gitcode.com/CPF-KMP-CMP/docs/blob/main-2.4/zh-cn/深入开发/三方库.md).
+
+| Module | Use |
+| --- | --- |
+| `org.jetbrains:markdown:0.7.7-0.1.0` | Parse GFM blocks including headings, fences and tables |
+| `org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.0-0.1.0` | Store parsed blocks in a persistent list |
+| `io.github.huarangmeng:latex-renderer:1.4.7-0.1.0` | Parse, measure and lay out formulas |
+| `dev.snipme:highlights:1.1.0-0.1.0-01` | Highlight code blocks |
+
+When including `markdown/src/commonMain/kotlin`, exclude `DefaultMarkdownBackend.kt` and add `markdown/src/ohosMain/kotlin` to the same source set. Compose handles inline styles, links, images and streaming updates. The HarmonyOS adapter converts the measured formula size to a placeholder using the current window density.
+
+The link task calls `copyLatexFonts` to extract the renderer resources for the same version and architecture. The packaging script copies `composeResources` into `resources/rawfile` and checks the paths and contents of all 21 fonts. Review those checks when upgrading the renderer. Only Material icon sources remain in `demo-ohos/sources.lock`.
+
 ### Connect the window
 
 Pass the main window's `getWindowProperties().id` from ArkTS to the Compose entry point. See `demo-ohos/host` and `Main.ohos.kt` for a working example.
@@ -236,9 +255,51 @@ ProvideOhosWindow(windowId) {
 }
 ```
 
-For Compose haptics, declare `ohos.permission.VIBRATE` in `module.json5`. On API 19 and later, the demo checks for vibrators. When the list is empty, the host supplies a no-op `LocalHapticFeedback` outside `ProvideOhosWindow` so the emulator skips vibration requests.
+Declare `ohos.permission.VIBRATE` in `module.json5` to use `LocalHapticFeedback`. The sample host uses system presets for ticks, frequent ticks, context clicks, confirmation and rejection, with short vibrations as a fallback. It skips vibration while muted, in the background or without a vibrator.
 
 Status bar icons follow the theme, with a temporary light override for dark headers. `KeepScreenOn(true)` pauses in the background and releases the request when its last owner leaves. Apps with their own window implementation can continue to supply `LocalSkikoWindow`.
+
+For display and input changes, follow the host in `demo-ohos/host/entry/src/main/ets/pages`. Register listeners on the current window and remove them when it closes.
+
+```kotlin
+import io.github.dzhz.ui.platform.OhosWindowEnvironment
+import io.github.dzhz.ui.platform.ProvideOhosWindow
+
+ProvideOhosWindow(
+    windowId = windowId,
+    refreshRate = refreshRate,          // Display.refreshRate in Hz
+    displayShortSideDp = shortSideDp,    // Short side in pixels divided by densityPixels
+    touchExploration = touchExploration,
+    environment = OhosWindowEnvironment(
+        seed = brandColor,
+        creasePx = crease,               // IntRect? in window coordinates
+        pointer = hasPointer,
+        fontWeightScale = weightScale,
+    ),
+) {
+    DzhzTheme(dynamicColor = true) { App() }
+}
+```
+
+The single-argument overload assumes 60 Hz, a 412 dp short side and touch exploration off. Both overloads forward active frame rate requests to CPF. Mesh gradients request 30 fps and silk light requests 60 fps. The requests end with the animation. The system chooses the actual rate.
+
+`WindowEnvironment.ets` reads the ArkUI brand color and clips the crease to the window. When dynamic color is enabled, explicit and wallpaper seeds take precedence over the system color. A two-pane layout follows a crease spanning the layout when both sides have at least 180 dp. Vertical creases separate columns and horizontal creases separate rows.
+
+`InteractionSettings.ets` monitors peripherals and system settings. A mouse, touchpad or full keyboard selects the pointer profile by default. Glass top bar titles follow system font weight. Body text uses the Compose font settings.
+
+Set `OHOS_SDK_HOME` to the SDK's `openharmony` directory and run `node --test demo-ohos/tools/test-host.cjs` from the repository root to test event handling and listener cleanup with mock events.
+
+### Sensitive content
+
+For `Modifier.sensitive()` to protect the whole window, the host must declare and obtain `ohos.permission.PRIVACY_WINDOW`. The last sensitive element to leave composition restores the previous window state. Without permission, the library suppresses its own menu snapshots. System screenshots remain possible. The sample only requests vibration permission.
+
+### Images and menus
+
+The decoder rejects images over 64 million pixels. On API 18 and later, Image Kit handles ordinary JPEGs of at least one megapixel when both target dimensions are at most half the original. Skia handles orientation changes, non-sRGB images, transparency, decoding errors and mismatched output dimensions.
+
+Wallpaper requests share a decode for the same image and window size. Call `setOhosLowMemory(true)` on the UI thread during memory pressure to clear wallpaper caches and lower the default bitmap budget from 32 MiB to 8 MiB. The default image cache shrinks on its next read or write. Visible pages retain their images. Call `setOhosLowMemory(false)` on returning to the foreground. Use `clearWallpaperCaches()` to release just the wallpaper caches.
+
+`AppDropdownMenu` captures the current window once on opening and uses Skia to blur a thumbnail at roughly one tenth of the width and height. The snapshot is discarded on dismissal, resize or sensitive content. The menu uses an opaque background on API 17, in privacy mode, with reduced effects or if capture fails.
 
 ### In-app transitions
 

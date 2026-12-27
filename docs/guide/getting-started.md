@@ -202,9 +202,13 @@ project(":dzhz-ui").projectDir = file("../compose-dzhz-ui/ui/ohos")
 
 | 依赖 | 鸿蒙如何引入 |
 | --- | --- |
-| `miuix-nav` | 校验并编译 0.9.5-rc03 的导航、材质和圆角源码，适配 Compose 1.12 的状态接口 |
-| `material-color-utilities` | 校验并编译 6.1.0 的配色算法，用 Kotlin 数据类代替 Poko 生成的代码 |
+| `miuix-nav` | [团队版](https://github.com/xjtu-dzhz/miuix-ohos/tree/92c24e224920736d0bb9805f5eb9396f57c92dc0/harmony) `io.github.jimmywang0417:miuix-nav:0.9.5-ohos.1-SNAPSHOT`，传递引入核心、材质和圆角模块 |
+| `material-color-utilities` | [团队版](https://github.com/xjtu-dzhz/material-color-utilities-ohos/tree/3a8f0a7fe34d6e9ad4ec01e2b5ec63d7f3eadb6d/harmony) `io.github.xjtu-dzhz:material-color-utilities:6.1.0-ohos.1`，只用配色核心库 |
 | `graphics-shapes` | 复用 CPF 的 `org.jetbrains.androidx.graphics:graphics-shapes:1.1.0-0.1.0`，与 Material 3 共用一份 KLIB |
+
+`demo-ohos/tools/link.sh` 默认运行 `demo-ohos/tools/team-libs.py`，按固定提交构建两个团队仓库的 ARM64 和 x86_64 产物，再发布到工程内的 `demo-ohos/build/team-maven`。直接运行 Gradle 前，先配置 `CPF_KOTLIN_NATIVE_HOME` 并在仓库根目录运行 `python3 demo-ohos/tools/team-libs.py`。清理该目录后需重新生成。
+
+在其他鸿蒙工程里，参照 `demo-ohos/settings.gradle.kts` 的 `exclusiveContent` 配置，把仓库地址指向上面的 Maven 目录，保留根模块和两个架构的过滤规则。已有相同版本的团队产物时，可以用 `-PteamRepository=仓库路径或URL` 或 `-PteamRepository=mavenLocal`。通过构建脚本运行时，设置环境变量 `ORG_GRADLE_PROJECT_teamRepository` 就会跳过构建团队依赖。
 
 ### 宿主已经编译了这些依赖
 
@@ -221,6 +225,21 @@ kotlin.sourceSets {
 
 `skikoMain` 依赖 `commonMain`，`ohosMain` 依赖 `skikoMain`。这两层要分开，分别放平台声明和实现。其他依赖见 `ui/ohos/build.gradle.kts`。
 
+### Markdown、公式和代码高亮
+
+鸿蒙展示应用从 CPF 的 Maven 仓库直接解析下列依赖，Gradle 根据目标架构选择 KLIB。版本和打包任务见 `demo-ohos/client/build.gradle.kts`，版本选择可参考 [CPF 2.4 三方库清单](https://gitcode.com/CPF-KMP-CMP/docs/blob/main-2.4/zh-cn/深入开发/三方库.md)。
+
+| 鸿蒙依赖 | 用途 |
+| --- | --- |
+| `org.jetbrains:markdown:0.7.7-0.1.0` | 按 GFM 识别标题、代码围栏、表格等块结构 |
+| `org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.0-0.1.0` | 保存解析后的不可变块列表 |
+| `io.github.huarangmeng:latex-renderer:1.4.7-0.1.0` | 公式解析、测量和排版，同时引入 parser 和 base |
+| `dev.snipme:highlights:1.1.0-0.1.0-01` | 代码块的语法高亮 |
+
+引入 `markdown/src/commonMain/kotlin` 时排除 `DefaultMarkdownBackend.kt`，在同一源码集中加入 `markdown/src/ohosMain/kotlin`。现有 Compose 组件继续负责行内样式、链接、图片和流式显示。CPF 的 LaTeX 1.4 没有 1.6 的行内公式接口，鸿蒙适配层用测量结果和窗口密度构建 Compose 占位符。
+
+链接时 `copyLatexFonts` 从同版本、同架构的渲染器资源包提取字体。`tools/package.py` 将 `composeResources` 目录原样放入 HAP 的 `resources/rawfile`，`tools/verify.py` 核对全部 21 个字体文件的路径和内容。升级渲染器时需要同步检查资源目录和校验值。`demo-ohos/sources.lock` 只保留 Material 图标源码。
+
 ### 接入窗口
 
 从 ArkTS 主窗口的 `getWindowProperties().id` 取得 `windowId`，在 Compose 入口包一层。完整调用见 `demo-ohos/host` 和 `Main.ohos.kt`。
@@ -234,9 +253,51 @@ ProvideOhosWindow(windowId) {
 }
 ```
 
-触感使用 Compose 的系统反馈，应用需在 `module.json5` 声明 `ohos.permission.VIBRATE`。展示应用在 API 19 及以上检查振动器列表。没有振动器时，宿主在 `ProvideOhosWindow` 外提供空的 `LocalHapticFeedback`，避免模拟器反复请求振动。
+触感通过 Compose 的 `LocalHapticFeedback` 提供，应用需在 `module.json5` 声明 `ohos.permission.VIBRATE`。展示应用的 `TouchFeedback.ets` 为刻度、密集刻度、上下文点击、确认和拒绝选择系统预设。不支持预设时使用短振动。静音、退到后台或检测到没有振动器时跳过播放。
 
 状态栏图标随主题变化，深色头图可以临时申请浅色图标。`KeepScreenOn(true)` 在窗口退到后台时暂停，最后一个使用者离开后释放。已有窗口实现的应用可继续传入 `LocalSkikoWindow`。
+
+要让玻璃控件跟随当前显示屏，用带显示参数的重载。参考 `WindowMotion.ets` 监听窗口所在屏幕和触摸探索状态，在窗口销毁时取消监听。
+
+```kotlin
+import io.github.dzhz.ui.platform.OhosWindowEnvironment
+import io.github.dzhz.ui.platform.ProvideOhosWindow
+
+ProvideOhosWindow(
+    windowId = windowId,
+    refreshRate = refreshRate,             // Display.refreshRate，单位 Hz
+    displayShortSideDp = shortSideDp,      // 屏幕短边像素数除以 densityPixels
+    touchExploration = touchExploration,   // accessibility.isOpenTouchGuideSync()
+    environment = OhosWindowEnvironment(
+        seed = brandColor,                 // Color?，系统品牌色
+        creasePx = crease,                 // IntRect?，相对窗口左上角的像素坐标
+        pointer = hasPointer,
+        fontWeightScale = weightScale,
+    ),
+) {
+    DzhzTheme(dynamicColor = true) { App() }
+}
+```
+
+原有的单参数调用继续使用 60 Hz、412 dp 和关闭触摸探索的默认值。两个入口都会把运行中的装饰动画帧率请求交给 CPF。网格渐变请求 30 帧，流光请求 60 帧。动画结束时撤销请求，实际帧率由系统决定。
+
+`WindowEnvironment.ets` 从 ArkUI 主题读取品牌色，并将折痕裁到窗口内。启用 `dynamicColor` 后，手选 `seed` 和应用壁纸的 `wallpaperSeed` 仍优先于系统色。`TwoPane` 仅在页面已选择双栏、折痕贯穿布局且两侧至少各有 180 dp 时沿折痕分栏。竖折痕左右排列，横折痕上下排列。
+
+`InteractionSettings.ets` 监听外设和系统配置。外接鼠标、触控板或完整键盘时，主题默认切换到指针模式。玻璃顶栏标题会跟随系统字重，正文仍使用 Compose 的字体设置。
+
+如需回归宿主事件，设置 `OHOS_SDK_HOME` 指向 SDK 的 `openharmony` 目录，在仓库根目录执行 `node --test demo-ohos/tools/test-host.cjs`。这些用例用模拟事件验证监听和释放逻辑，不需要启动模拟器。
+
+### 敏感内容
+
+使用 `Modifier.sensitive()` 时，宿主需要在 `module.json5` 声明并获得 `ohos.permission.PRIVACY_WINDOW`。保护范围是整个窗口，最后一处敏感内容离开组合后才恢复窗口原来的状态。没有授权时，组件库仍会停用自己的菜单快照，但无法阻止系统截屏。展示应用默认只声明振动权限。
+
+### 图片和菜单
+
+鸿蒙端按图片实际宽高限制输入，超过 6400 万像素时解码函数返回 `null`。API 18 起，至少 100 万像素、目标长宽缩至一半或更小的普通 JPEG 优先用 Image Kit 解码。带旋转或镜像方向的照片、非 sRGB 图片和透明图片沿用 Skia。系统解码失败或输出尺寸不符时也会回退。
+
+壁纸按铺满窗口需要的尺寸解码。相同壁纸和窗口尺寸的请求共享解码任务。宿主收到内存警告后，在 UI 线程调用 `setOhosLowMemory(true)`，清除壁纸缓存，并将默认位图预算从 32 MiB 降至 8 MiB。默认图片缓存会在下次读写时收缩，正在显示的图片仍由页面持有。窗口回到前台时调用 `setOhosLowMemory(false)`。只想释放壁纸缓存时可单独调用 `clearWallpaperCaches()`。
+
+`AppDropdownMenu` 打开时尝试读取一次本窗口画面，缩小到约十分之一宽高后用 Skia 直接模糊到显示位图。关闭、改变窗口大小或出现敏感内容时丢弃快照。API 17、隐私窗口、减弱动效或无法取到画面时，菜单使用不透明背景。
 
 ### 应用内一镜到底
 
@@ -246,4 +307,4 @@ ProvideOhosWindow(windowId) {
 
 从封面或周表格子直接打开 `RoundDialog` 时，弹窗会沿用点击位置和共享标题。异步打开或没有可用起点时，弹窗在中间出现。
 
-鸿蒙宿主可参考 `WindowMotion.ets` 和 `Main.ohos.kt`，在主题外提供 `LocalWindowCornerRadiusPx` 和 `LocalReducedEffects`。API 23 起监听窗口、显示屏和系统减弱动画设置。只有全屏窗口使用屏幕物理圆角（像素），分屏、旧系统或读取失败时传 0。减弱动效时跳过从卡片放大和弹窗变形。此方案仅用于应用内，不依赖跨应用共享元素协议。
+鸿蒙宿主可参考 `WindowMotion.ets` 和 `Main.ohos.kt`，在主题外提供 `LocalWindowCornerRadiusPx` 和 `LocalReducedEffects`。API 23 起读取屏幕圆角并监听系统减弱动画设置。只有全屏窗口使用屏幕物理圆角（像素），分屏、旧系统或读取失败时传 0。减弱动效时跳过从卡片放大和弹窗变形。此方案仅用于应用内，不依赖跨应用共享元素协议。

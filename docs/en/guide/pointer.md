@@ -7,6 +7,8 @@ order: 5
 
 Components come with two input profiles, touch and pointer. Desktop and the web use the pointer profile by default, Android, iOS and HarmonyOS the touch profile. The pointer profile adds mouse and keyboard controls and shortens animations. Touch keeps working, so a laptop with a touchscreen can use both.
 
+The HarmonyOS sample tracks mice, touchpads and full keyboards. The [host](./getting-started.md) passes their availability through `OhosWindowEnvironment.pointer`. An explicit `inputProfile` on `DzhzTheme` takes precedence.
+
 ## Choosing a profile
 
 `DzhzTheme` picks one for the platform. You can set it yourself:
