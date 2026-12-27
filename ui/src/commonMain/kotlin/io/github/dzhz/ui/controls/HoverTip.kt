@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.dzhz.ui.input.LocalInputProfile
+import io.github.dzhz.ui.overlay.LocalOverlayPrivacy
+import io.github.dzhz.ui.overlay.guardOverlay
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.surface.floatingSurface
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -52,9 +54,10 @@ fun HoverTip(text: String, modifier: Modifier = Modifier, enabled: Boolean = tru
         content()
         if (seen.value > 0.01f) {
             val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+            val privacy = LocalOverlayPrivacy.current
             Popup(remember(gap) { BelowAnchor(gap) }) {
                 Box(
-                    Modifier.padding(8.dp).graphicsLayer {
+                    Modifier.guardOverlay(privacy).padding(8.dp).graphicsLayer {
                         alpha = seen.value
                         scaleX = 0.94f + 0.06f * seen.value
                         scaleY = scaleX

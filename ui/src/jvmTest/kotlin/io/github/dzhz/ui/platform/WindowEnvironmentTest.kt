@@ -138,12 +138,50 @@ class WindowEnvironmentTest {
         assertTrue(window.canShowWindow)
         assertNull(window.capturePermit)
         assertEquals(false, window.protectionConfirmed)
-        mode = false
+        assertTrue(mode)
         success = true
         window.sync()
         assertTrue(window.canDrawSensitive)
         release()
         assertFalse(mode)
+    }
+
+    @Test fun failedReleaseKeepsTheWindowPrivateUntilTheRetryIsConfirmed() {
+        var mode = false
+        var allowRelease = false
+        var attempts = 0
+        val window = WindowPrivacy({ mode }) {
+            if (!it) attempts++
+            mode = it
+            it || allowRelease
+        }
+        val release = window.acquire()
+        release()
+        assertTrue(window.releasePending)
+        assertNull(window.capturePermit)
+        assertNull(window.protectionConfirmed)
+        allowRelease = true
+        window.sync()
+        assertEquals(2, attempts)
+        assertFalse(window.releasePending)
+        assertTrue(window.capturePermit != null)
+    }
+
+    @Test fun pendingReleaseIsCancelledByANewRequest() {
+        val writes = mutableListOf<Boolean>()
+        var mode = false
+        val window = WindowPrivacy({ mode }) {
+            writes.add(it)
+            if (it) mode = true
+            it
+        }
+        window.acquire()()
+        assertTrue(window.releasePending)
+        val release = window.acquire()
+        assertFalse(window.releasePending)
+        assertTrue(window.canDrawSensitive)
+        assertEquals(listOf(true, false, true), writes)
+        release()
     }
 
     @Test fun successfulSetterStillNeedsReadbackAndRestoresOnRelease() {

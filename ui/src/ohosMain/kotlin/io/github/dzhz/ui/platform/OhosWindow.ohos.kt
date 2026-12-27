@@ -30,6 +30,7 @@ import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.LocalPlatformInputProfile
 import io.github.dzhz.ui.motion.LocalAnimationFrameRate
 import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.overlay.LocalOverlayPrivacy
 import io.github.dzhz.ui.theme.LocalSystemSeed
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
@@ -44,6 +45,17 @@ import platform.ArkUI.WindowManager.WindowManager_WindowProperties
 internal val LocalOhosWindowId = staticCompositionLocalOf { -1 }
 internal val LocalPrivacyRequests = staticCompositionLocalOf<WindowPrivacy?> { null }
 
+/** 委托请求的执行结果。撤销待确认时仍然禁用菜单快照。 */
+enum class OhosPrivacyStatus { Idle, EnablePending, Protected, ReleasePending }
+
+private val WindowPrivacy.status: OhosPrivacyStatus
+    get() = when {
+        releasePending -> OhosPrivacyStatus.ReleasePending
+        protectionConfirmed == true -> OhosPrivacyStatus.Protected
+        protectionConfirmed == false -> OhosPrivacyStatus.EnablePending
+        else -> OhosPrivacyStatus.Idle
+    }
+
 /** ArkTS 传来的当前窗口环境。折痕坐标已减去窗口在屏幕上的偏移。 */
 data class OhosWindowEnvironment(
     val seed: Color? = null,
@@ -52,8 +64,8 @@ data class OhosWindowEnvironment(
     val fontWeightScale: Float = 1f,
     /** null 由宿主独占系统隐私开关。传入布尔值时，宿主和敏感组件的请求由此窗口统一管理。 */
     val hostPrivacyRequested: Boolean? = null,
-    /** 委托保护的结果。true 已确认，false 未确认，null 当前没有委托保护请求。 */
-    val onPrivacyProtectionChanged: ((Boolean?) -> Unit)? = null,
+    /** 在主线程通知宿主，未确认时不显示委托保护的内容。 */
+    val onPrivacyProtectionChanged: ((OhosPrivacyStatus) -> Unit)? = null,
 )
 
 /** 在宿主 UI 线程收到内存警告时调用，窗口回到前台时传 false。 */
@@ -104,15 +116,17 @@ fun ProvideOhosWindow(
     }
     LaunchedEffect(privacy, environment.hostPrivacyRequested) { privacy.sync() }
     val notify = rememberUpdatedState(environment.onPrivacyProtectionChanged)
-    LaunchedEffect(privacy, environment.onPrivacyProtectionChanged != null) {
-        snapshotFlow { privacy.protectionConfirmed }.collect { notify.value?.invoke(it) }
+    if (environment.onPrivacyProtectionChanged != null) {
+        LaunchedEffect(privacy) {
+            snapshotFlow { privacy.status }.collect { notify.value?.invoke(it) }
+        }
     }
-    val confirmed = privacy.protectionConfirmed
-    LaunchedEffect(privacy, confirmed) {
-        if (confirmed == false) {
+    val status = privacy.status
+    if (status == OhosPrivacyStatus.EnablePending || status == OhosPrivacyStatus.ReleasePending) {
+        LaunchedEffect(privacy, status) {
             for (wait in listOf(100L, 400L, 1000L)) {
                 delay(wait)
-                if (privacy.protectionConfirmed != false) break
+                if (privacy.status != status) break
                 privacy.sync()
             }
         }
@@ -146,6 +160,7 @@ fun ProvideOhosWindow(
         LocalSkikoWindow provides window,
         LocalOhosWindowId provides windowId,
         LocalPrivacyRequests provides privacy,
+        LocalOverlayPrivacy provides privacy,
         LocalSystemSeed provides environment.seed,
         LocalWindowCreasePx provides environment.creasePx,
         LocalPlatformInputProfile provides if (environment.pointer) InputProfile.Pointer else InputProfile.Touch,

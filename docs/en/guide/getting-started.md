@@ -296,9 +296,11 @@ Use one `ProvideOhosWindow` per window. By default, `hostPrivacyRequested = null
 
 To delegate the switch, declare and obtain `ohos.permission.PRIVACY_WINDOW`. Route all host requests through `hostPrivacyRequested` for the lifetime of the window. Avoid writing the system switch directly while delegated.
 
-- Pass `false` to request protection only for `Modifier.sensitive()`. These components skip drawing their content until protection is confirmed. Other components remain visible. The demo uses non-sensitive examples and only requests vibration permission.
+- Pass `false` to request protection only for `Modifier.sensitive()`. These components skip drawing their content until protection is confirmed. Other regular page components remain visible. The demo uses non-sensitive examples and only requests vibration permission.
 - Pass `true` to protect the entire window. The children of `ProvideOhosWindow` enter composition only after system confirmation. Keep the request state and any failure message outside the provider so they survive content removal.
-- `OhosWindowEnvironment.onPrivacyProtectionChanged` receives `true` for confirmed protection, `false` for missing permission, failed queries, failed writes or unconfirmed protection, and `null` when there is no delegated request. The library retries unconfirmed requests three times with delays and checks again on foreground entry.
+- `OhosWindowEnvironment.onPrivacyProtectionChanged` reports an `OhosPrivacyStatus`. Only `Protected` confirms system protection. `EnablePending` and `ReleasePending` indicate that enabling or releasing protection still needs confirmation. `Idle` means the library has no pending request. Both operations get three delayed retries and a new check on foreground entry.
+
+Overlays can draw outside the sensitive node. While activation is pending, the library also suspends drawing its overlays, notices, menus and separate dialogs for the window. Existing layers stay in composition and can resume drawing after confirmation. For custom popups, wait for `Protected` before composing sensitive content. Check system protection separately for each additional native window.
 
 Any protection request disables menu snapshots. The library only releases protection it enabled, and only after the host and the last sensitive component release their requests. A pre-existing privacy setting is preserved.
 

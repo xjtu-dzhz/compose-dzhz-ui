@@ -294,9 +294,11 @@ ProvideOhosWindow(
 
 如需委托组件库管理，请声明并获得 `ohos.permission.PRIVACY_WINDOW`，并在窗口整个生命周期内通过 `hostPrivacyRequested` 提交宿主需求。委托期间不要直接改写系统开关。
 
-- 传入 `false` 时，只在存在 `Modifier.sensitive()` 时请求保护。确认保护之前，这些组件不绘制内容，其他组件正常显示。展示应用只声明振动权限，使用非敏感示例，不具备系统防截屏权限。
+- 传入 `false` 时，只在存在 `Modifier.sensitive()` 时请求保护。确认保护之前，这些组件不绘制内容，页面上其他普通组件正常显示。展示应用只声明振动权限，使用非敏感示例，不具备系统防截屏权限。
 - 传入 `true` 时，宿主要求整窗保护。系统确认前不会挂载 `ProvideOhosWindow` 的内容。请把控制请求的状态和失败提示放在提供者外，避免内容暂时移出组合时丢失状态。
-- `OhosWindowEnvironment.onPrivacyProtectionChanged` 接收确认结果。已确认时为 `true`，未获授权、查询失败、设置失败或未能确认时为 `false`，没有委托保护请求时为 `null`。未确认时会进行三次延时重试，回到前台也会重新检查。
+- `OhosWindowEnvironment.onPrivacyProtectionChanged` 返回 `OhosPrivacyStatus`。只有 `Protected` 表示已确认保护。`EnablePending` 表示开启尚未确认，`ReleasePending` 表示撤销尚未确认，`Idle` 表示当前没有待处理的委托请求。开启和撤销失败后均会延时重试三次，回到前台也会重新检查。
+
+同一窗口的弹层可能画在敏感节点之外。开启保护尚未确认时，组件库会一并暂停该窗口内的覆盖层、提示、菜单和独立对话框的绘制。已有弹层保留组合，确认后恢复显示。此机制只覆盖组件库自己的绘制路径。自行创建弹窗时，等委托状态为 `Protected` 再组合敏感内容。其他原生窗口需要单独确认各自的系统保护。
 
 存在任何保护请求时，组件库都会停用菜单快照。宿主和最后一个敏感组件都解除请求后，组件库才会撤销自己开启的保护。窗口原本已开启的保护会保留。
 

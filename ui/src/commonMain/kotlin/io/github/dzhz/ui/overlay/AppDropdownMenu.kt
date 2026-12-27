@@ -218,11 +218,14 @@ fun AppDropdownMenu(
         layer()
     }
     if (!drawn) {
+        val privacy = LocalOverlayPrivacy.current
         Popup(
             popupPositionProvider = FullWindowPopup,
             onDismissRequest = dismiss,
             properties = PopupProperties(focusable = true),
-        ) { layer() }
+        ) {
+            if (privacy == null) layer() else Box(Modifier.guardOverlay(privacy)) { layer() }
+        }
     }
 }
 

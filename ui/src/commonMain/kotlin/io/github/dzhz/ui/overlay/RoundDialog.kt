@@ -129,8 +129,9 @@ fun RoundDialog(
         return
     }
     if (ownWindow) {
+        val privacy = LocalOverlayPrivacy.current
         Dialog({ if (allowDismiss) dismiss() }, DialogProperties(usePlatformDefaultWidth = false)) {
-            OverlayHost { DialogLayer(state, show, { dismiss() }, pane, allowDismiss, backgroundColor, Color.Transparent, zIndex, body) }
+            OverlayHost(Modifier.guardOverlay(privacy)) { DialogLayer(state, show, { dismiss() }, pane, allowDismiss, backgroundColor, Color.Transparent, zIndex, body) }
         }
     } else {
         DialogLayer(state, show, { dismiss() }, pane, allowDismiss, backgroundColor, DzhzTheme.colors.scrim, zIndex, body)

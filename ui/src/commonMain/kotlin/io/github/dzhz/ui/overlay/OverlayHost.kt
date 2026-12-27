@@ -83,7 +83,8 @@ import kotlin.time.TimeSource
  */
 
 /** 登记着的一层。字段都是状态：调用处重组时直接改，宿主那一层跟着重组。 */
-internal class OverlayEntry {
+internal class OverlayEntry(val privacy: OverlayPrivacy? = null) {
+    var recordedPermit: Any? = null
     var zIndex by mutableFloatStateOf(0f)
     var interactive by mutableStateOf(false)
     var coversNotices by mutableStateOf(true)
@@ -143,11 +144,11 @@ class OverlayHostState internal constructor(internal val window: Any, internal v
      * 根部之外的其他浮条/miuiX 页面内抽屉不算在内。
      */
     val blocking: Boolean
-        get() = entries.any { it.interactive }
+        get() = entries.any { it.interactive && it.privacy?.canDrawOverlay != false }
 
     /** 有交互中的层在忙，这时不该冒提醒（对话框、菜单）。底部面板开着时提醒照样画在它上面，不算。 */
     val coversNotices: Boolean
-        get() = entries.any { it.interactive && it.coversNotices }
+        get() = entries.any { it.interactive && it.coversNotices && it.privacy?.canDrawOverlay != false }
 }
 
 /** 登记着的一条提示。 */
@@ -208,13 +209,18 @@ fun rememberOverlayHost(): OverlayHostState? {
 @Composable
 fun AboveOverlays(content: @Composable BoxScope.() -> Unit) {
     val host = rememberOverlayHost()
+    val privacy = LocalOverlayPrivacy.current
     if (host == null) {
-        Box(Modifier.fillMaxSize(), content = content)
+        Box(Modifier.fillMaxSize().guardOverlay(privacy), content = content)
         return
     }
     val entry = remember(host) { NoticeEntry() }
     val locals = currentCompositionLocalContext
-    entry.content = { CompositionLocalProvider(locals) { content() } }
+    entry.content = {
+        CompositionLocalProvider(locals) {
+            if (privacy == null) content() else Box(Modifier.fillMaxSize().guardOverlay(privacy), content = content)
+        }
+    }
     DisposableEffect(host, entry) {
         host.notices.add(entry)
         onDispose { host.notices.remove(entry) }
@@ -250,7 +256,8 @@ fun OverlayLayer(
     content: @Composable BoxScope.() -> Unit,
 ): Boolean {
     val host = rememberOverlayHost() ?: return false
-    val entry = remember(host) { OverlayEntry() }
+    val privacy = LocalOverlayPrivacy.current
+    val entry = remember(host, privacy) { OverlayEntry(privacy) }
     // 内容在宿主那里组合：把调用处的 CompositionLocal 整份带过去
     val locals = currentCompositionLocalContext
     entry.zIndex = zIndex
@@ -281,7 +288,9 @@ fun OverlayLayer(
             host.entries.remove(entry)
             entry.picture = null
             // 该先收起再拿走。写成 `if (x) RoundDialog(show = true)` 的直接就没了，由这里替它收场
-            if (entry.interactive && picture.size.width > 0) host.leaving.add(picture) else graphics.releaseGraphicsLayer(picture)
+            val valid = privacy == null || (entry.recordedPermit != null && entry.recordedPermit === privacy.capturePermit)
+            if (valid && entry.interactive && picture.size.width > 0) host.leaving.add(picture)
+            else graphics.releaseGraphicsLayer(picture)
         }
     }
     return true
@@ -377,9 +386,12 @@ private fun OverlayEntryContent(entry: OverlayEntry) {
         Modifier
             .fillMaxSize()
             .zIndex(entry.zIndex)
+            .guardOverlay(entry.privacy)
             .drawWithContent {
                 val picture = entry.picture
-                if (picture == null || !entry.interactive) drawContent()
+                // 不能让受保护的最后一帧在解除保护后作为退出动画重新出现。
+                entry.recordedPermit = entry.privacy?.capturePermit
+                if (picture == null || !entry.interactive || (entry.privacy != null && entry.recordedPermit == null)) drawContent()
                 else { picture.record { this@drawWithContent.drawContent() }; drawLayer(picture) }
             }
             .then(if (interactive) Modifier else Modifier.passPointerThrough { true })
