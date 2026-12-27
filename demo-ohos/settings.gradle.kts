@@ -8,9 +8,17 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositories {
+        mavenCentral {
+            content {
+                includeGroup("top.yukonga.miuix.kmp")
+                includeGroup("com.materialkolor")
+            }
+        }
         maven("https://maven.eazytec-cloud.com/nexus/repository/maven-public/")
         mavenCentral()
     }
 }
 rootProject.name = "dzhz-ui-ohos"
 include(":client")
+include(":ui")
+project(":ui").projectDir = file("../ui/ohos")
