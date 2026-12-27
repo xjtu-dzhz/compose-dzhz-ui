@@ -52,6 +52,7 @@ fun updateWindowEnvironment(
         seed = seed.takeIf { it ushr 24 != 0 }?.let { Color(it) },
         creasePx = crease,
         pointer = pointer,
+        hostPrivacyRequested = false,
         fontWeightScale = weight.takeIf { it.isFinite() && it > 0f } ?: 1f,
     )
 }
@@ -105,7 +106,7 @@ fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: nap
         ) {
             ProvideOhosWindow(
                 windowId, motion?.refreshRate ?: 0f, motion?.shortSideDp ?: 0f, motion?.touchExploration ?: false,
-                environment = environments[windowId] ?: OhosWindowEnvironment(),
+                environment = environments[windowId] ?: OhosWindowEnvironment(hostPrivacyRequested = false),
             ) {
                 ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
             }

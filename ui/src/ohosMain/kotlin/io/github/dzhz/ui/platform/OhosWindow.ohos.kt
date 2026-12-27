@@ -5,7 +5,9 @@ package io.github.dzhz.ui.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalTencentComposeUiApi
 import androidx.compose.ui.LtpoAnimationRateType
@@ -45,6 +47,8 @@ data class OhosWindowEnvironment(
     val creasePx: IntRect? = null,
     val pointer: Boolean = false,
     val fontWeightScale: Float = 1f,
+    /** null 由宿主独占系统隐私开关。传入布尔值时，宿主和敏感组件的请求由此窗口统一管理。 */
+    val hostPrivacyRequested: Boolean? = null,
 )
 
 /** 在宿主 UI 线程收到内存警告时调用，窗口回到前台时传 false。 */
@@ -78,6 +82,7 @@ fun ProvideOhosWindow(
 ) {
     val context = LocalContext.current
     val feedback = LocalHapticFeedback.current
+    val hostPrivacy = rememberUpdatedState(environment.hostPrivacyRequested)
     val privacy = remember(windowId) {
         WindowPrivacy(
             read = {
@@ -88,9 +93,11 @@ fun ProvideOhosWindow(
                     if (OH_WindowManager_GetWindowProperties(windowId, props.ptr) == 0) props.isPrivacyMode else null
                 }
             },
+            hostRequest = { hostPrivacy.value },
             set = { OH_WindowManager_SetWindowPrivacyMode(windowId, it) == 0 },
         )
     }
+    SideEffect { privacy.sync() }
     val window = remember(windowId, context, feedback) {
         MobileWindow(
             feedback = feedback,
@@ -134,7 +141,7 @@ internal actual fun defaultSkikoWindow(): SkikoWindow? = null
 @Composable
 internal actual fun systemReducesMotion(): Boolean = LocalReducedEffects.current
 
-/** 鸿蒙保护整个窗口，使用此修饰符的宿主需要声明 ohos.permission.PRIVACY_WINDOW。 */
+/** 始终停用库内快照。窗口保护由宿主选择，见 OhosWindowEnvironment.hostPrivacyRequested。 */
 actual fun Modifier.sensitive(): Modifier = composed {
     val privacy = LocalPrivacyRequests.current
     if (privacy != null) DisposableEffect(privacy) {

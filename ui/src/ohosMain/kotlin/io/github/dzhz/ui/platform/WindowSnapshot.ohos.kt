@@ -8,8 +8,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.IntSize
 import io.github.dzhz.ui.motion.LocalReducedEffects
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
@@ -24,27 +24,37 @@ import org.jetbrains.skia.impl.use
 @Composable
 actual fun rememberWindowSnapshot(capture: Boolean): WindowSnapshot? {
     if (!capture) return null
-    val privacy = LocalPrivacyRequests.current
-    val sensitive = privacy?.requested == true
+    val privacy = LocalPrivacyRequests.current ?: return null
+    val permit = privacy.capturePermit
     val windowId = LocalOhosWindowId.current
     val size = LocalWindowInfo.current.containerSize
     val reduced = LocalReducedEffects.current
-    val snapshot = remember(windowId, size, reduced, sensitive) { mutableStateOf<WindowSnapshot?>(null) }
-    LaunchedEffect(windowId) {
-        if (windowId < 0 || reduced || sensitive || privacy?.requested == true || size.width <= 0 || size.height <= 0 ||
-            size.width.toLong() * size.height > skiaPixelLimit
-        ) return@LaunchedEffect
-        snapshot.value = withContext(Dispatchers.Default) { captureBackground(windowId, size) }
+    val snapshot = remember(windowId, size, reduced, permit) { mutableStateOf<WindowSnapshot?>(null) }
+    // 条件变化时取消旧任务。只有打开那一刻允许采集，恢复许可后也不把菜单自身截进去。
+    val initial = remember(windowId) { snapshot }
+    if (initial !== snapshot || permit == null || reduced || windowId < 0 ||
+        size.width <= 0 || size.height <= 0 || size.width.toLong() * size.height > skiaPixelLimit
+    ) return null
+    LaunchedEffect(privacy, permit, windowId, size) {
+        try {
+            val thumb = privacy.capture(permit) {
+                snapshotOhosWindow(windowId, size.width, size.height)
+            } ?: return@LaunchedEffect
+            try {
+                val image = withContext(Dispatchers.Default) { thumb.bitmap.blurred() }
+                if (privacy.capturePermit === permit) {
+                    snapshot.value = WindowSnapshot(image, size, Offset(thumb.x.toFloat(), thumb.y.toFloat()))
+                }
+            } finally {
+                thumb.bitmap.close()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // 窗口已关闭或像素不可用时，菜单继续显示不透明背景。
+        }
     }
     return snapshot.value
-}
-
-private fun captureBackground(windowId: Int, size: IntSize): WindowSnapshot? = try {
-    snapshotOhosWindow(windowId, size.width, size.height) { bitmap, x, y ->
-        WindowSnapshot(bitmap.blurred(), size, Offset(x.toFloat(), y.toFloat()))
-    }
-} catch (_: Exception) {
-    null
 }
 
 private fun Bitmap.blurred(): ImageBitmap {

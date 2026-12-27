@@ -49,6 +49,56 @@ class WindowEnvironmentTest {
         assertEquals(listOf(true), calls)
     }
 
+    @Test fun hostRequestOutlivesTheLastSensitiveContent() {
+        var host: Boolean? = false
+        val changes = mutableListOf<Boolean>()
+        val window = WindowPrivacy({ false }, { host }) { changes.add(it) }
+        val release = window.acquire()
+        host = true
+        window.sync()
+        release()
+        assertTrue(window.requested)
+        assertEquals(listOf(true), changes)
+        host = false
+        window.sync()
+        assertFalse(window.requested)
+        assertEquals(listOf(true, false), changes)
+    }
+
+    @Test fun hostOwnedPrivacyIsNeverWrittenEvenOnHandoff() {
+        var host: Boolean? = null
+        val changes = mutableListOf<Boolean>()
+        val window = WindowPrivacy({ false }, { host }) { changes.add(it) }
+        val release = window.acquire()
+        assertTrue(window.requested)
+        assertTrue(changes.isEmpty())
+        host = false
+        window.sync()
+        host = null
+        release()
+        assertEquals(listOf(true), changes)
+    }
+
+    @Test fun aQueuedCaptureCannotReadPixelsAfterAnyPrivacyRequest() {
+        var host = false
+        val window = WindowPrivacy({ null }, { host }) { error("No privacy permission") }
+        val initial = checkNotNull(window.capturePermit)
+        assertEquals(1, window.capture(initial) { 1 })
+        val release = window.acquire()
+        assertNull(window.capture(initial) { error("Sensitive content") })
+        release()
+        assertNull(window.capture(initial) { error("Stale permit") })
+        val next = checkNotNull(window.capturePermit)
+        host = true
+        assertNull(window.capture(next) { error("Host already requested protection") })
+        window.sync()
+        assertNull(window.capturePermit)
+        host = false
+        window.sync()
+        assertNull(window.capture(next) { error("Stale host permit") })
+        assertEquals(2, window.capture(checkNotNull(window.capturePermit)) { 2 })
+    }
+
     @Test fun pressureShrinksAnExistingCacheButRespectsExplicitBudgets() {
         val cache = BitmapLruCache()
         val explicit = BitmapLruCache(1)

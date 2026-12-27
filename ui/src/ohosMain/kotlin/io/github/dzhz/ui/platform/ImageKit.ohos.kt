@@ -101,8 +101,10 @@ internal fun decodeOhosJpeg(bytes: ByteArray, width: Int, height: Int): Bitmap? 
     }
 }
 
-/** 每次打开菜单最多取一帧，直接从窗口像素缩小，不复制整屏。 */
-internal fun <T> snapshotOhosWindow(windowId: Int, width: Int, height: Int, read: (Bitmap, Int, Int) -> T): T? = memScoped {
+internal class WindowThumbnail(val bitmap: Bitmap, val x: Int, val y: Int)
+
+/** UI 线程上取得一帧并缩小。调用方在模糊完成或任务取消时释放缩略图。 */
+internal fun snapshotOhosWindow(windowId: Int, width: Int, height: Int): WindowThumbnail? = memScoped {
     val destroy = destroyPixelMap ?: return null
     val props = alloc<WindowManager_WindowProperties>()
     if (OH_WindowManager_GetWindowProperties(windowId, props.ptr) != 0 || props.isPrivacyMode ||
@@ -119,7 +121,7 @@ internal fun <T> snapshotOhosWindow(windowId: Int, width: Int, height: Int, read
     if (OH_PixelmapNative_CreateEmptyPixelmap(options.value, map.ptr) != IMAGE_SUCCESS) return null
     defer { destroy(map.ptr) }
     if (OH_WindowManager_Snapshot(windowId, map.value) != 0) return null
-    map.value?.copyPixels(width, height, shrink = 10)?.use {
-        read(it, props.windowRect.posX, props.windowRect.posY)
+    map.value?.copyPixels(width, height, shrink = 10)?.let {
+        WindowThumbnail(it, props.windowRect.posX, props.windowRect.posY)
     }
 }
