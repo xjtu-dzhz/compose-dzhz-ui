@@ -115,10 +115,16 @@ class BackGestureTest {
         }
         val stage = Stage(scene, DirectNavigationEventInput().also(dispatcher::addInput)) { stack.size }
         fun swipe() {
-            fun touch(type: PointerEventType, x: Float) = scene.sendPointerEvent(type, Offset(x, 400f), type = PointerType.Touch)
+            fun touch(type: PointerEventType, x: Float) = scene.sendPointerEvent(
+                type,
+                Offset(x, 400f),
+                timeMillis = stage.nowMillis,
+                type = PointerType.Touch,
+            )
             touch(PointerEventType.Press, 100f)
-            for (x in 110..360 step 25) { touch(PointerEventType.Move, x.toFloat()); stage.frame() }
-            touch(PointerEventType.Release, 360f)
+            // 首步直接跨过 touchSlop（18dp），避免在 longPressTimeoutMillis 计时期间夹入 frame() 渲染导致 CI 偶发超时
+            for (x in 125..375 step 25) { touch(PointerEventType.Move, x.toFloat()); stage.frame() }
+            touch(PointerEventType.Release, 375f)
             repeat(60) { stage.frame() }
         }
         try {
@@ -166,6 +172,7 @@ class BackGestureTest {
     private class Stage(val scene: ImageComposeScene, val input: DirectNavigationEventInput, val stackSize: () -> Int) {
         val windows = mutableListOf<Rect>()
         private var now = 0L
+        val nowMillis: Long get() = now / 1_000_000L
 
         fun frame() {
             now += 16_000_000L
