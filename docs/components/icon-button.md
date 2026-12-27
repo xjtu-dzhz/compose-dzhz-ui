@@ -13,7 +13,7 @@ order: 2
 ## 用法
 
 ```kotlin
-AppIconButton({ remove(photo) }) { Icon(SoftIcons.Trash.outline, "删除", Modifier.size(22.dp)) }
+AppIconButton({ remove(photo) }) { Icon(Icons.Outlined.Delete, "删除", Modifier.size(22.dp)) }
 ```
 
 点按区至少 40dp，图标再小也按得准。图标要写 `contentDescription`，读屏才念得出来。

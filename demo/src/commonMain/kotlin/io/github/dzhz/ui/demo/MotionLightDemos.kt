@@ -30,6 +30,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Landscape
+import androidx.compose.material.icons.filled.Sailing
+import androidx.compose.material.icons.filled.Train
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +56,6 @@ import io.github.dzhz.ui.background.MeshBackground
 import io.github.dzhz.ui.background.SilkLight
 import io.github.dzhz.ui.background.SilkPalettes
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.motion.AppDecelerate
 import io.github.dzhz.ui.motion.SharedAnimatedContent
@@ -85,15 +88,15 @@ private class SharedTrip(val id: String, val icon: ImageVector, val color: Color
 @Composable
 private fun sampleTrips() = listOf(
     SharedTrip(
-        "sea", SoftIcons.Boat.duo, Color(0xFF2E7FC1), tr("海边三天", "Three days by the sea"), tr("6 月 12 日至 14 日", "12 to 14 June"),
+        "sea", Icons.Default.Sailing, Color(0xFF2E7FC1), tr("海边三天", "Three days by the sea"), tr("6 月 12 日至 14 日", "12 to 14 June"),
         tr("第一天坐船去灯塔，第二天沿步道走到码头，第三天睡到自然醒，赶下午的车回家。民宿离沙滩五分钟，晚上能听见浪声。", "Ferry to the lighthouse on day one, the coast path on day two, and a slow morning before the afternoon train home. The cottage is five minutes from the beach."),
     ),
     SharedTrip(
-        "hill", SoftIcons.Mountain.duo, Color(0xFF3C8D5A), tr("山里看雪", "Snow in the hills"), tr("12 月 5 日至 7 日", "5 to 7 December"),
+        "hill", Icons.Default.Landscape, Color(0xFF3C8D5A), tr("山里看雪", "Snow in the hills"), tr("12 月 5 日至 7 日", "5 to 7 December"),
         tr("缆车早上八点半开，趁人少先上山顶。带厚袜子和保温杯，山上的小店四点就关门。", "The cable car opens at half past eight, so go up early. Pack thick socks and a flask. The shop at the top closes at four."),
     ),
     SharedTrip(
-        "rail", SoftIcons.Train.duo, Color(0xFFC2663D), tr("坐慢车去南方", "South on the slow train"), tr("3 月 20 日", "20 March"),
+        "rail", Icons.Default.Train, Color(0xFFC2663D), tr("坐慢车去南方", "South on the slow train"), tr("3 月 20 日", "20 March"),
         tr("一路停十九站，靠左的座位能看见江。中午在车上吃便当，傍晚到站，正好赶上夜市。", "Nineteen stops, with the river on the left. Lunch on board, and an evening arrival in time for the night market."),
     ),
 )

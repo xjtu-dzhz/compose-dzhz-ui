@@ -33,6 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +61,6 @@ import io.github.dzhz.ui.adaptive.fullLineItem
 import io.github.dzhz.ui.adaptive.readableWidth
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
-import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.glass.GlassSideBar
 import io.github.dzhz.ui.glass.GlassSideBarWidth
@@ -140,7 +141,7 @@ private fun PageScaffoldDemo() {
         subtitle = tr("已备好 ${packed.size} / $count", "${packed.size} of $count ready"),
         scrollBehavior = bar,
         actions = {
-            GlassToolbarActionButton({ packed = (0 until count).toSet() }) { Icon(SoftIcons.DoneAll.outline, tr("全部备好", "Mark all ready")) }
+            GlassToolbarActionButton({ packed = (0 until count).toSet() }) { Icon(Icons.Default.DoneAll, tr("全部备好", "Mark all ready")) }
         },
         bottomBar = {
             Box(Modifier.fillMaxWidth().background(DzhzTheme.colors.page).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {

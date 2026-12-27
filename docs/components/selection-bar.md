@@ -19,8 +19,8 @@ AppSelectionBarHost(
     selecting = selecting,
     status = "已选 ${picked.size} 张",
     actions = listOf(
-        SelectionAction(Pick.Share, "分享", SoftIcons.Share.outline, enabled = picked.isNotEmpty()),
-        SelectionAction(Pick.Delete, "删除", SoftIcons.Trash.outline, enabled = picked.isNotEmpty()),
+        SelectionAction(Pick.Share, "分享", Icons.Default.Share, enabled = picked.isNotEmpty()),
+        SelectionAction(Pick.Delete, "删除", Icons.Default.Delete, enabled = picked.isNotEmpty()),
     ),
     onAction = { action -> run(action) },
 ) {

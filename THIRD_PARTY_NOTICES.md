@@ -5,7 +5,7 @@
 | 来源 | 许可证 | 用在哪 |
 | --- | --- | --- |
 | [ItosEO/COUI-Kit](https://github.com/ItosEO/COUI-Kit) | MPL 2.0 | `ui/glass/live`、`ui/glass/menu` 两个目录：材质、投影、跟手形变、指尖光、菜单、切换条、滚轮、月历，均有修改 |
-| [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) | Apache 2.0 | 导航作为依赖使用；默认的蓝和深浅灰、到头回弹的曲线、页面骨架的排法、平滑圆角的曲线、滑杆参数和刘海屏的让位照它的源码改写；`SoftIcons` 里部分图标参考它的图标构图，线条重新画过 |
+| [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) | Apache 2.0 | 导航作为依赖使用；默认的蓝和深浅灰、到头回弹的曲线、页面骨架的排法、平滑圆角的曲线、滑杆参数和刘海屏的让位照它的源码改写 |
 | [jordond/MaterialKolor](https://github.com/jordond/MaterialKolor) | MIT | 从一个颜色推出整套配色的算法，作为依赖使用 |
 | [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Apache 2.0（Copyright 2025 Kyant） | `ui/glass/base`（录背景层、跨平台着色器）取自它的 2.0.1 版并修改；玻璃底栏最初改自它的示例 |
 | [NEORUAA/Glasmio](https://github.com/NEORUAA/Glasmio) | Apache 2.0 | 圆角面板的几何、连续圆角的曲线、左滑操作 |

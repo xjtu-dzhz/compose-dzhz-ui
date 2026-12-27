@@ -66,7 +66,7 @@ ThemeReveal.change { dark = !dark }
 `Accents` 有九种点缀色，用来区分分类、图标：`Blue`、`Teal`、`Green`、`Purple`、`Rose`、`Amber`、`Slate`、`Cyan`、`Violet`。每种深浅各一份，写成字、画成图标都看得清。
 
 ```kotlin
-Icon(SoftIcons.Meal.outline, contentDescription = null, tint = Accents.Amber.color)
+Icon(Icons.Default.Restaurant, contentDescription = null, tint = Accents.Amber.color)
 ```
 
 `color` 按当前深浅取，只能在 `@Composable` 里用；别处用 `on(dark)`。九种一起列出来用 `Accents.all`。

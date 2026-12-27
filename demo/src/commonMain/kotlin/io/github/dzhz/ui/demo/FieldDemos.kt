@@ -2,7 +2,6 @@ package io.github.dzhz.ui.demo
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +73,7 @@ private fun SearchMorphDemo() = DemoColumn {
             Text(tr("照片", "Photos"), Modifier.weight(1f).yieldTo(morph), color = ink, style = DzhzTheme.type.large, fontWeight = FontWeight.SemiBold)
             SearchMorphButton(morph, { open = true })
             YieldTo(morph) {
-                GlassToolbarActionButton({}) { Icon(SoftIcons.Bell.outline, tr("通知", "Notifications"), Modifier.size(20.dp), tint = ink) }
+                GlassToolbarActionButton({}) { Icon(Icons.Default.Notifications, tr("通知", "Notifications"), Modifier.size(20.dp), tint = ink) }
             }
         }
         SearchMorphField(morph, open, query, { query = it }, { open = false; query = "" }, label = tr("搜索照片", "Search photos"))

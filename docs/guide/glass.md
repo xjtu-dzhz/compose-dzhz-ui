@@ -65,7 +65,7 @@ Box(Modifier.fillMaxSize()) {
 val shown by animateFloatAsState(if (visible) 1f else 0f)
 
 ProvideGlassHostTransform(scale = { 0.6f + 0.4f * shown }, alpha = { shown }) {
-    GlassToolbarActionButton({ add() }) { Icon(SoftIcons.Add.outline, "添加") }
+    GlassToolbarActionButton({ add() }) { Icon(Icons.Default.Add, "添加") }
 }
 ```
 

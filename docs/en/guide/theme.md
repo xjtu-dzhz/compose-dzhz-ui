@@ -66,7 +66,7 @@ To check for the dark theme, read `LocalIsDarkTheme.current` rather than `isSyst
 `Accents` has nine colors for telling categories and icons apart: `Blue`, `Teal`, `Green`, `Purple`, `Rose`, `Amber`, `Slate`, `Cyan` and `Violet`. Each has a light and a dark version that stays readable as text or an icon.
 
 ```kotlin
-Icon(SoftIcons.Meal.outline, contentDescription = null, tint = Accents.Amber.color)
+Icon(Icons.Default.Restaurant, contentDescription = null, tint = Accents.Amber.color)
 ```
 
 `color` follows the current theme and works only in a `@Composable`. Elsewhere, use `on(dark)`. `Accents.all` lists all nine.

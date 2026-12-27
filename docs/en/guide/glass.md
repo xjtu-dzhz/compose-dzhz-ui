@@ -65,7 +65,7 @@ To fade or scale the control as a whole, let the glass do it through `ProvideGla
 val shown by animateFloatAsState(if (visible) 1f else 0f)
 
 ProvideGlassHostTransform(scale = { 0.6f + 0.4f * shown }, alpha = { shown }) {
-    GlassToolbarActionButton({ add() }) { Icon(SoftIcons.Add.outline, "Add") }
+    GlassToolbarActionButton({ add() }) { Icon(Icons.Default.Add, "Add") }
 }
 ```
 

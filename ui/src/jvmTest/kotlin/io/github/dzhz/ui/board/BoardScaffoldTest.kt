@@ -1,6 +1,5 @@
 package io.github.dzhz.ui.board
 
-import io.github.dzhz.ui.controls.SoftIcons
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerButton
 import io.github.dzhz.ui.head.HeadState
@@ -9,6 +8,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -54,7 +55,7 @@ class BoardScaffoldTest {
 
     private fun row(id: String) = List(4) { BoardTile("$id/$it", "$id-$it", x = it % 2 * 2f, y = (it / 2).toFloat(), w = 2f, h = 1f) }
     private val faces = layout.groups.flatMap { it.tiles }.associate { tile ->
-        tile.faceKey to CardFace(tile.faceKey, SoftIcons.Add.outline, tile.faceKey, colors = CardColors.of(Color(0xFF2B76FF)), onClick = {})
+        tile.faceKey to CardFace(tile.faceKey, Icons.Default.Add, tile.faceKey, colors = CardColors.of(Color(0xFF2B76FF)), onClick = {})
     }
 
     private inner class Page(val scene: ImageComposeScene, val clock: TestDispatcher, val board: () -> BoardState, val timeout: () -> Long) {

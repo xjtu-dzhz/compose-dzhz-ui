@@ -14,9 +14,9 @@ order: 19
 
 ```kotlin
 Row {
-    AppTile(SoftIcons.Photo.duo, "相册", { openAlbums() }, Modifier.weight(1f))
-    AppTile(SoftIcons.Mail.duo, "收件箱", { openInbox() }, Modifier.weight(1f), badge = unread)
-    AppTile(SoftIcons.Folder.duo, "更多", { openMore() }, Modifier.weight(1f), inside = folder.map { MiniIcon(it.icon, it.color) })
+    AppTile(Icons.Default.Photo, "相册", { openAlbums() }, Modifier.weight(1f))
+    AppTile(Icons.Default.Email, "收件箱", { openInbox() }, Modifier.weight(1f), badge = unread)
+    AppTile(Icons.Default.Folder, "更多", { openMore() }, Modifier.weight(1f), inside = folder.map { MiniIcon(it.icon, it.color) })
 }
 ```
 

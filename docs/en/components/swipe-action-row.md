@@ -14,8 +14,8 @@ One action per side. Drag past 35% of the row width and release to run it; relea
 
 ```kotlin
 SwipeActionRow(
-    swipeLeft = SwipeSpec("Archive", SoftIcons.Archive.outline, green) { archive(mail) },
-    swipeRight = SwipeSpec("Mark read", SoftIcons.DoneAll.outline, blue, removesRow = false) { markRead(mail) },
+    swipeLeft = SwipeSpec("Archive", Icons.Default.Archive, green) { archive(mail) },
+    swipeRight = SwipeSpec("Mark read", Icons.Default.MarkEmailRead, blue, removesRow = false) { markRead(mail) },
 ) { MailRow(mail) }
 ```
 

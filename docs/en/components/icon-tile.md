@@ -13,7 +13,7 @@ The tinted icon at the start of a row or a card.
 ## Usage
 
 ```kotlin
-IconTile(SoftIcons.Map.duo, Accents.Teal.color)
+IconTile(Icons.Default.Map, Accents.Teal.color)
 IconTile(Accents.Violet.color, size = 56.dp) { Text("7") }
 ```
 

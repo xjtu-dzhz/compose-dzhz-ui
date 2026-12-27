@@ -16,7 +16,7 @@ order: 15
 
 ```kotlin
 Box(Modifier.size(48.dp), Alignment.Center) {
-    Icon(SoftIcons.Mail.outline, contentDescription = "邮件")
+    Icon(Icons.Default.Mail, contentDescription = "邮件")
     if (count > 0) CountBadge(count, Modifier.align(Alignment.TopEnd))
 }
 ```

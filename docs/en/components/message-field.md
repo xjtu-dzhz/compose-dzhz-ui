@@ -16,8 +16,8 @@ A message box that grows as the text gets longer.
 MessageField(
     text, { text = it }, "写点什么",
     above = if (file != null) ({ FileChip(file) }) else null,
-    leading = { AppIconButton(::pickFile) { Icon(SoftIcons.Add.outline, "附件") } },
-    trailing = { SendKey(SoftIcons.ArrowUp.outline, "发送", ::send, enabled = text.isNotBlank()) },
+    leading = { AppIconButton(::pickFile) { Icon(Icons.Default.Add, "附件") } },
+    trailing = { SendKey(Icons.Default.ArrowUpward, "发送", ::send, enabled = text.isNotBlank()) },
 )
 ```
 

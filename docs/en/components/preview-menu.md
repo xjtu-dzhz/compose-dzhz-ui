@@ -16,9 +16,9 @@ Long-press a row and it lifts off the list with a menu next to it. Without raisi
 val menu = rememberPreviewMenu()
 
 PreviewMenu(menu, containerColor = LayerColors.card) {
-    option("Share", icon = SoftIcons.Share.outline) { share() }
+    option("Share", icon = Icons.Default.Share) { share() }
     divider()
-    option("Delete", icon = SoftIcons.Trash.outline, danger = true) { delete() }
+    option("Delete", icon = Icons.Default.Delete, danger = true) { delete() }
 }
 Row(Modifier.previewMenuAnchor(menu).appCombinedClickable(onLongClick = menu::open) { openItem() }) { … }
 ```

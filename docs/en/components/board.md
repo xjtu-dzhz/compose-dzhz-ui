@@ -25,12 +25,12 @@ val default = BoardLayout(
 )
 val faces = mapOf(
     "weather" to CardFace(
-        "weather", SoftIcons.Sun.duo, "Weather",
+        "weather", Icons.Default.WbSunny, "Weather",
         colors = CardColors.of(Color(0xFFE8912D)), onClick = { openWeather() },
         stat = "23°", statDetail = "Sunny", lines = listOf(CardLine("Tomorrow", detail = "19° / 26°")),
     ),
     "bill" to CardFace(
-        "bill", SoftIcons.Wallet.duo, "Spending",
+        "bill", Icons.Default.AccountBalanceWallet, "Spending",
         colors = CardColors.of(Color(0xFF1F9D6B)), onClick = { openBill() }, stat = "$182",
     ),
 )

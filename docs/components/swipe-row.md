@@ -18,8 +18,8 @@ val rows = rememberSwipeRowsState()
 for (todo in todos) key(todo.id) {
     SwipeRow(
         actions = listOf(
-            SwipeAction("删除", SoftIcons.Trash.outline, danger = true) { remove(todo) },
-            SwipeAction("置顶", SoftIcons.Pushpin.outline) { pin(todo) },
+            SwipeAction("删除", Icons.Default.Delete, danger = true) { remove(todo) },
+            SwipeAction("置顶", Icons.Default.PushPin) { pin(todo) },
         ),
         state = rows,
     ) { TodoRow(todo) }

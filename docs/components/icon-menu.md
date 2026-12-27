@@ -16,14 +16,14 @@ order: 4
 var open by remember { mutableStateOf(false) }
 
 PageScaffold("文件", actions = {
-    GlassIconMenu(open, { open = it }, icon = { Icon(SoftIcons.MoreVertical.outline, "更多") }) {
-        option("新建", icon = SoftIcons.Add.outline) { create() }
+    GlassIconMenu(open, { open = it }, icon = { Icon(Icons.Default.MoreVert, "更多") }) {
+        option("新建", icon = Icons.Default.Add) { create() }
         submenu("排序方式", summary = sortName) {
             option("名称", selected = byName) { byName = true }
             option("大小", selected = !byName) { byName = false }
         }
         divider()
-        option("清空", icon = SoftIcons.Trash.outline, danger = true) { clear() }
+        option("清空", icon = Icons.Default.Delete, danger = true) { clear() }
     }
 }) { … }
 ```

@@ -15,7 +15,7 @@ One entry in an inbox, with source, time, title and note.
 ```kotlin
 MessageRow(
     title = "周六的船票已出票", source = "行程", time = "刚刚",
-    icon = SoftIcons.Map.outline, color = Accents.Teal.color,
+    icon = Icons.Default.Map, color = Accents.Teal.color,
     onClick = { open(message) }, unread = !message.read, done = message.done,
 )
 ```

@@ -2,7 +2,6 @@ package io.github.dzhz.ui.demo
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
-import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +21,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -70,10 +74,10 @@ internal fun PlaceName(place: DemoPlace) = Column {
 internal class DemoTab(val zh: String, val en: String, val icon: ImageVector)
 
 internal val DemoTabs = listOf(
-    DemoTab("行程", "Trips", SoftIcons.Map.outline),
-    DemoTab("照片", "Photos", SoftIcons.Photo.outline),
-    DemoTab("账单", "Bills", SoftIcons.Receipt.outline),
-    DemoTab("我的", "Me", SoftIcons.Person.outline),
+    DemoTab("行程", "Trips", Icons.Default.Map),
+    DemoTab("照片", "Photos", Icons.Default.Photo),
+    DemoTab("账单", "Bills", Icons.Default.Receipt),
+    DemoTab("我的", "Me", Icons.Default.Person),
 )
 
 @Composable

@@ -23,6 +23,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Park
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -66,7 +79,6 @@ import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.controls.LetterIndex
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.ChoiceTile
-import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.controls.rememberChoiceState
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -202,8 +214,8 @@ private fun ChipDemo() = DemoColumn(18.dp) {
     val coffee = tr("喝咖啡", "Get coffee")
     val ride = tr("骑车", "Ride a bike")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PillButton(park, { plan = park }, small = true, icon = SoftIcons.Tree.outline)
-        PillButton(coffee, { plan = coffee }, small = true, icon = SoftIcons.Cup.outline)
+        PillButton(park, { plan = park }, small = true, icon = Icons.Default.Park)
+        PillButton(coffee, { plan = coffee }, small = true, icon = Icons.Default.LocalCafe)
         PillButton(ride, { plan = ride }, small = true)
     }
     Text(plan.ifEmpty { tr("点一个建议", "Tap a suggestion") }, color = DzhzTheme.colors.muted, fontSize = TextSizes.Small)
@@ -364,9 +376,9 @@ private fun LetterIndexDemo() {
 private fun CountBadgeDemo() = DemoColumn(24.dp) {
     var mails by remember { mutableIntStateOf(8) }
     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-        BadgedIcon(SoftIcons.Mail.outline, mails)
-        BadgedIcon(SoftIcons.Bag.outline, 3, Accents.Rose.color)
-        BadgedIcon(SoftIcons.Chats.outline, 128, Accents.Teal.color)
+        BadgedIcon(Icons.Default.Mail, mails)
+        BadgedIcon(Icons.Default.ShoppingCart, 3, Accents.Rose.color)
+        BadgedIcon(Icons.Default.Forum, 128, Accents.Teal.color)
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         PillButton(tr("来一封信", "New mail"), { mails++ }, Modifier.weight(1f))
@@ -405,10 +417,10 @@ private fun FloatingToolsDemo() = DemoColumn {
         }
         FloatingTools(
             listOf(
-                FloatingTool(SoftIcons.Layers.outline, tr("绿地", "Parks"), on = parks) { parks = !parks },
-                FloatingTool(SoftIcons.Traffic.outline, tr("路况", "Traffic"), on = traffic, tint = busy) { traffic = !traffic },
-                FloatingTool(SoftIcons.Locate.outline, tr("定位", "Locate"), busy = locating) { locating = true },
-                FloatingTool(SoftIcons.Bell.outline, tr("提醒", "Alerts"), dot = unread) { unread = false },
+                FloatingTool(Icons.Default.Layers, tr("绿地", "Parks"), on = parks) { parks = !parks },
+                FloatingTool(Icons.Default.Traffic, tr("路况", "Traffic"), on = traffic, tint = busy) { traffic = !traffic },
+                FloatingTool(Icons.Default.MyLocation, tr("定位", "Locate"), busy = locating) { locating = true },
+                FloatingTool(Icons.Default.Notifications, tr("提醒", "Alerts"), dot = unread) { unread = false },
             ),
             Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), vertical = true,
         )
@@ -423,7 +435,7 @@ private fun FloatingToolsDemo() = DemoColumn {
                     .toggleable(i in picked, role = Role.Checkbox) { picked = if (it) picked + i else picked - i }.padding(6.dp),
             ) {
                 AppCheckbox(i in picked, null, Modifier.align(Alignment.TopEnd))
-                if (i in starred) Icon(SoftIcons.Star.solid, tr("已收藏", "Starred"), Modifier.align(Alignment.BottomStart).size(18.dp), accent.color)
+                if (i in starred) Icon(Icons.Default.Star, tr("已收藏", "Starred"), Modifier.align(Alignment.BottomStart).size(18.dp), accent.color)
             }
         }
     }
@@ -431,10 +443,10 @@ private fun FloatingToolsDemo() = DemoColumn {
     Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) {
         FloatingTools(
             listOfNotNull(
-                FloatingTool(SoftIcons.Share.outline, tr("分享", "Share")) {},
+                FloatingTool(Icons.Default.Share, tr("分享", "Share")) {},
                 if (one == null) null
-                else FloatingTool(SoftIcons.Star.outline, tr("收藏", "Star"), on = one in starred) { starred = if (one in starred) starred - one else starred + one },
-                FloatingTool(SoftIcons.Close.outline, tr("取消选择", "Clear selection")) { picked = emptySet() },
+                else FloatingTool(Icons.Default.Star, tr("收藏", "Star"), on = one in starred) { starred = if (one in starred) starred - one else starred + one },
+                FloatingTool(Icons.Default.Close, tr("取消选择", "Clear selection")) { picked = emptySet() },
             ),
             visible = picked.isNotEmpty(), title = tr("已选 ${picked.size} 张", "${picked.size} selected"),
         )

@@ -46,7 +46,7 @@ AppDropdownMenu(open, { open = false }) {
     submenu("Group by", summary = groupName) {
         option("Category", selected = true) { groupBy(Category) }
     }
-    option("Copy total", icon = SoftIcons.Copy.outline) { copy() }
+    option("Copy total", icon = Icons.Default.ContentCopy) { copy() }
 }
 ```
 
