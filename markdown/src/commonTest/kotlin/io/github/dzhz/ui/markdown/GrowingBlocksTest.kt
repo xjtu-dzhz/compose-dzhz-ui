@@ -63,6 +63,23 @@ class GrowingBlocksTest {
         )
     }
 
+    @Test fun aShorterOrAnnotatedFenceIsCodeUntilTheMatchingClose() {
+        val samples = listOf(
+            "````\n```\n````\n\n正文\n```",
+            "~~~~kotlin\n~~~\n~~~~text\n\n正文\n~~~~~  \n\n末尾",
+            "```kotlin\n```text\n\n正文\n````\n",
+        )
+        assertEquals(MdBlock.Code("```", ""), parseBlocks(samples.first()).first())
+        for (sample in samples) {
+            val parser = GrowingBlocks(parseMath = true)
+            for (end in 1..sample.length) {
+                val prefix = sample.take(end)
+                assertEquals(parseBlocks(prefix), parser.parse(prefix), prefix)
+            }
+            assertEquals(parseBasicBlocks(sample, true), parseBlocks(sample))
+        }
+    }
+
     @Test fun blankLineInLongFenceDoesNotCommitPartialCode() {
         for (fence in listOf("~~~", "````")) {
             val parser = GrowingBlocks(parseMath = true)
