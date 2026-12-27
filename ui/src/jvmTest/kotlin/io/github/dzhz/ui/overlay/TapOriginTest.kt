@@ -4,6 +4,7 @@ import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
+import io.github.dzhz.ui.lists.CoverCard
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -60,5 +63,31 @@ class TapOriginTest {
     @Test fun canBeTurnedOff() = scene(ElementAnchor.None, { show = true }) {
         advance(60)
         assertEquals(1f, assertNotNull(tapped).presence)
+    }
+
+    @Test fun movieCoverReturnsAfterClosing() = cover(reduced = false)
+
+    @Test fun reducedMotionKeepsTheCoverInPlace() = cover(reduced = true)
+
+    private fun cover(reduced: Boolean) = InputScene.run(InputProfile.Touch, {
+        CompositionLocalProvider(LocalReducedEffects provides reduced) {
+            OverlayHost {
+                host = rememberOverlayHost()
+                CoverCard("末班车", { tapped = host?.tapped; show = true }, background = {})
+                RoundDialog(show, { show = false }, "末班车") { Text("还没排片") }
+            }
+        }
+    }) {
+        advance(200)
+        val at = assertNotNull(find("末班车"))
+        touchDown(at); advance(60); touchUp(at)
+        advance(80)
+        assertEquals(if (reduced) 1f else 0f, assertNotNull(tapped).presence)
+        advance(1200)
+        assertNotNull(find("还没排片"))
+        show = false
+        advance(1200)
+        assertEquals(1f, tapped?.presence)
+        assertNull(find("还没排片"))
     }
 }

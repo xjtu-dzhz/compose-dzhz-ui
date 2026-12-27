@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.motion.RollText
 import io.github.dzhz.ui.motion.pressScale
 import io.github.dzhz.ui.overlay.rememberTapOrigin
+import io.github.dzhz.ui.overlay.rememberMorphSharedText
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.surface.RimTouch
@@ -70,6 +71,7 @@ fun CoverCard(
     val touch = rememberRimTouch()
     val source = remember { MutableInteractionSource() }
     val origin = rememberTapOrigin(Corners.Card)
+    val shared = rememberMorphSharedText(origin.anchor)
     Box(
         modifier.pressScale(source, 0.98f).then(origin.modifier).fillMaxWidth().heightIn(min = 104.dp).clip(ContinuousRoundedShape(Corners.Card)).background(LayerColors.card)
             .trackRimTouch(touch, true).clickable(source, null, role = Role.Button, onClick = origin.wrap(onClick)),
@@ -78,7 +80,7 @@ fun CoverCard(
         CompositionLocalProvider(LocalCoverTouch provides touch) { Box(Modifier.matchParentSize(), content = background) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                Text(title, fontSize = TextSizes.Large, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, shared.modifier, fontSize = TextSizes.Large, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, onTextLayout = shared.onTextLayout)
                 if (note.isNotBlank()) Text(note, color = scheme.ink.copy(alpha = 0.66f), style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (figure.isNotBlank()) RollText(figure, fontSize = 32.sp, fontWeight = FontWeight.Medium)

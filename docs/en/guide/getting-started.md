@@ -239,3 +239,13 @@ ProvideOhosWindow(windowId) {
 For Compose haptics, declare `ohos.permission.VIBRATE` in `module.json5`. On API 19 and later, the demo checks for vibrators. When the list is empty, the host supplies a no-op `LocalHapticFeedback` outside `ProvideOhosWindow` so the emulator skips vibration requests.
 
 Status bar icons follow the theme, with a temporary light override for dark headers. `KeepScreenOn(true)` pauses in the background and releases the request when its last owner leaves. Apps with their own window implementation can continue to supply `LocalSkikoWindow`.
+
+### In-app transitions
+
+Compose draws both pages and the transition. Call `rememberZoomOrigin` and place `zoom.modifier` after the outer padding and before the background. Call `zoom.open(route) { push(route) }` on tap. In `push`, call `ExpandOrigins.onPush` before adding the route to the stack. On return, `PageHost` locates the original card. Nested hosts share one overlay. See `ShowApp.kt` and `PageDemos.kt`.
+
+For a full-width header at the top of the destination, use `rememberHeaderZoomOrigin(shape, height)` as in the album in `TripPage.kt`. Pass the destination header height and draw the cover using progress from the card (0) to the header (1). The cover fades once the image and title align.
+
+A `RoundDialog` opened directly from a cover card or timetable cell shares its origin and title. Dialogs opened later or without an origin appear in the center.
+
+See `WindowMotion.ets` and `Main.ohos.kt` for providing `LocalWindowCornerRadiusPx` and `LocalReducedEffects` outside the theme. On API 23 and later, the host monitors the window, display and system reduced motion setting. Only full-screen windows use the physical display radius in pixels. Use zero in split screen, on older versions and when the radius is unavailable. Reduced motion skips card expansion and dialog morphing. These transitions run within the app and require no cross-app protocol.

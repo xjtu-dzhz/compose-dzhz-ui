@@ -690,7 +690,7 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         }
         val winWidth = window.width.coerceAtLeast(1f)
         val winHeight = window.height.coerceAtLeast(1f)
-        val s = maxOf(winWidth / full.width, winHeight / full.height).coerceIn(0.05f, 1.06f)
+        val s = CardZoom.pageScale(window, full)
 
         // 页面左上角贴着窗口左上角；以左上角为轴缩放，窗口长大时页面跟着长。
         transformOrigin = TransformOrigin(0f, 0f)

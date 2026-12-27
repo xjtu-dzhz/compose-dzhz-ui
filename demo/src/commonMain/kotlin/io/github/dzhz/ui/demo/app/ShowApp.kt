@@ -97,7 +97,7 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme()) {
     val look = remember { ShowLook(english) }
     DzhzTheme(dark = when (look.night) { 1 -> false; 2 -> true; else -> dark }, seed = look.seed) {
         DemoLocale(look.english) {
-            CompositionLocalProvider(LocalReducedEffects provides look.calm) {
+            CompositionLocalProvider(LocalReducedEffects provides (look.calm || LocalReducedEffects.current)) {
                 GlassWindow(glassEffectsSupported) { ShowPages(look) }
             }
         }

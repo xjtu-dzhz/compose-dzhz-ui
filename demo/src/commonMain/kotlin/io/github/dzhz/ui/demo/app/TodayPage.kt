@@ -75,6 +75,8 @@ import io.github.dzhz.ui.media.TouchChart
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.BannerHost
 import io.github.dzhz.ui.overlay.BannerState
+import io.github.dzhz.ui.overlay.DialogButtons
+import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -159,6 +161,7 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
 @Composable
 internal fun FacePage(key: String, onBack: () -> Unit) {
     val face = lifeFaces(emptySet(), 3, {}, {}, {}).getValue(key)
+    var showing by rememberSaveable(key) { mutableIntStateOf(-1) }
     val tint = face.colors.tint(LocalIsDarkTheme.current)
     val bar = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(face.title, onBack = onBack, scrollBehavior = bar) { padding ->
@@ -181,12 +184,18 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
                 "bill" -> item { Spending() }
                 "steps", "weather" -> item { Week(key == "steps", tint) }
                 "light" -> item { Lights() }
-                "book", "movie" -> items(3) { i -> CoverCard(face.lines.getOrNull(i)?.text ?: listOf(tr("海边的夏天", "Summer by the Sea"), tr("山里来信", "Letters from the Hills"), tr("末班车", "The Last Train"))[i], {}, Modifier.fillMaxWidth().height(120.dp)) }
+                "movie" -> items(face.lines.size) { i ->
+                    CoverCard(face.lines[i].text, { showing = i }, Modifier.fillMaxWidth().height(120.dp))
+                }
+                "book" -> items(3) { i -> CoverCard(listOf(tr("海边的夏天", "Summer by the Sea"), tr("山里来信", "Letters from the Hills"), tr("末班车", "The Last Train"))[i], {}, Modifier.fillMaxWidth().height(120.dp)) }
                 else -> if (face.lines.isNotEmpty()) item {
                     SolidCard(Modifier.fillMaxWidth()) { for (line in face.lines) ListRow(line.text, trailing = { Text(line.detail.orEmpty(), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }) }
                 }
             }
         }
+    }
+    RoundDialog(face.lines.getOrNull(showing), { showing = -1 }, title = { it.text }, summary = { it.detail }) {
+        DialogButtons(tr("好", "OK"), { showing = -1 })
     }
 }
 

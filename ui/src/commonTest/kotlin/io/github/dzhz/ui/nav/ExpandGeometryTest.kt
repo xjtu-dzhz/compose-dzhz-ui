@@ -7,6 +7,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ExpandGeometryTest {
+    @Test
+    fun headerOnlyFadesWhenAlignedWithThePage() {
+        assertEquals(0f, CardZoom.headerProgress(0f))
+        assertEquals(1f, CardZoom.headerAlpha(0f))
+        assertEquals(0f, CardZoom.headerAlpha(1f))
+        for (step in 0..1000) {
+            val grown = step / 1000f
+            if (CardZoom.headerAlpha(grown) < 1f) {
+                assertEquals(1f, CardZoom.headerProgress(grown))
+                assertEquals(1f, CardZoom.pageAlpha(grown, popping = false))
+                assertEquals(1f, CardZoom.pageAlpha(grown, popping = true))
+            }
+        }
+    }
+
     private val full = Size(1080f, 2400f)
     private val sources = listOf(
         Rect(32f, 240f, 252f, 460f),

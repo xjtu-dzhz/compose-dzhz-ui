@@ -3,6 +3,7 @@ import { deviceInfo } from '@kit.BasicServicesKit'
 import { vibrator } from '@kit.SensorServiceKit'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import native from 'libentry.so'
+import { WindowMotion } from './WindowMotion'
 
 // 部分模拟器提供振动服务，但没有振动器。API 19 之前仍由系统处理。
 function hasVibrator(): boolean {
@@ -24,17 +25,26 @@ function hasVibrator(): boolean {
 @Component
 struct Index {
   private controller?: ArkUIViewController
+  private motion: WindowMotion = new WindowMotion()
 
   aboutToAppear(): void {
     // 读不到 ID 时，常亮请求会因查不到窗口而跳过，Compose 仍可启动。
     let windowId = -1
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext
-      windowId = context.windowStage.getMainWindowSync().getWindowProperties().id
+      const win = context.windowStage.getMainWindowSync()
+      windowId = win.getWindowProperties().id
+      this.motion.start(win, (cornerPx: number, reduced: boolean) => {
+        native.updateWindowMotion(windowId, cornerPx, reduced)
+      })
     } catch (e) {
       console.warn(`getWindowProperties: ${e}`)
     }
     this.controller = native.create(windowId, hasVibrator())
+  }
+
+  aboutToDisappear(): void {
+    this.motion.stop()
   }
 
   build() {

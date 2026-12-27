@@ -237,3 +237,13 @@ ProvideOhosWindow(windowId) {
 触感使用 Compose 的系统反馈，应用需在 `module.json5` 声明 `ohos.permission.VIBRATE`。展示应用在 API 19 及以上检查振动器列表。没有振动器时，宿主在 `ProvideOhosWindow` 外提供空的 `LocalHapticFeedback`，避免模拟器反复请求振动。
 
 状态栏图标随主题变化，深色头图可以临时申请浅色图标。`KeepScreenOn(true)` 在窗口退到后台时暂停，最后一个使用者离开后释放。已有窗口实现的应用可继续传入 `LocalSkikoWindow`。
+
+### 应用内一镜到底
+
+页面与转场都由 Compose 绘制。卡片打开详情用 `rememberZoomOrigin`，把 `zoom.modifier` 放在外边距之后、背景之前。点击时调用 `zoom.open(route) { push(route) }`，在 `push` 中先调用 `ExpandOrigins.onPush` 再压栈。返回时 `PageHost` 会找到原卡片。嵌套导航只在最外层绘制一次，见 `ShowApp.kt` 和 `PageDemos.kt`。
+
+如果卡片展开后是贴着页面顶部的通栏头图，可像 `TripPage.kt` 里的相册一样使用 `rememberHeaderZoomOrigin(shape, height)`。传入详情头图的高度，让封面按进度从卡片样式（0）过渡到头图样式（1）。两边的图案和标题对齐后再淡出封面。
+
+从封面或周表格子直接打开 `RoundDialog` 时，弹窗会沿用点击位置和共享标题。异步打开或没有可用起点时，弹窗在中间出现。
+
+鸿蒙宿主可参考 `WindowMotion.ets` 和 `Main.ohos.kt`，在主题外提供 `LocalWindowCornerRadiusPx` 和 `LocalReducedEffects`。API 23 起监听窗口、显示屏和系统减弱动画设置。只有全屏窗口使用屏幕物理圆角（像素），分屏、旧系统或读取失败时传 0。减弱动效时跳过从卡片放大和弹窗变形。此方案仅用于应用内，不依赖跨应用共享元素协议。

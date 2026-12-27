@@ -12,6 +12,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -25,12 +26,16 @@ import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.page.PageSignal
 import io.github.dzhz.ui.page.excludeFromPageText
+import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.surface.LayerColors
 import kotlin.reflect.KClass
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
+
+// 锚点在根布局坐标系里。嵌套导航共用最外层的画面和时钟，不能各自推进同一次转场。
+private val LocalHasExpandOverlay = staticCompositionLocalOf { false }
 
 /**
  * 整个应用的页面：栈底一页用 [rootPage] 登记，其余用 [page]。从卡片、圆钮打开的页从那一块长大，返回收回去；
@@ -47,14 +52,17 @@ fun PageHost(
     backStack: PageStack,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    screenCornerPx: Float = 0f,
+    screenCornerPx: Float = LocalWindowCornerRadiusPx.current,
     canSwipeBack: () -> Boolean = { true },
     pages: PageEntries.(expand: (KClass<out PageRoute>) -> PageTransition) -> Unit,
 ) {
     val expand = rememberExpandTransitions(screenCornerPx)
     Box(modifier.fillMaxSize().swipeBack { backStack.size > 1 && canSwipeBack() }) {
-        NavDisplay(backStack = backStack, onBack = onBack) { pages(expand) }
-        ExpandOverlay(screenCornerPx)
+        val nested = LocalHasExpandOverlay.current
+        CompositionLocalProvider(LocalHasExpandOverlay provides true) {
+            NavDisplay(backStack = backStack, onBack = onBack) { pages(expand) }
+        }
+        if (!nested) ExpandOverlay(screenCornerPx)
     }
 }
 

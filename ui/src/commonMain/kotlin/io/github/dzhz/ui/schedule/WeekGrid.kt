@@ -74,6 +74,7 @@ import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.overlay.LocalMorphViewport
 import io.github.dzhz.ui.overlay.morphViewport
 import io.github.dzhz.ui.overlay.rememberMorphViewport
+import io.github.dzhz.ui.overlay.rememberTapOrigin
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.CompactTypography
@@ -307,9 +308,10 @@ internal fun clockText(minute: Int): String = "${(minute / 60).toString().padSta
 @Composable
 private fun GhostCell(item: WeekItem, modifier: Modifier, onClick: () -> Unit) {
     val ink = pageMutedColor
+    val origin = rememberTapOrigin(Corners.Menu)
     Column(
-        modifier.clip(ContinuousRoundedShape(Corners.Menu)).background(overWallpaper(DzhzTheme.colors.muted.copy(alpha = 0.10f)))
-            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(sink = false), role = Role.Button, onClick = onClick).padding(horizontal = 7.dp, vertical = 8.dp),
+        modifier.then(origin.modifier).clip(ContinuousRoundedShape(Corners.Menu)).background(overWallpaper(DzhzTheme.colors.muted.copy(alpha = 0.10f)))
+            .clickable(remember { MutableInteractionSource() }, appSinkFeedback(sink = false), role = Role.Button, onClick = origin.wrap(onClick)).padding(horizontal = 7.dp, vertical = 8.dp),
     ) {
         Small(item.title, ink, lines = 4, align = TextAlign.Start)
         if (item.note.isNotBlank()) Small(item.note, ink, lines = 2, align = TextAlign.Start)

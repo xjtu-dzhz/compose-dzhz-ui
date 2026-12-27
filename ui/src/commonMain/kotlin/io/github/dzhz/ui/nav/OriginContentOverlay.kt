@@ -63,6 +63,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
     }
     val origin = transition.origin
     val snapshot = origin.snapshot ?: return
+    val headerHeight = origin.source?.headerHeight
     if (ButtonZoom.isCircle(origin)) {
         ButtonMorph(transition, origin.surface ?: remember(origin) { RecordedSurface(snapshot) }, screenCornerPx, windowColor)
         return
@@ -81,6 +82,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             // 「藏叠加层」和「放原卡」都在绘制阶段读同一个 ending，同一帧生效
             // 返回接近原位时真卡片接手，替身在它上面淡掉（见 ExpandOrigins.follow）
             alpha = if (transition.ending || !transition.overlayReady) 0f
+            else if (headerHeight != null) CardZoom.headerAlpha(grown) * transition.standIn
             else CardZoom.veilAlpha(transition.grown, transition.popping) * transition.standIn
         }
             // 窗口比卡片长得快：多出来的部分用页面底色填上。
@@ -99,6 +101,27 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
                 if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
             },
     ) {
+        if (headerHeight != null) {
+            // 与详情页共用左上角和缩放。交接时两边用同样的像素尺寸排版，避免文字跳动。
+            snapshot(
+                Modifier.layout { measurable, _ ->
+                    val window = transition.window
+                    val progress = CardZoom.headerProgress(transition.grown)
+                    val scale = lerp(1f, CardZoom.pageScale(window, transition.full), progress)
+                    val width = (window.width / scale).roundToInt().coerceAtLeast(1)
+                    val height = lerp(window.height / scale, headerHeight.toPx(), progress).roundToInt().coerceAtLeast(1)
+                    val cover = measurable.measure(Constraints.fixed(width, height))
+                    layout(width, height) {
+                        cover.placeWithLayer(0, 0) {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    }
+                },
+            )
+            return@Box
+        }
         if (origin.recorded) {
             RecordedPicture(transition, snapshot)
             return@Box

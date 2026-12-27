@@ -14,6 +14,14 @@ import kotlin.math.tanh
  * 窗口怎么动见 [CardMotion]。
  */
 object CardZoom {
+    // 先让封面和头图的画面完全重合，再淡出封面，避免地名、图案在两处同时可见。
+    private const val HEADER_JOIN = 0.36f
+    internal fun headerProgress(grown: Float): Float = smooth(grown / HEADER_JOIN)
+    internal fun headerAlpha(grown: Float): Float = 1f - smoother((grown - HEADER_JOIN) / 0.22f)
+
+    internal fun pageScale(window: Rect, full: Size): Float =
+        maxOf(window.width.coerceAtLeast(1f) / full.width, window.height.coerceAtLeast(1f) / full.height).coerceIn(0.05f, 1.06f)
+
     // 卡面始终铺满窗口、跟着窗口一起长大或缩回，和下面的页面交叉淡化。
     // 打开：长到一成就开始露页面，六成时卡面已退完。返回：缩到四成以下卡面才浮出来，到原位时已全是卡片。
 

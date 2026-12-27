@@ -5,16 +5,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.page.PageSignal
+import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 
 /** 页面外壳：转场途中的页不接触摸，被盖住的页算看不见。 */
@@ -40,6 +48,71 @@ class PageHostTest {
     }, { advance(200); test() })
 
     private fun InputScene.tap() { touchDown(Offset(200f, 400f)); touchUp(Offset(200f, 400f)) }
+
+    @Test fun nestedHostDrawsOneCoverAndHandsItBack() {
+        val outer = navBackStackOf(TestPage.Main)
+        var covers = 0
+        var launch: (() -> Unit)? = null
+        val corner = mutableStateOf(42f)
+        InputScene.run(InputProfile.Touch, {
+            CompositionLocalProvider(LocalWindowCornerRadiusPx provides corner.value) {
+                PageHost(outer, {}) {
+                    rootPage<TestPage.Main>(outer) {
+                        PageHost(stack, { stack.removeAt(stack.lastIndex) }) { expand ->
+                            rootPage<TestPage.Main>(stack) {
+                                val origin = rememberHeaderZoomOrigin(RoundedCornerShape(26.dp), 320.dp) { modifier, _ ->
+                                    DisposableEffect(Unit) {
+                                        covers++
+                                        onDispose { covers-- }
+                                    }
+                                    Box(modifier)
+                                }
+                                Box(Modifier.size(160.dp).then(origin.modifier))
+                                launch = { origin.open(TestPage.Library) { open(TestPage.Library) } }
+                            }
+                            page<TestPage.Library>(expand(TestPage.Library::class)) { Box(Modifier.fillMaxSize()) }
+                        }
+                    }
+                }
+            }
+        }) {
+            advance(200)
+            assertNotNull(launch)()
+            advance(96)
+            assertEquals(1, covers)
+            advance(1500)
+            corner.value = 0f
+            advance(100)
+            assertEquals(2, stack.size)
+            stack.removeAt(stack.lastIndex)
+            advance(96)
+            assertEquals(1, covers)
+            advance(1500)
+            assertEquals(0, covers)
+            assertNull(ExpandOrigins.contentTransition.value)
+        }
+    }
+
+    @Test fun reducedMotionSkipsTheOriginButStillOpensThePage() {
+        val reduced = mutableStateOf(true)
+        lateinit var origin: ZoomOrigin
+        InputScene.run(InputProfile.Touch, {
+            CompositionLocalProvider(LocalReducedEffects provides reduced.value) {
+                origin = rememberZoomOrigin(18.dp)
+                Box(Modifier.size(120.dp).then(origin.modifier))
+            }
+        }) {
+            advance(100)
+            origin.open(TestPage.Library) { open(TestPage.Library) }
+            assertEquals(2, stack.size)
+            assertNull(ExpandOrigins.originOf(TestPage.Library::class))
+            stack.removeAt(stack.lastIndex)
+            reduced.value = false
+            advance(100)
+            origin.open(TestPage.Library) { open(TestPage.Library) }
+            assertNotNull(ExpandOrigins.originOf(TestPage.Library::class))
+        }
+    }
 
     @Test fun pagesInMotionTakeNoTouches() = scene {
         open(TestPage.Library)

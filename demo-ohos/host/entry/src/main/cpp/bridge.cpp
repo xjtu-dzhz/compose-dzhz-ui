@@ -17,12 +17,32 @@ napi_value create(napi_env env, napi_callback_info info) {
     return reinterpret_cast<napi_value>(MainArkUIViewController(env, windowId, hasVibrator));
 }
 
+napi_value updateWindowMotion(napi_env env, napi_callback_info info) {
+    size_t count = 3;
+    napi_value args[3];
+    int32_t windowId;
+    double cornerPx;
+    bool reduced;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        napi_get_value_int32(env, args[0], &windowId) != napi_ok ||
+        napi_get_value_double(env, args[1], &cornerPx) != napi_ok ||
+        napi_get_value_bool(env, args[2], &reduced) != napi_ok) {
+        napi_throw_type_error(env, nullptr, "Expected a window ID, corner radius and reduced motion flag");
+        return nullptr;
+    }
+    UpdateWindowMotion(windowId, static_cast<float>(cornerPx), reduced);
+    napi_value result;
+    napi_get_undefined(env, &result);
+    return result;
+}
+
 napi_value init(napi_env env, napi_value exports) {
     androidx_compose_ui_arkui_init(env, exports);
     napi_property_descriptor methods[] = {
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"updateWindowMotion", nullptr, updateWindowMotion, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
-    napi_define_properties(env, exports, 1, methods);
+    napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
     return exports;
 }
 

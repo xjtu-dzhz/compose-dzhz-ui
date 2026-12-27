@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -94,7 +95,7 @@ fun RoundDialog(
     val growth = remember { ElementGrowth() }
     // 没指定从哪儿长出来，就是刚点的那个按钮（见 TapOrigin）；只在打开那一刻认一次
     val tapped = remember { Snapshot.withoutReadObservation { host?.tapped } }
-    val origin = if (anchor === ElementAnchor.None) null else anchor ?: tapped
+    val origin = if (anchor === ElementAnchor.None || LocalReducedEffects.current) null else anchor ?: tapped
     val source by rememberUpdatedState(origin)
     // 只在打开那一刻定，开着的时候不换：画在哪个窗口、从哪儿出来。不订阅元素位置，它每次排版都在变
     val ownWindow = remember { host == null || host.sheets.anyWindowOpen }
