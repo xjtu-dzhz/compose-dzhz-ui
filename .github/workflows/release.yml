@@ -108,19 +108,21 @@ jobs:
 
   ios:
     needs: version
-    runs-on: macos-26 # macos-latest 常常排不到
-    timeout-minutes: 60
+    runs-on: macos-15 # macos-latest 常常排不到
+    timeout-minutes: 150
     env:
+      NAME: ${{ needs.version.outputs.name }}
       OUT: dzhz-ui-${{ needs.version.outputs.name }}-ios-unsigned.ipa
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21, cache: gradle }
-      # 机器只有 7 GB 内存：堆之外要留地方，Kotlin 那一半也只能用 Debug 链接（Release 链接 90 分钟都出不来）
+      # 机器只有 7 GB 内存，整程序优化放在 4g 的堆里会一直回收，90 分钟都编不完；给到 6g 约 40 分钟。
+      # 别为了快去关优化步骤：界面代码会被整块删掉，而且不报错
       - name: 准备
         run: |
           mkdir -p ~/.gradle
-          printf 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8\norg.gradle.workers.max=2\n' >> ~/.gradle/gradle.properties
+          printf 'org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8\norg.gradle.workers.max=2\n' >> ~/.gradle/gradle.properties
           chmod +x gradlew
           brew install xcodegen
       - name: 编译
@@ -130,14 +132,14 @@ jobs:
           xcodegen
           xcodebuild -project DzhzDemo.xcodeproj -scheme DzhzDemo -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            KOTLIN_FRAMEWORK_BUILD_TYPE=debug \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO build | tee xcode.log
+            MARKETING_VERSION="${NAME%%-*}" CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO build | tee xcode.log
       - name: 打成 ipa
         run: |
           mkdir -p ipa/Payload
           cp -R demo-ios/build/Build/Products/Release-iphoneos/DzhzDemo.app ipa/Payload/
           codesign --force --sign - ipa/Payload/DzhzDemo.app
           (cd ipa && ditto -c -k --keepParent Payload "../$OUT")
+          python3 demo-ios/verify.py "$OUT" "${NAME%%-*}"
       - uses: actions/upload-artifact@v7
         with: { name: app-ios, path: "${{ env.OUT }}" }
 

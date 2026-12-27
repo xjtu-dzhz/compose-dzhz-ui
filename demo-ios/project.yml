@@ -20,6 +20,8 @@ targets:
       path: app/Info.plist
       properties:
         CFBundleDisplayName: dzhz-ui
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         # 高刷屏上按 120 帧画
         CADisableMinimumFrameDurationOnPhone: true
