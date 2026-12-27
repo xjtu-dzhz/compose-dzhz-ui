@@ -75,6 +75,47 @@ class TextEffectsTest {
         }
     }
 
+    /** 一下子来一大段、或者掉帧：没显出来的只能是最后一两行，不能整屏空着等。 */
+    @Test fun aFloodNeverHidesMoreThanTheTail() {
+        val answer = Answer()
+        repeat(5) { answer.block(300) }
+        answer.run(1)
+        assertTrue(answer.blocks.sumOf { it.timeline.waiting } <= 45)
+        repeat(4) { assertEquals(300, answer.shown(it), "第 ${it + 1} 段还藏着") }
+        assertTrue(answer.blocks.sumOf { it.timeline.moving } <= 45)
+    }
+
+    /** 模糊跟着快慢走：常见的速度一直有，快一点只是轻一点；多到要直接显示才淡掉，缓下来又回来。 */
+    @Test fun blurFollowsTheSpeed() {
+        fun stream(answer: Answer, perFlush: Int, flushes: Int): List<Float> {
+            val seen = ArrayList<Float>()
+            repeat(flushes) {
+                answer.blocks.last().let { b -> b.measured(answer.shown(0) + b.timeline.moving + b.timeline.waiting + perFlush) }
+                repeat(3) { answer.run(1); seen += answer.queue.soft }
+            }
+            return seen
+        }
+        for (perFlush in listOf(2, 8, 14)) {
+            val answer = Answer().also { it.block(1) }
+            val soft = stream(answer, perFlush, 40)
+            assertTrue(soft.min() > 0.5f, "每次 $perFlush 个字就没有模糊了：${soft.min()}")
+            assertTrue(soft.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < 0.12f }, "模糊忽重忽轻：$soft")
+        }
+        val answer = Answer().also { it.block(1) }
+        assertTrue(stream(answer, 200, 30).last() < 0.2f)
+        assertTrue(stream(answer, 3, 25).last() > 0.6f, "缓下来以后模糊没回来")
+    }
+
+    /** 有一段一直没画出来，后面的字也要照样出来。 */
+    @Test fun aBlockThatIsNeverLaidOutDoesNotHoldTheRest() {
+        val answer = Answer()
+        answer.queue.attach(BlurRevealState(answer.queue, 0).timeline)
+        val next = BlurRevealState(answer.queue, 1)
+        answer.queue.attach(next.timeline); next.measured(20)
+        answer.run(80)
+        assertEquals(20, next.timeline.settled)
+    }
+
     /** 前面的段收尾时换了种类（一段文字变成表格）：后面已经放出来了，不回头重演。 */
     @Test fun aBlockThatChangesKindDoesNotReplay() {
         val answer = Answer()

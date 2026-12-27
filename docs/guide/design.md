@@ -50,7 +50,7 @@ order: 1.5
 | 更多的分类 | [胶囊](/components/chip) |
 | 从几项里选一个，每项有说明 | [问卷选项](/components/choice-list) |
 | 从几项里选一个，每项有图 | `PictureChoices` |
-| 有先后的几档 | [分档滑杆](/components/step-slider) |
+| 有先后的几档 | [滑杆](/components/slider) |
 | 排序、筛选这类不常改的单选 | [下拉菜单](/components/dropdown-menu) |
 | 开关一项设置，立即生效 | [开关](/components/switch) |
 | 确认、填一两项 | [对话框](/components/round-dialog) |

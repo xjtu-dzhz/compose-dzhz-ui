@@ -6,13 +6,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
-import io.github.dzhz.ui.surface.Touch
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class StepSliderTest {
+class NamedSliderTest {
     /** 靠近一档时贴过去，正中间不偏，一路往前不倒退。 */
     @Test fun magnetPullsTowardTheStop() {
         assertTrue(magnet(1.15f) < 1.1f && magnet(1.15f) >= 1f)
@@ -27,7 +26,7 @@ class StepSliderTest {
     @Test fun tapAndDragChooseAStep() {
         var at by mutableIntStateOf(0)
         val told = mutableListOf<Int>()
-        InputScene.run(InputProfile.Touch, { StepSlider(listOf("低", "中", "高", "最高"), at, { at = it; told += it }, title = "强度", suffix = "思考") }) {
+        InputScene.run(InputProfile.Touch, { AppSlider(listOf("低", "中", "高", "最高"), at, { at = it; told += it }, title = "强度", suffix = "思考") }) {
             advance(100)
             val y = 50f
             touchDown(Offset(140f, y)); touchUp(Offset(140f, y)); advance(600)
@@ -36,6 +35,9 @@ class StepSliderTest {
             for (x in 160..460 step 30) touchMove(Offset(x.toFloat(), y))
             assertEquals(listOf(1), told)
             touchUp(Offset(460f, y)); advance(600)
+            assertEquals(listOf(1, 3), told)
+            // 同一帧里拖过去又拖回来，等于没动
+            touchDown(Offset(460f, y)); touchBurst(listOf(400f, 300f, 200f, 300f, 460f).map { Offset(it, y) }, lift = true); advance(600)
             assertEquals(listOf(1, 3), told)
             touchDown(Offset(380f, y)); touchBurst((1..6).map { Offset(380f - it * 8f, y) }, lift = true); advance(600)
             assertEquals(3, at)

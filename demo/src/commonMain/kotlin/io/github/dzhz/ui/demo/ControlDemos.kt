@@ -79,7 +79,6 @@ import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.controls.LetterIndex
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.ChoiceTile
-import io.github.dzhz.ui.controls.StepSlider
 import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.controls.rememberChoiceState
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -104,7 +103,6 @@ internal val ControlDemos: List<Demo> = listOf(
     Demo("chip", "胶囊", "Chips", DemoGroup.Controls) { ChipDemo() },
     Demo("segmented-tabs", "分段切换条", "Segmented tabs", DemoGroup.Controls) { SegmentedTabsDemo() },
     Demo("slider", "滑杆", "Slider", DemoGroup.Controls) { SliderDemo() },
-    Demo("step-slider", "分档滑杆", "Step slider", DemoGroup.Controls) { StepSliderDemo() },
     Demo("wheel-picker", "滚轮", "Wheel picker", DemoGroup.Controls) { WheelPickerDemo() },
     Demo("date-picker", "日期选择", "Date picker", DemoGroup.Controls) { DatePickerDemo() },
     Demo("color-picker", "取色器", "Color picker", DemoGroup.Controls) { ColorPickerDemo() },
@@ -259,27 +257,22 @@ private fun SliderDemo() = DemoColumn {
     ValueLine(tr("价格", "Price"), "${price.start.roundToInt()} – ${price.endInclusive.roundToInt()}")
     AppRangeSlider(price, { price = it }, valueRange = 0f..1000f)
 
+    var periods by remember { mutableStateOf(3f..6f) }
+    ValueLine(tr("节次", "Periods"), "${periods.start.roundToInt()} – ${periods.endInclusive.roundToInt()}")
+    AppRangeSlider(periods, { periods = it }, valueRange = 1f..11f, steps = 9)
+
+    var place by remember { mutableIntStateOf(0) }
+    AppSlider(
+        listOf(tr("靠窗", "Window"), tr("中间", "Middle"), tr("过道", "Aisle")), place, { place = it },
+        title = tr("座位", "Seat"), filled = false,
+    )
+
     var played by remember { mutableFloatStateOf(75f) }
     val seconds = played.roundToInt()
     ValueLine(tr("播放进度", "Playback"), "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}")
     AppSlider(played, { played = it }, valueRange = 0f..240f, precise = true)
 
     AppSlider(0.4f, {}, enabled = false)
-}
-
-@Composable
-private fun StepSliderDemo() = DemoColumn(28.dp) {
-    var level by remember { mutableIntStateOf(1) }
-    StepSlider(
-        listOf(tr("低", "Low"), tr("中", "Medium"), tr("高", "High"), tr("最高", "Max")), level, { level = it },
-        title = tr("锻炼", "Workout"), suffix = tr("强度", " intensity"),
-    )
-    var place by remember { mutableIntStateOf(0) }
-    StepSlider(
-        listOf(tr("靠窗", "Window"), tr("中间", "Middle"), tr("过道", "Aisle")), place, { place = it },
-        title = tr("座位", "Seat"), filled = false,
-    )
-    StepSlider(listOf(tr("慢", "Slow"), tr("快", "Fast")), 0, {}, title = tr("不可用", "Disabled"), enabled = false)
 }
 
 @Composable

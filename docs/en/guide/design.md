@@ -50,7 +50,7 @@ Give `primary` to one button per screen. Other actions use the plain grey style,
 | More categories | [Chips](/en/components/chip) |
 | Pick one, each with a description | [Choice list](/en/components/choice-list) |
 | Pick one, each with a picture | `PictureChoices` |
-| A few ordered steps | [Step slider](/en/components/step-slider) |
+| A few ordered steps | [Slider](/en/components/slider) |
 | A rarely changed choice such as sorting | [Dropdown menu](/en/components/dropdown-menu) |
 | Turn a setting on or off at once | [Switch](/en/components/switch) |
 | Confirm, or fill in one or two fields | [Dialog](/en/components/round-dialog) |

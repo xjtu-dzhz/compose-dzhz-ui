@@ -89,7 +89,8 @@ fun MarkdownText(
     /** 还在生成：新到的几个字先糊后清，已经在的不动。代码块、公式和表格不加。 */
     reveal: Boolean = false,
 ) {
-    val blocks = remember(text, typesetMath) { parseBlocks(text, parseMath = typesetMath) }
+    val parser = remember(typesetMath) { GrowingBlocks(typesetMath) }
+    val blocks = remember(text, parser) { parser.parse(text) }
     // 小字正文里标题不放大，只加粗
     val compact = bodyStyle.fontSize < DzhzTheme.type.body.fontSize
     // 文本停止变化后才排版公式，排版过就不再退回源码
@@ -309,6 +310,34 @@ private val bulletRe = Regex("""^[-*+]\s+(.*)""")
 private val numberedRe = Regex("""^(\d+)[.)]\s+(.*)""")
 private val ruleRe = Regex("""^(-{3,}|\*{3,}|_{3,})$""")
 private val taskRe = Regex("""^\[([ xX])]\s+(.*)""")
+
+/**
+ * 一直在往后长的文字：前面写完的段落不重新解析，每次只解析最后一个空行以后的。
+ * 空行一定是段落的边界，除非在代码块里。
+ */
+internal class GrowingBlocks(private val parseMath: Boolean) {
+    private var done = ""
+    private var doneBlocks = emptyList<MdBlock>()
+
+    fun parse(text: String): List<MdBlock> {
+        if (!text.startsWith(done)) { done = ""; doneBlocks = emptyList() }
+        var cut = done.length
+        var at = cut
+        var fenced = false
+        while (true) {
+            val end = text.indexOf('\n', at)
+            if (end < 0) break
+            val line = text.substring(at, end).trim()
+            at = end + 1
+            if (line.startsWith("```")) fenced = !fenced else if (line.isEmpty() && !fenced) cut = at
+        }
+        if (cut > done.length) {
+            doneBlocks = doneBlocks + parseBlocks(text.substring(done.length, cut), parseMath)
+            done = text.substring(0, cut)
+        }
+        return doneBlocks + parseBlocks(text.substring(cut), parseMath)
+    }
+}
 
 internal fun parseBlocks(text: String, parseMath: Boolean = true): List<MdBlock> {
     val out = ArrayList<MdBlock>()

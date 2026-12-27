@@ -5,6 +5,8 @@
 //   1. 做成挂在普通文字上的 Modifier：原版自己排版自己画，选字、链接、行内公式都用不了。
 //   2. 只动新来的那几个字：前面的已经定住，直接照常画；每帧的开销只跟还没定住的字数有关，回答再长也一样。
 //   3. 一条回答里的各段排一个队，按阅读顺序放；字来得快就放得快，不越积越多。
+//   4. 效果让着内容：最多只有最后几十个字还没显出来，再多的直接显示。放字的快慢用弹簧跟着来字的快慢走，
+//      来得快时每个字清得也快、糊得轻一点；只有多到要直接显示时，模糊才慢慢淡掉，缓下来又回来。
 package io.github.dzhz.ui.effect
 
 import io.github.dzhz.ui.theme.DzhzTheme
@@ -60,7 +62,7 @@ import kotlinx.coroutines.flow.first
 
 /**
  * 一条回答的揭示进度，里面各段共用：按阅读顺序一个字一个字放出来，上一段放完才轮到下一段。
- * 攒得越多放得越快（见 [CatchUp]），所以来得多快都只差零点几秒，不会越落越远。
+ * 攒得越多放得越快（见 [CatchUp]），最多压着 [MostWaiting] 个字，再多的直接显示：掉帧、来得太快时先保证看得到内容。
  *
  * 一段文字挂法：`Text(…, onTextLayout = state::onTextLayout, modifier = Modifier.blurReveal(state))`，
  * 两个都要给，而且 [blurReveal] 后面不能再跟 padding（按文字自己的坐标算）。代码块、表格这类整块出现的用 [revealBlock]。
@@ -79,6 +81,20 @@ class RevealQueue internal constructor() {
     internal var clock by mutableFloatStateOf(0f)
         private set
 
+    /** 每秒放多少字，和它变化的快慢。 */
+    private var rate = BaseRate
+    private var gain = 0f
+
+    /** 来得太多、只能直接显示一部分：到几成。 */
+    private var flood = 0f
+    private var sinceFlood = 1f
+
+    /** 快到几成，0 是平常的速度。 */
+    private val pace: Float get() = ((rate - BaseRate) / (FastRate - BaseRate)).coerceIn(0f, 1f)
+
+    /** 糊得有多重，跟着快慢连续地变。 */
+    internal val soft: Float get() = (1f - LighterBlur * pace) * (1f - flood)
+
     /** 还有字没放完或没定住。 */
     internal var busy by mutableStateOf(false)
         private set
@@ -93,6 +109,7 @@ class RevealQueue internal constructor() {
 
     internal fun attach(line: RevealTimeline) {
         if (line in lines) return
+        line.since = clock
         val at = lines.indexOfFirst { it.index > line.index }
         if (at < 0) lines += line else lines.add(at, line)
         changed()
@@ -108,39 +125,96 @@ class RevealQueue internal constructor() {
     }
 
     fun advance(seconds: Float) {
-        clock += seconds
+        val surplus = lines.sumOf { it.waiting } - MostWaiting
+        catchUp(surplus)
         val waiting = lines.sumOf { it.waiting }
-        budget = if (waiting == 0) 0f else budget + seconds * (BaseRate + waiting / CatchUp)
+        sinceFlood = if (surplus > 0) 0f else sinceFlood + seconds
+        flood += ((if (sinceFlood < FloodHold) 1f else 0f) - flood) * (1f - exp(-seconds / FloodTau))
+        follow(BaseRate + waiting / CatchUp, seconds)
+        // 出现的过程整体加快，曲线不变：中途换快慢，字也不会跳一下
+        val step = seconds * (1f + Hurry * pace)
+        clock += step
+        budget = if (waiting == 0) 0f else budget + seconds * rate
         val batch = budget.toInt()
         var left = batch
         for (line in lines) {
-            // 还没排版，不知道有多少字：先等它，不能越过去放后面的
-            if (!line.measured) break
+            // 还没排版，不知道有多少字：先等它，不能越过去放后面的；一直没排（这一段没画出来）就不等了
+            if (!line.measured) { if (clock - line.since < MeasureWait) break else continue }
             while (left > 0 && line.waiting > 0) {
                 // 同一帧放好几个字时在这一帧里匀开，不成块地冒
-                line.release(clock - seconds * (left - 1) / batch)
+                line.release(clock - step * (left - 1) / batch)
                 left--
             }
             if (line.waiting > 0) break
         }
         budget -= batch - left
         lines.forEach { it.settle(clock) }
+        // 同时在动的字太多，每帧要画很多层：靠前的先定住
+        var extra = lines.sumOf { it.moving } - MostMoving
+        for (line in lines) while (extra > 0 && line.moving > 0) { line.settleFirst(); extra-- }
         changed()
         // 歇下来归零，长时间开着也不丢精度
-        if (!busy) { clock = 0f; budget = 0f }
+        if (!busy) rest()
+    }
+
+    /** 不回弹的弹簧：[rate] 平滑地追上 [target]，帧再长也稳。 */
+    private fun follow(target: Float, seconds: Float) {
+        val away = rate - target
+        val pull = gain + Follow * away
+        val left = exp(-Follow * seconds)
+        rate = target + (away + pull * seconds) * left
+        gain = (gain - Follow * pull * seconds) * left
+    }
+
+    private fun rest() {
+        clock = 0f
+        budget = 0f
+        rate = BaseRate
+        gain = 0f
+        flood = 0f
+        sinceFlood = 1f
+    }
+
+    /** 按阅读顺序把最前面的 [surplus] 个字直接显示出来。 */
+    private fun catchUp(surplus: Int) {
+        var left = surplus
+        for (line in lines) {
+            if (left <= 0) return
+            val n = minOf(left, line.waiting)
+            left -= n
+            if (line.measured) line.skip(n)
+        }
     }
 
     internal fun finish() {
         lines.forEach(RevealTimeline::finish)
-        clock = 0f
-        budget = 0f
+        rest()
         changed()
     }
 
     private companion object {
         /** 每秒至少放这么多字；积压的那些大约在 [CatchUp] 秒里放完。 */
         const val BaseRate = 40f
-        const val CatchUp = 0.22f
+        const val CatchUp = 0.08f
+
+        /** 算作很快的速度；到那时出现得快多少、糊得轻多少。 */
+        const val FastRate = 480f
+        const val Hurry = 1.4f
+        const val LighterBlur = 0.45f
+
+        /** 弹簧多紧：十几分之一秒跟上。 */
+        const val Follow = 30f
+
+        /** 直接显示过一次之后，这么久里都算还在猛来；模糊用多久淡掉、回来。 */
+        const val FloodHold = 0.1f
+        const val FloodTau = 0.25f
+
+        /** 最多压着多少字不显、多少字同时在动：手机上大约两行。 */
+        const val MostWaiting = 44
+        const val MostMoving = 40
+
+        /** 一段最多等它这么久排出来。 */
+        const val MeasureWait = 0.12f
     }
 }
 
@@ -235,6 +309,10 @@ internal class RevealTimeline(val index: Int, private val startSettled: Boolean)
     /** 从这个字往后还没定住。 */
     var settled = 0
         private set
+
+    /** 排进队里的时刻。 */
+    var since = 0f
+    val moving: Int get() = starts.size
     private var length = -1
 
     val measured: Boolean get() = length >= 0
@@ -269,6 +347,11 @@ internal class RevealTimeline(val index: Int, private val startSettled: Boolean)
     fun settle(clock: Float) {
         while (starts.isNotEmpty() && progress(settled, clock) >= 1f) { starts.removeFirst(); settled++ }
     }
+
+    fun settleFirst() { starts.removeFirst(); settled++ }
+
+    /** 放出来的都定住，再直接显示 [n] 个。 */
+    fun skip(n: Int) { settled += starts.size + n; starts.clear() }
 
     fun finish() {
         settled = length.coerceAtLeast(0)
@@ -349,7 +432,7 @@ private class BlurRevealNode(private var state: BlurRevealState) : Modifier.Node
 
     private fun ContentDrawScope.drawBucket(layout: TextLayoutResult, start: Int, end: Int, progress: Float, slot: Int) {
         val hidden = 1f - progress
-        val radius = if (state.queue.blur) MaxBlur.toPx() * hidden.pow(1.1f) else 0f
+        val radius = if (state.queue.blur) MaxBlur.toPx() * hidden.pow(1.1f) * state.queue.soft else 0f
         val pad = ceil(radius * 2f).toInt() + 2
         var bounds = Rect.Zero
         segments(layout, start, end) { bounds = if (bounds == Rect.Zero) it else bounds.union(it) }
@@ -395,7 +478,7 @@ private class BlurRevealNode(private var state: BlurRevealState) : Modifier.Node
     private fun bucketOf(progress: Float) = ((1f - progress) * Buckets).toInt().coerceIn(0, Buckets - 1)
 
     private companion object {
-        const val Buckets = 8
+        const val Buckets = 5
         const val Hidden = 0.005f
         const val MaxHalfPixels = 120
         val MaxBlur = 10.dp
@@ -403,5 +486,5 @@ private class BlurRevealNode(private var state: BlurRevealState) : Modifier.Node
     }
 }
 
-/** 卡了一下再回来，最多按这么久算。 */
-private const val MaximumFrame = 0.05f
+/** 卡了一下再回来，最多按这么久算；短于它的都按真实时间走，掉帧时也不会越放越慢。 */
+private const val MaximumFrame = 0.25f

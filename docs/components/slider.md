@@ -8,7 +8,7 @@ order: 7
 
 拖动选一个数值。按住时轨道向外撑开，光跟着手指走，整条轻轻偏过去。两头都能拖的是 `AppRangeSlider`。
 
-<Demo id="slider" :height="440" />
+<Demo id="slider" :height="620" />
 
 ## 用法
 
@@ -28,7 +28,7 @@ AppSlider(volume, onValueChange = { volume = it })
 AppSlider(people, { people = it }, valueRange = 1f..6f, steps = 4)
 ```
 
-拖动时滑块跟着手指，松手落到最近的一档，每过一档轻震一下。档位各有名字时用[分档滑杆](/components/step-slider)。
+拖动时滑块靠近一档会吸过去，要离开得多拉一点，两档之间会拉长；松手落到最近的一档，每过一档轻震一下。
 
 ## 精确定位
 
@@ -42,7 +42,23 @@ var price by remember { mutableStateOf(200f..600f) }
 AppRangeSlider(price, { price = it }, valueRange = 0f..1000f)
 ```
 
-离哪一头近就拖哪一头，两头不会互相越过。
+离哪一头近就拖哪一头，两头不会互相越过。同样可以给 `steps` 固定成几档，例如选第几节到第几节：
+
+```kotlin
+AppRangeSlider(periods, { periods = it }, valueRange = 1f..11f, steps = 9)
+```
+
+## 每一档有名字
+
+给出每一档的名字，右上角写着此刻是哪一档，下面列出全部档位。右上角的字过了一半就换，松手才算选中，`onSelect` 只在这时回调。
+
+```kotlin
+AppSlider(listOf("靠窗", "中间", "过道"), seat, onSelect = { seat = it }, title = "座位", filled = false)
+```
+
+几种并列、没有高低之分时给 `filled = false`，轨道不从左边填色，整条淡淡染上主题色。有高低的（强度、字号）不用给。
+
+`suffix` 是每一档后面都一样的字，换档时只有前面变的部分有动画。
 
 ## 参数
 
@@ -56,3 +72,15 @@ AppRangeSlider(price, { price = it }, valueRange = 0f..1000f)
 | `onValueChangeFinished` | 松手后回调一次 | `null` |
 | `precise` | 精确定位，只有 `AppSlider` 有 | `false` |
 | `colors` | `AppSliderColors(fill, track, knob)`，浮在视频画面上时用；只有 `AppSlider` 有 | `null`，跟随主题 |
+
+### 有名字的档位
+
+| 参数 | 说明 | 默认 |
+| --- | --- | --- |
+| `options` | 每档的名字，从低到高，至少两档 | 必填 |
+| `selected` | 现在是第几档 | 必填 |
+| `onSelect` | 松手后选中第几档 | 必填 |
+| `title` | 左上角的字，读屏也念它 | `""` |
+| `suffix` | 每档后面相同的字 | `""` |
+| `filled` | 从左边填色到滑块 | `true` |
+| `enabled` | 能不能拖 | `true` |
