@@ -11,7 +11,6 @@ elif [[ $# != 0 ]]; then
     echo "用法: $0 [--simulator]" >&2
     exit 2
 fi
-bash demo-ohos/tools/sources.sh
 source demo-ohos/tools/konan.sh
 if [[ -z ${ORG_GRADLE_PROJECT_teamRepository:-} ]]; then
     python3 demo-ohos/tools/team-libs.py

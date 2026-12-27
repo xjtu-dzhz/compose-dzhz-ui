@@ -240,7 +240,7 @@ The sample resolves the following KLIBs from the CPF Maven repository. Gradle se
 
 When including `markdown/src/commonMain/kotlin`, exclude `DefaultMarkdownBackend.kt` and add `markdown/src/ohosMain/kotlin` to the same source set. Compose handles inline styles, links, images and streaming updates. The HarmonyOS adapter converts the measured formula size to a placeholder using the current window density.
 
-The link task calls `copyLatexFonts` to extract the renderer resources for the same version and architecture. The packaging script copies `composeResources` into `resources/rawfile` and checks the paths and contents of all 21 fonts. Review those checks when upgrading the renderer. Only Material icon sources remain in `demo-ohos/sources.lock`.
+The link task calls `copyLatexFonts` to extract the renderer resources for the same version and architecture. The packaging script copies `composeResources` into `resources/rawfile` and checks the paths and contents of all 21 fonts. Review those checks when upgrading the renderer.
 
 ### Connect the window
 

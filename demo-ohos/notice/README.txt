@@ -24,6 +24,3 @@ Skia，见 Skia.txt。随它带的组件：
   https://github.com/xjtu-dzhz/miuix-ohos
   MaterialKolor（MIT，见 MaterialKolor.txt）与 Material Color Utilities（Apache-2.0）
   https://github.com/xjtu-dzhz/material-color-utilities-ohos
-
-随展示应用直接编译的图标
-  Compose Material Icons（Apache-2.0），哈希见 demo-ohos/sources.lock

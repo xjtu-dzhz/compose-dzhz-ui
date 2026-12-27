@@ -238,7 +238,7 @@ kotlin.sourceSets {
 
 引入 `markdown/src/commonMain/kotlin` 时排除 `DefaultMarkdownBackend.kt`，在同一源码集中加入 `markdown/src/ohosMain/kotlin`。现有 Compose 组件继续负责行内样式、链接、图片和流式显示。CPF 的 LaTeX 1.4 没有 1.6 的行内公式接口，鸿蒙适配层用测量结果和窗口密度构建 Compose 占位符。
 
-链接时 `copyLatexFonts` 从同版本、同架构的渲染器资源包提取字体。`tools/package.py` 将 `composeResources` 目录原样放入 HAP 的 `resources/rawfile`，`tools/verify.py` 核对全部 21 个字体文件的路径和内容。升级渲染器时需要同步检查资源目录和校验值。`demo-ohos/sources.lock` 只保留 Material 图标源码。
+链接时 `copyLatexFonts` 从同版本、同架构的渲染器资源包提取字体。`tools/package.py` 将 `composeResources` 目录原样放入 HAP 的 `resources/rawfile`，`tools/verify.py` 核对全部 21 个字体文件的路径和内容。升级渲染器时需要同步检查资源目录和校验值。
 
 ### 接入窗口
 

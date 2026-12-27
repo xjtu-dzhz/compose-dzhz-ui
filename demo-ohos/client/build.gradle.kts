@@ -11,7 +11,6 @@ plugins {
 val cmp = "1.12.0-0.1.0"
 val latex = "1.4.7-0.1.0"
 val repo = rootDir.parentFile
-val deps = rootDir.resolve(".deps")
 
 kotlin {
     val simulator = providers.gradleProperty("ohosSimulator").orNull == "true"
@@ -52,7 +51,6 @@ kotlin {
             for (module in listOf("markdown", "demo")) kotlin.srcDir(repo.resolve("$module/src/commonMain/kotlin"))
             kotlin.exclude("**/DefaultMarkdownBackend.kt")
             kotlin.srcDir(repo.resolve("markdown/src/ohosMain/kotlin"))
-            kotlin.srcDir(deps.resolve("icons"))
             dependencies {
                 implementation(project(":ui"))
                 implementation("io.github.huarangmeng:latex-renderer:$latex")
