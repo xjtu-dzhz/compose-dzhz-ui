@@ -16,7 +16,7 @@ order: 2
 
 ```kotlin
 PageScaffold("风景", scrollBehavior = bar, actions = {
-    GlassToolbarActionButton({ like() }) { Icon(Icons.Default.Favorite, "喜欢") }
+    GlassToolbarActionButton({ like() }) { Icon(SoftIcons.Heart.solid, "喜欢") }
     GlassToolbarTextButton("保存", { save() })
 }) { padding -> … }
 ```
@@ -28,7 +28,7 @@ PageScaffold("风景", scrollBehavior = bar, actions = {
 [`GlassIconMenu`](/components/icon-menu) 的菜单从圆钮长出来，收起时缩回去：
 
 ```kotlin
-GlassIconMenu(open, { open = it }, icon = { Icon(Icons.Default.MoreVert, "更多") }) {
+GlassIconMenu(open, { open = it }, icon = { Icon(SoftIcons.MoreVertical.outline, "更多") }) {
     option("按时间", selected = byTime) { byTime = true }
     divider()
     option("删除", danger = true) { delete() }

@@ -14,8 +14,8 @@ order: 5
 
 ```kotlin
 SwipeActionRow(
-    swipeLeft = SwipeSpec("归档", Icons.Default.Archive, green) { archive(mail) },
-    swipeRight = SwipeSpec("标为已读", Icons.Default.MarkEmailRead, blue, removesRow = false) { markRead(mail) },
+    swipeLeft = SwipeSpec("归档", SoftIcons.Archive.outline, green) { archive(mail) },
+    swipeRight = SwipeSpec("标为已读", SoftIcons.DoneAll.outline, blue, removesRow = false) { markRead(mail) },
 ) { MailRow(mail) }
 ```
 

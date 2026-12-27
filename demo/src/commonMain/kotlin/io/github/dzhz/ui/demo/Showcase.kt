@@ -14,10 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -32,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.glass.GlassBottomTabs
 import io.github.dzhz.ui.glass.GlassTab
@@ -94,7 +91,7 @@ private fun ShowcaseContent(openSheet: () -> Unit) = Column(
 @Composable
 private fun ShowcaseDock(modifier: Modifier) {
     var at by remember { mutableIntStateOf(0) }
-    val icons = listOf(Icons.Default.Home, Icons.Default.Search, Icons.Default.Person)
+    val icons = listOf(SoftIcons.Home.outline, SoftIcons.Search.outline, SoftIcons.Person.outline)
     GlassBottomTabs(
         icons.mapIndexed { i, icon -> GlassTab(i) { selected -> Icon(icon, null, tint = if (selected) DzhzTheme.colors.accent else DzhzTheme.colors.ink) } },
         at, { at = it }, modifier.padding(bottom = 6.dp), maxWidth = 260.dp,

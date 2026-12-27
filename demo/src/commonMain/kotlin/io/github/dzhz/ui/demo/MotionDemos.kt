@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppFilterChip
 import io.github.dzhz.ui.controls.AppSegmentedTabs
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.effect.BlurRevealText
 import io.github.dzhz.ui.effect.PrivacyGroup
@@ -188,7 +186,7 @@ private fun FolderCard() {
                         Modifier.fillMaxWidth().then(if (inside) Modifier.clickable { path = here + name } else Modifier).heightIn(min = 44.dp),
                         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
                     ) {
-                        Icon(if (inside) Icons.Default.Folder else Icons.Default.Description, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted)
+                        Icon(if (inside) SoftIcons.Folder.outline else SoftIcons.FileText.outline, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted)
                         Text(name)
                     }
                 }

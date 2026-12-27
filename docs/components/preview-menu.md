@@ -16,9 +16,9 @@ order: 6
 val menu = rememberPreviewMenu()
 
 PreviewMenu(menu, containerColor = LayerColors.card) {
-    option("分享", icon = Icons.Default.Share) { share() }
+    option("分享", icon = SoftIcons.Share.outline) { share() }
     divider()
-    option("删除", icon = Icons.Default.Delete, danger = true) { delete() }
+    option("删除", icon = SoftIcons.Trash.outline, danger = true) { delete() }
 }
 Row(Modifier.previewMenuAnchor(menu).appCombinedClickable(onLongClick = menu::open) { openItem() }) { … }
 ```

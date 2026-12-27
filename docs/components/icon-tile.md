@@ -13,7 +13,7 @@ order: 17
 ## 用法
 
 ```kotlin
-IconTile(Icons.Default.Map, Accents.Teal.color)
+IconTile(SoftIcons.Map.duo, Accents.Teal.color)
 IconTile(Accents.Violet.color, size = 56.dp) { Text("7") }
 ```
 

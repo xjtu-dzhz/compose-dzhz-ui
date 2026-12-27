@@ -76,7 +76,7 @@ These depend on your content, so the library cannot place them. Take them from `
 
 ```kotlin
 val skin = LocalAppSkin.current
-val icon = skin?.icons?.get("bill") ?: Icons.Default.AccountBalanceWallet
+val icon = skin?.icons?.get("bill") ?: SoftIcons.Wallet.outline
 ```
 
 `LocalSkinTone` holds the derived colors for anything you draw yourself. Both are `null` when no skin is set, so keep a default to fall back to.
