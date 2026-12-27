@@ -16,53 +16,75 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
  * 库里自己画的图标：同一种粗细、圆头圆角。平时用 [outline] 的线条；放进 [IconTile] 用 [duo]，里面多填一层淡的同色；
- * 能开关的（收藏、点赞）用 [FillIcon]，选中了才填满。
+ * 能选中的用 [FillIcon]，每个图标都有选中的样子。[solid] 只有填满的身子，没有线，适合星星、心这种只有身子的。
  *
- * 应用自己的图标也照这个格式画：24 见方的画布，[body] 是闭合的身子，[line] 是身子外面的线，写 SVG 的路径。
+ * 应用自己的图标也照这个格式画：24 见方的画布，[body] 是闭合的身子，[line] 是其余的线，写 SVG 的路径。
  *
  * 外形按四种骨架画，放在一起才一样大：圆的半径 8.2；方的 15.6 见方，圆角 4.2；横的 16.4 × 13.6，竖的 13.6 × 16.4，圆角 3.6。
  * 两条线之间至少空出一条线的宽度。表示「没有、关掉」时画一个小叉，不画贯穿的斜线。
  */
 @Immutable
-class SoftIcon(private val name: String, internal val body: String, private val line: String, private val autoMirror: Boolean = false) {
+class SoftIcon(private val name: String, internal val body: String, private val line: String, internal val autoMirror: Boolean = false) {
     val outline: ImageVector by lazy { draw(0f) }
     val duo: ImageVector by lazy { draw(0.24f) }
     val solid: ImageVector by lazy { draw(1f, lines = false) }
 
+    internal val bodyPath: Path by lazy { path(body) }
+    internal val linePath: Path by lazy { path(line) }
+
+    private fun path(data: String) = if (data.isEmpty()) Path() else PathParser().parsePathString(data).toPath()
+
     private fun draw(filled: Float, lines: Boolean = true) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = autoMirror).apply {
         if (body.isNotEmpty()) addPath(
             addPathNodes(body), fill = if (filled > 0f) Ink else null, fillAlpha = filled,
-            stroke = Ink, strokeLineWidth = WIDTH, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            stroke = Ink, strokeLineWidth = LineWidth, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
         )
-        if (lines && line.isNotEmpty()) addPath(addPathNodes(line), stroke = Ink, strokeLineWidth = WIDTH, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        if (lines && line.isNotEmpty()) addPath(addPathNodes(line), stroke = Ink, strokeLineWidth = LineWidth, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
     }.build()
 
     private companion object {
         val Ink = SolidColor(Color.Black)
-        const val WIDTH = 1.9f
     }
 }
 
+private const val LineWidth = 1.9f
+
+/** 只有线的图标选中时粗多少。 */
+private const val Bolder = 0.7f
+
+private fun pen(width: Float = LineWidth) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
 /**
- * 开关用的图标：[on] 时颜色从底下灌满，再轻轻弹一下；取消时安静退掉。第一次出现就开着的直接是满的。
+ * 能选中的图标：[on] 时颜色从底下灌满，再轻轻弹一下；取消时安静退掉。第一次出现就选中的直接是满的。
+ *
+ * 有身子的填满身子，里面的线镂空，外面的线留着；箭头、加号这类只有线的，线变粗。
  */
 @Composable
 fun FillIcon(icon: SoftIcon, on: Boolean, contentDescription: String?, modifier: Modifier = Modifier, tint: Color = DzhzTheme.colors.accent, size: Dp = 24.dp) {
@@ -76,16 +98,38 @@ fun FillIcon(icon: SoftIcon, on: Boolean, contentDescription: String?, modifier:
         last = on
         if (rises) { pop.animateTo(1.2f, tween(150, 180)); pop.animateTo(1f, spring(0.42f, 420f)) } else pop.snapTo(1f)
     }
-    val line = rememberVectorPainter(icon.outline)
-    val full = rememberVectorPainter(icon.solid)
     Canvas(
-        modifier.size(size).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-            .semantics { if (contentDescription != null) this.contentDescription = contentDescription },
-    ) {
-        val part = filled.value.coerceIn(0f, 1f)
-        with(line) { draw(this@Canvas.size, colorFilter = ColorFilter.tint(lerp(rest, tint, part))) }
-        if (part > 0f) clipRect(top = this.size.height * (1f - part)) { with(full) { draw(this@Canvas.size, colorFilter = ColorFilter.tint(tint)) } }
+        modifier.size(size).graphicsLayer {
+            scaleX = pop.value; scaleY = pop.value
+            // 镂空是擦出来的，不单独一层会擦到底下的页面
+            compositingStrategy = CompositingStrategy.Offscreen
+        }.semantics { if (contentDescription != null) this.contentDescription = contentDescription },
+    ) { drawFilling(icon, filled.value.coerceIn(0f, 1f), rest, tint) }
+}
+
+/** 先用黑色画出形状，最后一次上色：颜色半透明时，身子和线叠着的地方不会变深。 */
+private fun DrawScope.drawFilling(icon: SoftIcon, part: Float, rest: Color, tint: Color) {
+    withTransform({
+        if (icon.autoMirror && layoutDirection == LayoutDirection.Rtl) scale(-1f, 1f)
+        scale(size.width / 24f, size.height / 24f, Offset.Zero)
+    }) {
+        if (icon.body.isEmpty()) drawPath(icon.linePath, Color.Black, style = pen(LineWidth + Bolder * part))
+        else {
+            drawPath(icon.bodyPath, Color.Black, style = pen())
+            drawPath(icon.linePath, Color.Black, style = pen())
+            if (part > 0f) clipRect(0f, 24f * (1f - part), 24f, 24f) {
+                drawPath(icon.bodyPath, Color.Black)
+                clipPath(icon.bodyPath) {
+                    drawPath(icon.linePath, Color.Black, style = pen(), blendMode = BlendMode.DstOut)
+                    // 外面的线搭在身子上，圆头会在边上咬出缺口，沿边补一圈
+                    drawPath(icon.bodyPath, Color.Black, style = pen(LineWidth + 0.2f))
+                }
+            }
+        }
     }
+    val edge = size.height * (1f - part)
+    if (edge > 0f) drawRect(lerp(rest, tint, part), size = Size(size.width, edge), blendMode = BlendMode.SrcIn)
+    if (part > 0f) drawRect(tint, Offset(0f, edge), Size(size.width, size.height - edge), blendMode = BlendMode.SrcIn)
 }
 
 /** 现成的一套。 */
