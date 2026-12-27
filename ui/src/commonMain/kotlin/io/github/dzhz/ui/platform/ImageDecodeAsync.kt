@@ -18,14 +18,16 @@ suspend fun decodeImageForWidth(bytes: ByteArray, wantWidthPx: Int, halveSample:
     }
 
 /**
- * 解码后位图的 LRU 缓存，按像素字节数计预算（访问序，超了从最久没用的淘汰，刚放进去的那张不淘汰）。
+ * 解码后位图的 LRU 缓存。默认跟随平台当前预算，预算缩小时在下次访问前淘汰旧条目。
+ * 显式指定预算时仍保留最近一张图片。
  * **只在主线程读写**：组合、`produceState` 的取值都在主线程，解码本身在 [decodeImageForWidth] 里切走。
  */
-class BitmapLruCache(private val budgetBytes: Long = imageMemoryCacheBudgetBytes().toLong()) {
+class BitmapLruCache(private val budgetBytes: Long = -1L) {
     private val lru = LinkedHashMap<String, ImageBitmap>()
     private var bytes = 0L
 
     operator fun get(key: String): ImageBitmap? {
+        if (budgetBytes < 0) trim(imageMemoryCacheBudgetBytes().toLong())
         val hit = lru.remove(key) ?: return null
         lru[key] = hit
         return hit
@@ -33,12 +35,23 @@ class BitmapLruCache(private val budgetBytes: Long = imageMemoryCacheBudgetBytes
 
     operator fun set(key: String, image: ImageBitmap) {
         lru.remove(key)?.let { bytes -= it.byteCount }
+        val limit = if (budgetBytes < 0) imageMemoryCacheBudgetBytes().toLong() else budgetBytes
+        // 超大图片仍由当前页面显示，避免它挤掉缓存里的其它小图。
+        if (budgetBytes < 0 && image.byteCount > limit) {
+            trim(limit)
+            return
+        }
         lru[key] = image
         bytes += image.byteCount
+        trim(limit, keep = key)
+    }
+
+    private fun trim(limit: Long, keep: String? = null) {
+        if (bytes <= limit) return
         val iterator = lru.entries.iterator()
-        while (bytes > budgetBytes && iterator.hasNext()) {
+        while (bytes > limit && iterator.hasNext()) {
             val (k, v) = iterator.next()
-            if (k == key) break
+            if (k == keep) break
             iterator.remove()
             bytes -= v.byteCount
         }

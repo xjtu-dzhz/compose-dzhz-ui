@@ -34,12 +34,16 @@ fun rememberWallpaperOpacityLimit(image: String): Int {
     val window = LocalWindowInfo.current.containerSize
     val aspect = if (window.height > 0) window.width.toFloat() / window.height else 0.5f
     val dark = LocalIsDarkTheme.current
-    val key = (image.hashCode() * 31 + image.length) * 31 + dark.hashCode()
-    var limit by remember(key) { mutableIntStateOf(limitCache[key] ?: LIMIT_DEFAULT) }
+    // 按实际的磨砂图、裁剪比例和主题复用，避免不同图片哈希相同或旋转后沿用旧遮罩。
+    fun entry() = wallpaperImages.latest?.takeIf { it.image.frost === frost }
+    val cached = entry()?.limit?.takeIf { it.aspect == aspect && it.dark == dark }
+    var limit by remember(image, dark) { mutableIntStateOf(cached?.value ?: LIMIT_DEFAULT) }
     LaunchedEffect(frost, aspect, dark) {
         val source = frost ?: return@LaunchedEffect
-        val measured = withContext(Dispatchers.Default) { measureOpacityLimit(source, aspect, if (dark) DARK else LIGHT) }
-        limitCache[key] = measured
+        val measured = cached?.value ?: withContext(Dispatchers.Default) {
+            measureOpacityLimit(source, aspect, if (dark) DARK else LIGHT)
+        }
+        entry()?.limit = WallpaperImages.OpacityLimit(aspect, dark, measured)
         limit = measured
     }
     return limit
@@ -113,8 +117,6 @@ private fun coverNeeded(pixel: Color, surface: Color, ink: Color): Float {
 /** 浅色、深色两套的页面底色与正文色。深色底取取色主题里偏亮的那一档，按它算不会算少。 */
 private val LIGHT = Color(0xFFF0F1F2) to Color.Black
 private val DARK = Color(0xFF141414) to Color.White
-
-private val limitCache = HashMap<Int, Int>()
 
 /** 正文按 WCAG AA。 */
 private const val TEXT_CONTRAST = 4.5f

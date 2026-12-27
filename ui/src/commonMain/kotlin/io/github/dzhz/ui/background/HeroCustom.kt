@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -67,77 +66,20 @@ import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.input.onWheelZoom
-import io.github.dzhz.ui.platform.decodeImageFull
-import io.github.dzhz.ui.platform.toDisplayBitmap
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.Corners
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.max
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
-/** 只缓存最近一张图，以原始数据区分不同图片。 */
-private object HeroImageCache {
-    private class Entry(val data: String, val bitmap: ImageBitmap, val shown: ImageBitmap)
-
-    private var entry: Entry? = null
-
-    /** 解码出的原图：算磨砂底要在软件画布上读它。 */
-    operator fun get(data: String): ImageBitmap? = entry?.takeIf { it.data == data }?.bitmap
-
-    /** 显示用的那份（见 [toDisplayBitmap]）。 */
-    fun display(data: String): ImageBitmap? = entry?.takeIf { it.data == data }?.shown
-
-    fun put(data: String, value: ImageBitmap, display: ImageBitmap) {
-        entry = Entry(data, value, display)
-    }
-}
-
-/**
- * 背景图的低清模糊版，给卡片当磨砂底：逐级减半缩到 [FROST_WIDTH] 宽，绘制时双线性放大，
- * 观感接近大半径模糊。只在后台算一次；滚动时每张卡只是贴自己那一小块，不跑任何实时模糊。
- */
-@OptIn(ExperimentalEncodingApi::class)
+/** 与显示图共用一次解码。逐级缩小的磨砂图可用于软件采样和测量文字对比度。 */
 @Composable
-fun rememberFrostedImage(imageData: String): ImageBitmap? {
-    var frosted by remember(imageData) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(imageData) {
-        if (imageData.isEmpty()) return@LaunchedEffect
-        val cached = HeroImageCache[imageData]
-        frosted = withContext(Dispatchers.Default) {
-            val full = cached
-                ?: runCatching { decodeImageFull(Base64.Default.decode(imageData)) }.getOrNull()
-            full?.let(::frost)
-        }
-    }
-    return frosted
-}
-
-private fun frost(source: ImageBitmap): ImageBitmap {
-    var current = source
-    // 每次只减半：一步缩到几十像素会跳采样出噪点，逐级减半相当于一路做盒式平均
-    while (current.width > FROST_WIDTH * 2) {
-        val next = ImageBitmap(current.width / 2, max(1, current.height / 2))
-        GraphicsCanvas(next).drawImageRect(
-            current,
-            dstSize = IntSize(next.width, next.height),
-            paint = Paint().apply { filterQuality = FilterQuality.Low },
-        )
-        current = next
-    }
-    return current
-}
-
-private const val FROST_WIDTH = 40
+fun rememberFrostedImage(imageData: String): ImageBitmap? = rememberWallpaperImage(imageData)?.frost
 
 /** 背景图的亮度滤镜，和 [HeroCustomBackground] 同一算法；100 = 原样。 */
 fun heroBrightnessFilter(brightness: Int): ColorFilter? =
     if (brightness >= 100) null
     else (brightness / 100f).let { ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(it, it, it, 1f) }) }
 
-@OptIn(ExperimentalEncodingApi::class)
 @Composable
 fun HeroCustomBackground(
     imageData: String,
@@ -147,21 +89,7 @@ fun HeroCustomBackground(
     /** 图和这块地方比例不一样时留哪一截。 */
     alignment: Alignment = Alignment.Center,
 ) {
-    // 解码放到后台：base64 解开 + 整图解码有几十毫秒，在组合期同步做的话，
-    // 第一次看到它的那一帧会被拖住（图越大越明显）。
-    // 图片更换时同时重置显示状态并重启解码；缓存命中时可直接显示。
-    var decoded by remember(imageData) { mutableStateOf(HeroImageCache.display(imageData)) }
-    LaunchedEffect(imageData) {
-        if (imageData.isEmpty() || decoded != null) return@LaunchedEffect
-        val full = withContext(Dispatchers.Default) {
-            runCatching { decodeImageFull(Base64.Default.decode(imageData)) }.getOrNull()
-        } ?: return@LaunchedEffect
-        val shown = withContext(Dispatchers.Default) { full.toDisplayBitmap() }
-        HeroImageCache.put(imageData, full, shown)
-        decoded = shown
-    }
-    // 委托属性不会被智能转换，先取出来再用
-    val image = decoded
+    val image = rememberWallpaperImage(imageData)?.display
     // 未命中缓存时先画占位渐变、图到了再淡入，避免「渐变 → 图片」硬切一下
     val fade by animateFloatAsState(
         targetValue = if (image != null) 1f else 0f,
@@ -197,21 +125,6 @@ fun HeroCustomBackground(
     }
 }
 
-/** 最近算过的几张模糊壁纸：同一张图、同一个模糊度在各页之间共用，不各算一遍。 */
-private object BlurredWallpaperCache {
-    private class Entry(val source: ImageBitmap, val radius: Int, val soft: ImageBitmap)
-
-    private val entries = ArrayDeque<Entry>()
-
-    fun get(source: ImageBitmap, radius: Int): ImageBitmap? =
-        entries.firstOrNull { it.source === source && it.radius == radius }?.soft
-
-    fun put(source: ImageBitmap, radius: Int, soft: ImageBitmap) {
-        entries.addFirst(Entry(source, radius, soft))
-        while (entries.size > BLURRED_KEEP) entries.removeLast()
-    }
-}
-
 private const val BLURRED_KEEP = 4
 
 /** 模糊版按原图的这个比例算：糊过的图没有细节，缩小了看不出来。 */
@@ -227,11 +140,13 @@ private fun rememberBlurredWallpaper(image: ImageBitmap, blur: Int): ImageBitmap
     val direction = LocalLayoutDirection.current
     val window = LocalWindowInfo.current.containerSize
     val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    var soft by remember(image, blur) { mutableStateOf(BlurredWallpaperCache.get(image, blur)) }
-    LaunchedEffect(image, blur, window) {
-        if (soft != null || window.width <= 0 || window.height <= 0 || image.width <= 0 || image.height <= 0) return@LaunchedEffect
-        val cover = maxOf(window.width / image.width.toFloat(), window.height / image.height.toFloat())
-        val radius = with(density) { blur.dp.toPx() } / cover * BLURRED_SCALE
+    if (window.width <= 0 || window.height <= 0) return null
+    val cover = maxOf(window.width / image.width.toFloat(), window.height / image.height.toFloat())
+    val radius = with(density) { blur.dp.toPx() } / cover * BLURRED_SCALE
+    fun cache() = wallpaperImages.latest?.takeIf { it.image.display === image }?.blurred
+    var soft by remember(image, radius) { mutableStateOf(cache()?.get(radius)) }
+    LaunchedEffect(image, radius) {
+        if (soft != null) return@LaunchedEffect
         val small = IntSize(
             (image.width * BLURRED_SCALE).toInt().coerceAtLeast(1),
             (image.height * BLURRED_SCALE).toInt().coerceAtLeast(1),
@@ -239,7 +154,10 @@ private fun rememberBlurredWallpaper(image: ImageBitmap, blur: Int): ImageBitmap
         layer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
         layer.record(density, direction, small) { drawImage(image, dstSize = small, filterQuality = FilterQuality.Low) }
         val result = runCatching { layer.toImageBitmap() }.getOrNull() ?: return@LaunchedEffect
-        BlurredWallpaperCache.put(image, blur, result)
+        cache()?.let { entries ->
+            entries[radius] = result
+            if (entries.size > BLURRED_KEEP) entries.remove(entries.keys.first())
+        }
         soft = result
     }
     return soft

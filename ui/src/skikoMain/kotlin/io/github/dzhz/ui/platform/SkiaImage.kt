@@ -22,4 +22,7 @@ actual fun decodeImageFull(bytes: ByteArray): ImageBitmap? = decodeSkia(bytes) {
 
 actual fun ImageBitmap.toDisplayBitmap(): ImageBitmap = this
 
-actual fun imageMemoryCacheBudgetBytes(): Int = 32 * 1024 * 1024
+@kotlin.concurrent.Volatile
+internal var skiaLowMemory = false
+
+actual fun imageMemoryCacheBudgetBytes(): Int = (if (skiaLowMemory) 8 else 32) * 1024 * 1024
