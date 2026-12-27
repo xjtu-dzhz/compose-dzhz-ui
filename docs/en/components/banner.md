@@ -22,7 +22,7 @@ Box {
     BannerHost(banner)
 }
 
-banner.show("Photos synced", detail = "24 added", icon = Icons.Default.CheckCircle)
+banner.show("Photos synced", detail = "24 added", icon = SoftIcons.Done.outline)
 ```
 
 It takes no touches while there is nothing to show. With a `GlassWindow` at the root, messages also appear above open sheets and dialogs.

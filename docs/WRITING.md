@@ -14,7 +14,7 @@
 - 里面的字一律 `tr("中文", "English")`，内容用普通生活里的例子（待办、照片、行程、账单），不提任何具体应用。
 - 要能玩：至少有一处能点、能拖或会变。状态用 `remember`，不联网、不读文件。
 - `full = false` 时外面已经限宽居中、能滚动，直接写 `DemoColumn { … }`。要占满整屏的（面板、底栏、页面、全屏背景、自己带滚动的列表）给 `full = true`，自己铺底色 `DzhzTheme.colors.page`，不要假设上面有顶栏。
-- 图标用 `androidx.compose.material.icons` 的 `Icons.Default.*` / `Icons.AutoMirrored.*`，`implementation` 里有 extended。
+- 图标用库里的 `SoftIcons`：线条用 `outline`，图标底板和卡面用 `duo`，能选中的用 `FillIcon`。
 - 不写讲改动历史或自言自语的注释。没用到的 import 不留。
 
 ## 说明页

@@ -32,7 +32,7 @@ SettingsCard {
 `startAction` 放图标，用 `SettingsIcon` 尺寸和间距才对得上分隔线。
 
 ```kotlin
-ArrowPreference("个人资料", { openProfile() }, startAction = { SettingsIcon(Icons.Default.Person, color) })
+ArrowPreference("个人资料", { openProfile() }, startAction = { SettingsIcon(SoftIcons.Person.duo, color) })
 ```
 
 ## 等结果的开关

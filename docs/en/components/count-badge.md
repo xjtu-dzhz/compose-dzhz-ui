@@ -16,7 +16,7 @@ Place it over the top right corner of an icon with a `Box`:
 
 ```kotlin
 Box(Modifier.size(48.dp), Alignment.Center) {
-    Icon(Icons.Default.Mail, contentDescription = "Mail")
+    Icon(SoftIcons.Mail.outline, contentDescription = "Mail")
     if (count > 0) CountBadge(count, Modifier.align(Alignment.TopEnd))
 }
 ```

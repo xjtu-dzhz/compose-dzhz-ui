@@ -3,7 +3,6 @@ package io.github.dzhz.ui.demo
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
-import androidx.compose.material.icons.outlined.Delete
 import io.github.dzhz.ui.controls.AppIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,19 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Flight
-import androidx.compose.material.icons.filled.Forest
-import androidx.compose.material.icons.filled.Hotel
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Museum
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.glass.GlassIconMenu
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.toPaddingValues
@@ -122,7 +109,7 @@ private fun RoundSheetDemo() = OverlayStage {
                 if (i > 0) SectionDivider(20.dp, 20.dp)
                 Row(Modifier.fillMaxWidth().clickable { picked = i; choosing = false }.padding(horizontal = 20.dp, vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(time, Modifier.weight(1f), fontSize = TextSizes.Body)
-                    if (i == picked) Icon(Icons.Default.CheckCircle, null, Modifier.size(20.dp), tint = DzhzTheme.colors.accent)
+                    if (i == picked) Icon(SoftIcons.Done.outline, null, Modifier.size(20.dp), tint = DzhzTheme.colors.accent)
                 }
             }
         }
@@ -142,12 +129,12 @@ private fun RoundSheetDemo() = OverlayStage {
 @Composable
 private fun ElementSheetDemo() = OverlayStage {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
-        ElementTripCard(Icons.Default.Flight, tr("去程航班", "Outbound flight"), tr("周五 14:35", "Fri 14:35"), Color(0xFF3478F6), Modifier.weight(1f))
-        ElementTripCard(Icons.Default.Hotel, tr("湖边旅馆", "Lakeside inn"), tr("周五至周日", "Fri to Sun"), Color(0xFFB4632D), Modifier.weight(1f))
+        ElementTripCard(SoftIcons.Plane.outline, tr("去程航班", "Outbound flight"), tr("周五 14:35", "Fri 14:35"), Color(0xFF3478F6), Modifier.weight(1f))
+        ElementTripCard(SoftIcons.Bed.outline, tr("湖边旅馆", "Lakeside inn"), tr("周五至周日", "Fri to Sun"), Color(0xFFB4632D), Modifier.weight(1f))
     }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
-        ElementTripCard(Icons.Default.Museum, tr("美术馆", "Art museum"), tr("周六 10:00", "Sat 10:00"), Color(0xFF7A55C7), Modifier.weight(1f))
-        ElementTripCard(Icons.Default.Forest, tr("森林步道", "Forest trail"), tr("周日 09:00", "Sun 09:00"), Color(0xFF2E8B57), Modifier.weight(1f))
+        ElementTripCard(SoftIcons.Landmark.outline, tr("美术馆", "Art museum"), tr("周六 10:00", "Sat 10:00"), Color(0xFF7A55C7), Modifier.weight(1f))
+        ElementTripCard(SoftIcons.Tree.outline, tr("森林步道", "Forest trail"), tr("周日 09:00", "Sun 09:00"), Color(0xFF2E8B57), Modifier.weight(1f))
     }
     OverlayNote(tr("点一张卡片，它会长成面板。往下拖收回去。", "Tap a card and it grows into a sheet. Drag down to send it back."))
 }
@@ -192,7 +179,7 @@ private fun RoundDialogDemo() = OverlayStage {
     PillButton(tr("退出编辑", "Leave editor"), { leaving = true }, Modifier.fillMaxWidth())
 
     PillButton(deleteText, { deleting = true }, Modifier.fillMaxWidth(), danger = true, tonal = true)
-    AppIconButton({ deleting = true }) { Icon(Icons.Outlined.Delete, deleteText, Modifier.size(24.dp), tint = DzhzTheme.colors.danger) }
+    AppIconButton({ deleting = true }) { Icon(SoftIcons.Trash.outline, deleteText, Modifier.size(24.dp), tint = DzhzTheme.colors.danger) }
     OverlayNote(if (deleted == 0) tr("点哪颗，对话框就从哪颗长出来", "Each dialog grows out of the button you tap") else tr("删除过 $deleted 次", "Deleted $deleted times"))
 
     RoundDialog(leaving, { leaving = false }, tr("保存修改吗", "Save changes?"), tr("这篇日记还没有保存。", "This journal entry has not been saved.")) {
@@ -229,14 +216,14 @@ private fun IconMenuDemo() {
     PageScaffold(
         tr("文件", "Files"),
         actions = {
-            GlassIconMenu(open, { open = it }, icon = { Icon(Icons.Default.MoreVert, tr("更多", "More")) }) {
+            GlassIconMenu(open, { open = it }, icon = { Icon(SoftIcons.MoreVertical.outline, tr("更多", "More")) }) {
                 check(sizeText, showSize) { showSize = !showSize }
                 submenu(sortText, sorts[sort]) {
                     sorts.forEachIndexed { i, name -> option(name, selected = i == sort) { sort = i } }
                 }
                 divider()
-                option(restoreText, enabled = cleared, icon = Icons.Default.Refresh) { cleared = false }
-                option(clearText, enabled = !cleared, icon = Icons.Default.Delete, danger = true) { cleared = true }
+                option(restoreText, enabled = cleared, icon = SoftIcons.Refresh.outline) { cleared = false }
+                option(clearText, enabled = !cleared, icon = SoftIcons.Trash.outline, danger = true) { cleared = true }
             }
         },
     ) { page ->
@@ -265,7 +252,7 @@ private fun DropdownMenuDemo() = OverlayStage {
             Row(Modifier.fillMaxWidth().clickable { rowOpen = true }.padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("账单", "Bills"), Modifier.weight(1f), fontSize = TextSizes.Body)
                 Text("${ranges[range]} · ${groups[group]}", color = DzhzTheme.colors.muted, fontSize = TextSizes.Small)
-                Icon(Icons.Default.ExpandMore, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted)
+                Icon(SoftIcons.ExpandDown.outline, null, Modifier.size(20.dp), tint = DzhzTheme.colors.muted)
             }
         }
         val groupBy = tr("分组方式", "Group by")
@@ -274,7 +261,7 @@ private fun DropdownMenuDemo() = OverlayStage {
             ranges.forEachIndexed { i, name -> option(name, selected = i == range) { range = i } }
             divider()
             submenu(groupBy, groups[group]) { groups.forEachIndexed { i, name -> option(name, selected = i == group) { group = i } } }
-            option(copyTotal, icon = Icons.Default.ContentCopy) { copied++ }
+            option(copyTotal, icon = SoftIcons.Copy.outline) { copied++ }
         }
     }
     Box {
@@ -318,10 +305,10 @@ private fun LetterRow(title: String, note: String, body: String?, onPick: (Strin
             }
         }),
     ) {
-        option(save, icon = Icons.Default.Download) { onPick(save) }
-        option(share, icon = Icons.Default.Share) { onPick(share) }
+        option(save, icon = SoftIcons.Save.outline) { onPick(save) }
+        option(share, icon = SoftIcons.Share.outline) { onPick(share) }
         divider()
-        option(delete, icon = Icons.Default.Delete, danger = true) { onPick(delete) }
+        option(delete, icon = SoftIcons.Trash.outline, danger = true) { onPick(delete) }
     }
     Column(
         Modifier.previewMenuAnchor(menu).appCombinedClickable(onLongClick = menu::open) {}.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),

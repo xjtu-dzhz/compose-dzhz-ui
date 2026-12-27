@@ -5,11 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,6 +18,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.AppWheelPicker
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Switch
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -138,11 +134,11 @@ class GlassControlsTest {
     private var selecting by mutableStateOf(false)
     private var actions by mutableStateOf(listOf("全选", "下载"))
     private val used = mutableListOf<String>()
-    private val icons = mapOf("全选" to Icons.Default.SelectAll, "下载" to Icons.Default.Download,
-        "分享" to Icons.Default.Share, "删除" to Icons.Default.Delete)
+    private val icons = mapOf("全选" to SoftIcons.SelectAll.outline, "下载" to SoftIcons.Save.outline,
+        "分享" to SoftIcons.Share.outline, "删除" to SoftIcons.Trash.outline)
 
     private fun selection(test: InputScene.() -> Unit) = scene({
-        AppSelectionBarHost(selecting, "已选 2", actions.map { SelectionAction(it, it, icons[it] ?: Icons.Default.Share) },
+        AppSelectionBarHost(selecting, "已选 2", actions.map { SelectionAction(it, it, icons[it] ?: SoftIcons.Share.outline) },
             { used += it }, Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) }
     }, test)
 

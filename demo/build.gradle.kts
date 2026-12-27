@@ -28,7 +28,6 @@ kotlin {
         commonMain.dependencies {
             api(project(":ui"))
             api(project(":markdown"))
-            implementation(libs.compose.material.icons.extended)
             implementation(libs.kotlinx.coroutines.core)
         }
         jvmMain.dependencies { implementation(compose.desktop.currentOs) }

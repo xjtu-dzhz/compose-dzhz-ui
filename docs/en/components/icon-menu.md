@@ -16,14 +16,14 @@ An icon button for the top bar that turns into its own menu, then back into a bu
 var open by remember { mutableStateOf(false) }
 
 PageScaffold("Files", actions = {
-    GlassIconMenu(open, { open = it }, icon = { Icon(Icons.Default.MoreVert, "More") }) {
-        option("New", icon = Icons.Default.Add) { create() }
+    GlassIconMenu(open, { open = it }, icon = { Icon(SoftIcons.MoreVertical.outline, "More") }) {
+        option("New", icon = SoftIcons.Add.outline) { create() }
         submenu("Sort by", summary = sortName) {
             option("Name", selected = byName) { byName = true }
             option("Size", selected = !byName) { byName = false }
         }
         divider()
-        option("Clear", icon = Icons.Default.Delete, danger = true) { clear() }
+        option("Clear", icon = SoftIcons.Trash.outline, danger = true) { clear() }
     }
 }) { … }
 ```

@@ -76,7 +76,7 @@ val Boat = SkinArt(
 
 ```kotlin
 val skin = LocalAppSkin.current
-val icon = skin?.icons?.get("bill") ?: Icons.Default.AccountBalanceWallet
+val icon = skin?.icons?.get("bill") ?: SoftIcons.Wallet.outline
 ```
 
 `LocalSkinTone` 给出推好的颜色，自己画的东西从这里取。没有用皮肤时两个都是 `null`，要有原来的样子可以退回。

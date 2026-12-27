@@ -61,7 +61,7 @@ import kotlin.math.sin
  * 两条线之间至少空出一条线的宽度。表示「没有、关掉」时画一个小叉，不画贯穿的斜线。
  */
 @Immutable
-class SoftIcon internal constructor(private val name: String, internal val parts: List<IconPart>, internal val autoMirror: Boolean = false) {
+class SoftIcon internal constructor(val name: String, internal val parts: List<IconPart>, internal val autoMirror: Boolean = false) {
     constructor(name: String, body: String, line: String, autoMirror: Boolean = false) : this(name, listOf(IconPart(body, line, motion = IconMotion(squeeze = Offset(-0.2f, -0.2f)))), autoMirror)
 
     val outline: ImageVector by lazy { draw(0f) }

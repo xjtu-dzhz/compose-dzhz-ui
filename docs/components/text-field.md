@@ -27,7 +27,7 @@ TextField(place, { place = it }, Modifier.fillMaxWidth(), label = "目的地", s
 ```kotlin
 TextField(
     place, { place = it }, label = "目的地",
-    leadingIcon = { Icon(Icons.Default.Place, null, Modifier.padding(horizontal = 14.dp)) },
+    leadingIcon = { Icon(SoftIcons.Pin.outline, null, Modifier.padding(horizontal = 14.dp)) },
 )
 ```
 

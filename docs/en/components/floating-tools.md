@@ -15,8 +15,8 @@ A bar of tools floating over a piece of content. Place it vertically at the edge
 ```kotlin
 FloatingTools(
     listOf(
-        FloatingTool(Icons.Default.Layers, "Layers", on = layers) { layers = !layers },
-        FloatingTool(Icons.Default.MyLocation, "Locate", busy = locating) { locate() },
+        FloatingTool(SoftIcons.Layers.outline, "Layers", on = layers) { layers = !layers },
+        FloatingTool(SoftIcons.Locate.outline, "Locate", busy = locating) { locate() },
     ),
     Modifier.align(Alignment.CenterEnd),
     vertical = true,

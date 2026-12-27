@@ -16,7 +16,7 @@ Clear while the page is at the top, frosting over as content scrolls beneath it.
 
 ```kotlin
 PageScaffold("Scenery", scrollBehavior = bar, actions = {
-    GlassToolbarActionButton({ like() }) { Icon(Icons.Default.Favorite, "Like") }
+    GlassToolbarActionButton({ like() }) { Icon(SoftIcons.Heart.solid, "Like") }
     GlassToolbarTextButton("Save", { save() })
 }) { padding -> … }
 ```
@@ -28,7 +28,7 @@ PageScaffold("Scenery", scrollBehavior = bar, actions = {
 The menu of a [`GlassIconMenu`](/en/components/icon-menu) grows out of its button and shrinks back into it:
 
 ```kotlin
-GlassIconMenu(open, { open = it }, icon = { Icon(Icons.Default.MoreVert, "More") }) {
+GlassIconMenu(open, { open = it }, icon = { Icon(SoftIcons.MoreVertical.outline, "More") }) {
     option("By date", selected = byDate) { byDate = true }
     divider()
     option("Delete", danger = true) { delete() }
