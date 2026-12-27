@@ -1,0 +1,83 @@
+name: 鸿蒙
+
+# 打 ARM64 未签名 HAP。发版流水线用 workflow_call 调它，产物名 app-ohos。
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ui/**"
+      - "markdown/**"
+      - "demo/src/**"
+      - "demo-ohos/**"
+      - ".github/workflows/ohos.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ohos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  hap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      # SDK 解开后很大，链接又吃内存，机器默认的磁盘和交换分区都不够
+      - name: 腾出磁盘，加交换分区
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          sudo fallocate -l 16G /swapfile-ohos
+          sudo chmod 600 /swapfile-ohos
+          sudo mkswap /swapfile-ohos
+          sudo swapon /swapfile-ohos
+          free -h; df -h .
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          # 依赖和别的平台不同，单独算一份缓存
+          cache-dependency-path: |
+            demo-ohos/**/*.gradle.kts
+            demo-ohos/gradle.properties
+      - name: 缓存 Kotlin/Native
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/cpf-konan/*.tar.gz
+            ~/.konan/dependencies
+          key: ohos-konan-${{ hashFiles('demo-ohos/tools/konan.sh') }}
+      - name: 取 SDK 缓存
+        id: sdk
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/ohos-sdk
+          key: ohos-sdk-${{ hashFiles('demo-ohos/tools/sdk.sh') }}
+      - name: 装 SDK
+        run: bash demo-ohos/tools/sdk.sh
+      # 打包前就存：打包工具可能往 SDK 目录里写东西，之后再存哈希会对不上
+      - name: 存 SDK 缓存
+        if: steps.sdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ohos-sdk
+          key: ohos-sdk-${{ hashFiles('demo-ohos/tools/sdk.sh') }}
+      - name: 编译、链接 libkn.so
+        run: bash demo-ohos/tools/link.sh
+      - name: 打包并检查 HAP
+        run: bash demo-ohos/tools/package.sh
+      - name: 内存和磁盘
+        if: always()
+        run: free -h; df -h .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-ohos
+          path: demo-ohos/build/artifacts/*.hap
+          if-no-files-found: error
+          compression-level: 0

@@ -45,10 +45,10 @@ const looks = [
   <main class="home">
     <section class="opening">
       <div class="say">
-        <h1>{{ t("岱宗盒子的控件库", "The components behind Daizong Box") }}</h1>
+        <h1>{{ t("Compose 多端控件库", "Components for Compose Multiplatform") }}</h1>
         <p>
-          {{ t("一套 Compose Multiplatform 控件库，安卓、桌面、网页和 iOS 用同一份代码。按钮、列表、弹窗、图表、周表都有，外观和手感统一。",
-            "A Compose Multiplatform component library. One codebase for Android, desktop, web and iOS, with buttons, lists, dialogs, charts and a week view that look and feel alike.") }}
+          {{ t("安卓、iOS、鸿蒙、桌面和网页用同一份代码。按钮、列表、弹窗、图表、周表都有，外观和手感统一。",
+            "One codebase for Android, iOS, HarmonyOS, desktop and web, with buttons, lists, dialogs, charts and a week view that look and feel alike.") }}
         </p>
         <nav>
           <a class="pill main" :href="at('/guide/getting-started')">{{ t("开始使用", "Get started") }}</a>
@@ -140,6 +140,6 @@ const looks = [
       </div>
     </section>
 
-    <footer>{{ t("dzhz-ui 是岱宗盒子的控件库，GPL-3.0 开源。", "dzhz-ui is the component library of Daizong Box, open source under GPL-3.0.") }}</footer>
+    <footer>{{ t("dzhz-ui 以 GPL-3.0 开源。", "dzhz-ui is open source under GPL-3.0.") }}</footer>
   </main>
 </template>

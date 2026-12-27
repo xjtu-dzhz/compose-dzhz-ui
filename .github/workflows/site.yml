@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - "demo-android/**"
       - "demo-ios/**"
+      - "demo-ohos/**"
       - "demo-lite/**"
       - "*.md"
   workflow_dispatch:

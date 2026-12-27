@@ -1,0 +1,22 @@
+// 必须最先包含：里面有叫 EOF、HUGE 的枚举，放在系统头文件后面会被宏替换掉。
+#include "libkn_api.h"
+#include <napi/native_api.h>
+
+namespace {
+napi_value create(napi_env env, napi_callback_info) {
+    return reinterpret_cast<napi_value>(MainArkUIViewController(env));
+}
+
+napi_value init(napi_env env, napi_value exports) {
+    androidx_compose_ui_arkui_init(env, exports);
+    napi_property_descriptor methods[] = {
+        {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
+    };
+    napi_define_properties(env, exports, 1, methods);
+    return exports;
+}
+
+napi_module entry = {1, 0, nullptr, init, "entry", nullptr, {nullptr}};
+}
+
+extern "C" __attribute__((constructor)) void registerModule() { napi_module_register(&entry); }

@@ -5,7 +5,7 @@ order: 5
 
 # Mouse and keyboard
 
-Components come with two input profiles, touch and pointer. Desktop and the web use the pointer profile by default, Android and iOS the touch profile. The pointer profile adds mouse and keyboard controls and shortens animations. Touch keeps working, so a laptop with a touchscreen can use both.
+Components come with two input profiles, touch and pointer. Desktop and the web use the pointer profile by default, Android, iOS and HarmonyOS the touch profile. The pointer profile adds mouse and keyboard controls and shortens animations. Touch keeps working, so a laptop with a touchscreen can use both.
 
 ## Choosing a profile
 

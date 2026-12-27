@@ -1,0 +1,15 @@
+# 名字 路径（Maven Central） sha256
+squircle top/yukonga/miuix/kmp/miuix-squircle/0.9.5-rc03/miuix-squircle-0.9.5-rc03-sources.jar ab1bcfa3b2010d94f536adcacc613fc4a112102d433b765db6210f779962a663
+material top/yukonga/miuix/kmp/miuix-material/0.9.5-rc03/miuix-material-0.9.5-rc03-sources.jar 90e7a28f03b2e291cd4a5ee818221e8d68252ae116d53d7ca748759acfebd9cc
+nav top/yukonga/miuix/kmp/miuix-nav/0.9.5-rc03/miuix-nav-0.9.5-rc03-sources.jar 880ad7bf475c3c916326f6553bc907ecbd3704ae34d9e3aa9ff858e103d65324
+kolor com/materialkolor/material-color-utilities/6.1.0/material-color-utilities-6.1.0-sources.jar ab1118cf96022aa0f4d4b8be5a3708df04712a1e9a01b15f824ddb9ae753b180
+highlights dev/snipme/highlights/1.1.0/highlights-1.1.0-sources.jar 0afa41259cc46801ba9bd7d72c374b7432914d800e79496b666e9f6b0fb8bc7b
+collections org/jetbrains/kotlinx/kotlinx-collections-immutable/0.5.1/kotlinx-collections-immutable-0.5.1-sources.jar db081133d1c3cd39ae3b98116b50067cf6f7c07bf9fa128f62f9232e6e5bc679
+latex-base io/github/huarangmeng/latex-base/1.6.3/latex-base-1.6.3-sources.jar 551bab06202f18402858eb64f8f1a3a0497de82518b0c91e07ba00e21d4ce925
+latex-parser io/github/huarangmeng/latex-parser/1.6.3/latex-parser-1.6.3-sources.jar 415cf949cda353f1a4e6c7ca8672d4f49ef9f3059ac5ad77b72a5510e4ac6d7a
+latex-renderer io/github/huarangmeng/latex-renderer/1.6.3/latex-renderer-1.6.3-sources.jar f64ff5d9e0c64b1de406bd71f6f74e12ec37e4975802b1be5a50532ec03aae1d
+latex-renderer-jvm io/github/huarangmeng/latex-renderer-jvm/1.6.3/latex-renderer-jvm-1.6.3-sources.jar 085dd03590eda161441510b6a0705302c9ab22d1e261e5c44d608b1d86a4052e
+# 公式字体，只取里面的 ttf，打包时放进资源
+katex-fonts io/github/huarangmeng/latex-fonts-katex-jvm/1.6.3/latex-fonts-katex-jvm-1.6.3.jar 03283ea17e4d52fc4b78750c2afe8f4ed102965fcb6214736117de338a343e4c
+icons-core org/jetbrains/compose/material/material-icons-core/1.7.3/material-icons-core-1.7.3-sources.jar b3f1be7fda4d13a6d938bb918275ddc143e9d6a2007727f284778480526f5f16
+icons-extended org/jetbrains/compose/material/material-icons-extended/1.7.3/material-icons-extended-1.7.3-sources.jar 4e23237644f7da35c391cc4c0263b95248605f499ab46f6d2c92d4fe48793d5a

@@ -77,6 +77,7 @@ Both values are read while drawing, so the animation does not recompose. It appl
 | --- | --- | --- |
 | Android | 15 and later | A simpler material; the top bar has an even blur with no fade |
 | iOS | Always | |
+| HarmonyOS | Always | |
 | Desktop | The window is hardware accelerated and you set `DesktopGraphics.accelerated = true` | No source |
 | Web | The browser has hardware-accelerated WebGL 2 | No source |
 

@@ -77,6 +77,7 @@ ProvideGlassHostTransform(scale = { 0.6f + 0.4f * shown }, alpha = { shown }) {
 | --- | --- | --- |
 | 安卓 | 15 及以上 | 简化的材质，顶栏是均匀模糊，没有渐隐 |
 | iOS | 都有 | |
+| 鸿蒙 | 都有 | |
 | 桌面 | 窗口有显卡加速，并设置 `DesktopGraphics.accelerated = true` | 没有采样源 |
 | 网页 | 浏览器有硬件加速的 WebGL 2 | 没有采样源 |
 

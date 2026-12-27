@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "io.github.dzhz.ui.demo",
+    "vendor": "xjtu-dzhz",
+    "versionCode": 1,
+    "versionName": "0.0.0",
+    "icon": "$media:icon",
+    "label": "$string:app_name"
+  }
+}

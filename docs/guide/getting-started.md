@@ -5,7 +5,7 @@ order: 1
 
 # 开始使用
 
-dzhz-ui 是岱宗盒子的控件库，用 Compose Multiplatform 写成。目前还没有发布到 Maven，接口也还会变，要用就把源码接进自己的工程。
+dzhz-ui 是用 Compose Multiplatform 写成的控件库。目前还没有发布到 Maven，接口也还会变，要用就把源码接进自己的工程。
 
 ## 支持的平台
 
@@ -15,8 +15,9 @@ dzhz-ui 是岱宗盒子的控件库，用 Compose Multiplatform 写成。目前�
 | 桌面 | JVM，Windows、macOS、Linux |
 | 网页 | Wasm；浏览器有硬件加速的 WebGL 2 时才画玻璃 |
 | iOS | arm64 真机和模拟器 |
+| 鸿蒙 | HarmonyOS 5.0.5 起，arm64；要用单独的工具链，见[鸿蒙](#鸿蒙) |
 
-四个平台都能编译，自动测试在桌面端跑。目前只有安卓在真机上用过。
+五个平台都能编译，自动测试在桌面端跑。目前只有安卓在真机上用过，鸿蒙还没有在设备上运行过。
 
 库自己用的版本是 Kotlin 2.4.20、Compose Multiplatform 1.13.0、AGP 9.4.1、Gradle 9.6.1、JDK 21。应用的 Kotlin 和 Compose 版本尽量与它一致。
 
@@ -181,3 +182,13 @@ UiStore.open = { name ->
 ## 许可证
 
 库以 GPL-3.0 发布，`ui/glass/live`、`ui/glass/menu` 两个目录是 MPL 2.0。用在自己的应用里之前，先确认许可证合适。
+
+## 鸿蒙
+
+官方的 Kotlin 和 Compose 不支持鸿蒙，要用 [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) 的移植版，它对应 Compose 1.12，不能和其他平台放在同一个 Gradle 工程里。`demo-ohos` 是一个完整的例子：
+
+- `client/build.gradle.kts` 直接引用库的源码：`ui`、`markdown` 的 `commonMain`，加上 `ui` 的 `skikoMain` 和 `ohosMain`。
+- `sources.lock` 列出没有鸿蒙版的依赖，构建时下载源码一起编。
+- `host` 是 ArkTS 外壳，只负责显示 Compose 界面。
+
+触感、状态栏深浅和屏幕常亮要在外壳里调用系统接口，实现 `SkikoWindow` 后经 `LocalSkikoWindow` 传入。

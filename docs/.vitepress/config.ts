@@ -90,7 +90,7 @@ export default defineConfig({
     root: {
       label: "简体中文",
       lang: "zh-CN",
-      description: "岱宗盒子的 Compose Multiplatform 控件库",
+      description: "Compose Multiplatform 控件库：安卓、iOS、鸿蒙、桌面和网页",
       themeConfig: {
         nav: [
           { text: "指南", link: "/guide/getting-started", activeMatch: "^/guide/" },
@@ -111,7 +111,7 @@ export default defineConfig({
       label: "English",
       lang: "en-US",
       link: "/en/",
-      description: "The Compose Multiplatform component library of Daizong Box",
+      description: "A Compose Multiplatform component library for Android, iOS, HarmonyOS, desktop and web",
       themeConfig: {
         nav: [
           { text: "Guide", link: "/en/guide/getting-started", activeMatch: "^/en/guide/" },

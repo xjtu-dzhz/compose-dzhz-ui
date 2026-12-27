@@ -15,6 +15,7 @@
 | [SnipMeDev/Highlights](https://github.com/SnipMeDev/Highlights) | Apache 2.0 | `markdown` 模块的代码高亮，作为依赖使用 |
 | [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC) | OFL 1.1 | 网页演示里的中文字体，只留用到的字 |
 | [xjtu-dzhz/dzhz#1318](https://github.com/xjtu-dzhz/dzhz/pull/1318)，guoqiang-sourse | GPL-3.0 | 宽屏竖向玻璃导航 `GlassSideBar`、`SideDock` 避开折痕的规则 |
+| [JimmyWang0417/dzhz](https://github.com/JimmyWang0417/dzhz/tree/feat/harmonyos) | GPL-3.0 | 鸿蒙工程 `demo-ohos`：依赖的移植办法、外壳和打包脚本改自它的 `harmony` 目录 |
 | [xjtu-dzhz/dzhz#1314](https://github.com/xjtu-dzhz/dzhz/pull/1314)，JimmyWang0417 | GPL-3.0 | 玻璃卡片透出头图：问题的起因和像素测试 |
 
 ColorOS、COUI 及相关名称归 OPPO 所有，HyperOS 归小米所有。本项目与它们没有隶属或合作关系。

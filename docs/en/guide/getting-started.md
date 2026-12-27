@@ -5,7 +5,7 @@ order: 1
 
 # Getting started
 
-dzhz-ui is the component library of Daizong Box, written in Compose Multiplatform. It is not on Maven yet and the API is still changing. For now, add the source to your own project.
+dzhz-ui is a component library written in Compose Multiplatform. It is not on Maven yet and the API is still changing. For now, add the source to your own project.
 
 ## Platforms
 
@@ -15,8 +15,9 @@ dzhz-ui is the component library of Daizong Box, written in Compose Multiplatfor
 | Desktop | JVM on Windows, macOS and Linux |
 | Web | Wasm. Glass needs a browser with hardware-accelerated WebGL 2 |
 | iOS | arm64 devices and simulators |
+| HarmonyOS | HarmonyOS 5.0.5 and later, arm64; needs its own toolchain, see [HarmonyOS](#harmonyos) |
 
-All four compile, and the automated tests run on desktop. So far only Android has been used on real devices.
+All five compile, and the automated tests run on desktop. So far only Android has been used on real devices, and the HarmonyOS build has not been run on a device yet.
 
 The library is built with Kotlin 2.4.20, Compose Multiplatform 1.13.0, AGP 9.4.1, Gradle 9.6.1 and JDK 21. Keep the Kotlin and Compose versions of your app as close to these as you can.
 
@@ -183,3 +184,13 @@ Replace `settings` with the key-value storage of your app. `UiStore` is in `io.g
 ## License
 
 The library is released under GPL-3.0, and the directories `ui/glass/live` and `ui/glass/menu` under MPL 2.0. Check that this suits your app before using it.
+
+## HarmonyOS
+
+The official Kotlin and Compose do not support HarmonyOS. Use the port from [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP), which matches Compose 1.12 and cannot share a Gradle build with the other platforms. `demo-ohos` is a complete example:
+
+- `client/build.gradle.kts` uses the library sources directly: `commonMain` of `ui` and `markdown`, plus `skikoMain` and `ohosMain` of `ui`.
+- `sources.lock` lists the dependencies without a HarmonyOS build. Their sources are downloaded and compiled together.
+- `host` is the ArkTS shell. It only displays the Compose UI.
+
+Haptics, status bar icon color and keeping the screen on need system calls in the shell. Implement `SkikoWindow` and provide it through `LocalSkikoWindow`.

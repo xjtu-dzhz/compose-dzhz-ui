@@ -1,8 +1,8 @@
 # dzhz-ui
 
-岱宗盒子的 Compose Multiplatform 控件库。安卓、桌面、网页和 iOS 用同一份代码，按钮、列表、弹窗、图表、周表、页面转场都有，外观和手感统一。
+Compose Multiplatform 控件库。安卓、iOS、鸿蒙、桌面和网页用同一份代码，按钮、列表、弹窗、图表、周表、页面转场都有，外观和手感统一。
 
-A Compose Multiplatform component library for Android, desktop, web and iOS. [English docs](https://xjtu-dzhz.github.io/compose-dzhz-ui/en/)
+A Compose Multiplatform component library for Android, iOS, HarmonyOS, desktop and web. [English docs](https://xjtu-dzhz.github.io/compose-dzhz-ui/en/)
 
 > 目前是 `0.1.0-alpha01`，还没有发布到 Maven，接口仍会调整。
 
@@ -62,16 +62,18 @@ fun App() = DzhzTheme {
 | 桌面 | JVM 21，Windows、macOS、Linux | 自动测试在这里跑 |
 | 网页 | Wasm，玻璃需要硬件加速的 WebGL 2 | 官网演示 |
 | iOS | arm64 真机和模拟器 | 能编译，还没有在真机上用过 |
+| 鸿蒙 | HarmonyOS 5.0.5 起，arm64；用 [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) 编译 | 能打出安装包，还没有在设备上运行过 |
 
 ## 展示应用
 
-`demo` 是一份完整的示例应用：首页卡片板、行程、控件目录、设置，几个平台用同一份界面。安卓、Windows、macOS、Linux 和 iOS 的安装包在[发布页](https://github.com/xjtu-dzhz/compose-dzhz-ui/releases)下载，也可以自己编：
+`demo` 是一份完整的示例应用：首页卡片板、行程、控件目录、设置，几个平台用同一份界面。各平台的安装包在[发布页](https://github.com/xjtu-dzhz/compose-dzhz-ui/releases)下载，也可以自己编：
 
 ```bash
 ./gradlew :demo:run                          # 桌面
 ./gradlew :demo-android:installDebug         # 安卓
 ./gradlew :demo:wasmJsBrowserDevelopmentRun  # 网页
 cd demo-ios && xcodegen && open DzhzDemo.xcodeproj  # iOS，需要 Mac
+bash demo-ohos/tools/build.sh                # 鸿蒙，需要 Linux x64
 ```
 
 官网推到 `main` 后自动更新，在本机看：
@@ -85,7 +87,7 @@ cd docs && npm install && npm run demo && npm run dev
 
 - `ui/`：主库，包名 `io.github.dzhz.ui`
 - `markdown/`：Markdown、公式、代码高亮，单独引用
-- `demo/`、`demo-android/`、`demo-ios/`：展示应用和官网里的演示
+- `demo/`、`demo-android/`、`demo-ios/`、`demo-ohos/`：展示应用和官网里的演示
 - `docs/`：官网，中英文
 - `CHANGELOG.md`：每一版改了什么
 - `TODO.md`：接下来做什么
