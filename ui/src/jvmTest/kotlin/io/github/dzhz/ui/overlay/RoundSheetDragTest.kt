@@ -228,6 +228,46 @@ class RoundSheetDragTest {
         run(480f, 300f)
     }
 
+    /** 拖下去收起，再打开：回到原来的位置，不会卡在底下。 */
+    @Test
+    fun reopensAfterBeingDraggedAway() = scene(long = false) {
+        val before = assertNotNull(find("内容"))
+        repeat(2) {
+            slowDrag(before, 150f)
+            assertEquals(false, show)
+            show = true
+            advance(900)
+            assertEquals(before.y, assertNotNull(find("内容")).y, 1f)
+        }
+    }
+
+    /** 还在滑上来时内容变高（数据刚加载好）：面板接着往上走，不在半路停住。 */
+    @Test
+    fun keepsRisingWhenContentGrowsWhileOpening() = runTest(BroadcastFrameClock()) {
+        val clock = coroutineContext[MonotonicFrameClock] as BroadcastFrameClock
+        val state = RoundSheetState().apply { density = 1f; scope = backgroundScope; halfFirst = false }
+        var now = 0L
+        fun frame(content: Float) {
+            state.place(content, available = 760f, bottom = 800f, left = 0f, width = 400f, screenCorner = 0f)
+            Snapshot.sendApplyNotifications()
+            testScheduler.runCurrent()
+            now += 16_000_000
+            clock.sendFrame(now)
+            testScheduler.runCurrent()
+        }
+        backgroundScope.launch { state.open() }
+        testScheduler.runCurrent()
+        repeat(6) { frame(300f) }
+        assertTrue(state.rise in 1f..299f, "还没走到一半：${state.rise}")
+        repeat(8) {
+            val last = state.rise
+            frame(480f)
+            assertTrue(state.rise > last + 1f, "第 $it 帧停在 $last")
+        }
+        repeat(60) { frame(480f) }
+        assertEquals(480f, state.rise, 0.6f)
+    }
+
     /** 直接摆到停稳的样子。 */
     private suspend fun TestScope.settled(state: RoundSheetState, place: () -> Unit) {
         val clock = coroutineContext[MonotonicFrameClock] as BroadcastFrameClock
