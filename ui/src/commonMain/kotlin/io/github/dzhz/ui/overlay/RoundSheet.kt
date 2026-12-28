@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.overlay
 
+import androidx.compose.foundation.layout.exclude
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.animation.core.AnimationState
@@ -80,6 +81,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.dzhz.ui.LocalUiWords
+import io.github.dzhz.ui.input.watchHeld
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.surface.LayerColors
@@ -286,8 +288,10 @@ private fun RoundSheetPanel(
                             }
                         }
                     }
+                    .watchHeld { state.held = it }
                     .nestedScroll(connection)
-                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    // 键盘升起来时面板停在键盘上沿，不用再给导航条留
+                    .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime).only(WindowInsetsSides.Bottom))
                     // 键盘弹出时整张面板已经让开，里面的内容不用再让一次
                     .consumeWindowInsets(WindowInsets.ime),
             ) {
@@ -298,6 +302,7 @@ private fun RoundSheetPanel(
                         Modifier.align(Alignment.CenterHorizontally).padding(start = 24.dp, end = 24.dp, bottom = if (summary == null) 14.dp else 6.dp),
                         style = DzhzTheme.type.title,
                         fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
                     )
                 }
                 if (summary != null) {
@@ -332,6 +337,7 @@ private fun RoundSheetPanel(
                 // 平板、横屏上面板不挨着屏幕两角
                 // 键盘升起来下面两角就不挨着屏幕了，随它一点点收成普通圆角
                 screenCorner = if (wide) 0f else screenCorner * (1f - ime.getBottom(this@Layout) / CornerFade.toPx()).coerceIn(0f, 1f),
+                typing = ime.getBottom(this@Layout) > 0,
             )
             placeable.place(0, 0)
         }
@@ -406,6 +412,9 @@ internal class RoundSheetState {
     var density = 1f
     var allowDismiss = true
     var halfFirst = true
+
+    /** 手指按着面板。 */
+    var held = false
     var requestDismiss: () -> Unit = {}
 
     private var job: Job? = null
@@ -413,6 +422,11 @@ internal class RoundSheetState {
     private var target = 0f
     private var opened = false
     private var dragging = false
+
+    /** 键盘开着：剩下的地方本来就少，不再停大半屏，不然输入框压在键盘下面。[fromTop] 是键盘出来之前已经拉到顶了。 */
+    private var typing = false
+    private var fromTop = false
+    private val half get() = halfFirst && !typing
 
     /** 没有阻力的话，手指此刻该把面板带到多高。面板的位置只由它决定，和快慢无关。 */
     private var raw = 0f
@@ -443,8 +457,11 @@ internal class RoundSheetState {
      * - 键盘升降（[bottom] 在变）：高度、位置当场跟上，不加弹簧；
      * - 内容变高变矮：底边不动，上沿紧跟着内容走（见 [follow]）。
      */
-    fun place(content: Float, available: Float, bottom: Float, left: Float, width: Float, screenCorner: Float) {
+    fun place(content: Float, available: Float, bottom: Float, left: Float, width: Float, screenCorner: Float, typing: Boolean = false) {
         val old = place
+        val turned = typing != this.typing
+        if (turned && typing) fromTop = old != null && target == old.detents.large
+        this.typing = typing
         this.content = content
         if (old == null || !opened || dragging || bottom != old.bottom) {
             following?.cancel()
@@ -452,18 +469,20 @@ internal class RoundSheetState {
         } else if (abs(content - shown) > 0.5f && following?.isActive != true) {
             following = scope.launch { follow() }
         }
-        update(Place(RoundSheetGeometry.detents(shown, available, halfFirst), available, bottom, left, width, screenCorner))
+        update(Place(RoundSheetGeometry.detents(shown, available, half), available, bottom, left, width, screenCorner), turned)
     }
 
-    private fun update(next: Place) {
+    private fun update(next: Place, turned: Boolean = false) {
         val old = place
         if (next == old) return
         place = next
         if (old == null || !opened || dragging || old.detents == next.detents) return
-        val stop = if (target == old.detents.large && old.detents.medium != null) next.detents.large else next.detents.lowest
+        val top = if (turned && !typing) fromTop else target == old.detents.large && old.detents.medium != null
+        val stop = if (top) next.detents.large else next.detents.lowest
         if (stop == target) return
-        // 正在滑上来或弹回去：接着走，换个终点；停着就直接到
-        if (job?.isActive == true) animate(stop, velocity) else {
+        // 正在滑上来或弹回去：接着走，换个终点；停着就直接到。因为键盘换了一档的也要滑过去
+        val changed = turned && (old.detents.medium == null) != (next.detents.medium == null)
+        if (job?.isActive == true || changed) animate(stop, velocity) else {
             target = stop
             rise = stop
         }
@@ -485,7 +504,7 @@ internal class RoundSheetState {
             speed = (speed - w * k * dt) * fade
             val done = abs(nextGap) < 0.5f && abs(speed) < 20f
             shown = if (done) content else content + nextGap
-            place?.let { update(it.copy(detents = RoundSheetGeometry.detents(shown, it.available, halfFirst))) }
+            place?.let { update(it.copy(detents = RoundSheetGeometry.detents(shown, it.available, half))) }
             if (done) return
         }
     }
@@ -602,17 +621,24 @@ internal class RoundSheetState {
         }
     }
 
-    /** 内容往上滚之前先把面板拉到顶；内容滚到头还往下拖，就拖面板。 */
+    /**
+     * 内容往上滚之前先把面板拉到顶；内容滚到头还往下拖，就拖面板。
+     * 滚轮没有松手那一下，不能让它一点点拖着面板走：往下滚时面板自己升到顶，往回滚到头就停。
+     */
     fun nestedScrollConnection() = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             val detents = place?.detents ?: return Offset.Zero
             if (source != NestedScrollSource.UserInput || available.y >= 0f || rise >= detents.large - 0.5f) return Offset.Zero
+            if (!held) {
+                if (opened && target < detents.large - 0.5f) animate(detents.large, 0f)
+                return Offset.Zero
+            }
             dragBy(-available.y)
             return Offset(0f, available.y)
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+            if (!held || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
             dragBy(-available.y)
             return Offset(0f, available.y)
         }

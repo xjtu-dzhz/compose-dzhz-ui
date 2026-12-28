@@ -30,6 +30,8 @@ class GrowingBlocksTest {
 
         1. 收尾
         > 引用
+        >
+        > 第二段
     """.trimIndent()
 
     @Test fun growingMatchesParsingAtOnce() {

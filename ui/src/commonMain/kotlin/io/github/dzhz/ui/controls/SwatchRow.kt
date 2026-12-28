@@ -85,7 +85,8 @@ fun SwatchRow(colors: List<Color>, selected: Color?, onSelect: (Color) -> Unit, 
         modifier.horizontalScroll(rememberScrollState()).selectableGroup().drawWithContent {
             drawContent()
             if (shown.value > 0.01f) {
-                val cell = CELL.toPx()
+                // 和摆放时一样取整，不然越往后偏得越多
+                val cell = CELL.roundToPx().toFloat()
                 val r = 18.dp.toPx()
                 val from = cell * (left.value + 0.5f) - r
                 val to = cell * (right.value + 0.5f) + r

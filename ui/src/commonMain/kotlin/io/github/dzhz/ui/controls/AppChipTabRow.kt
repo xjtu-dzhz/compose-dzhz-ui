@@ -28,6 +28,18 @@ import io.github.dzhz.ui.glass.live.rememberGlassBackdrop
 import io.github.dzhz.ui.glass.liveSource
 import io.github.dzhz.ui.skin.LocalSkinTone
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 
 /**
  * 一排单选分类胶囊，整行横向滚动、自带左右 16dp 和上下 8dp 留白。
@@ -140,12 +152,27 @@ private fun <K : Any> FilterChipRow(
     reselectable: Boolean,
     multi: Set<K>?,
 ) {
+    val scroll = rememberScrollState()
+    val places = remember(options.size) { arrayOfNulls<Rect>(options.size) }
+    val side = with(LocalDensity.current) { 16.dp.toPx() }
+    val at = if (multi == null) options.indexOf(selected) else -1
+    var wide by remember { mutableIntStateOf(0) }
+    var first by remember { mutableStateOf(true) }
+    // 选中的在外面时滚进来，尽量放在中间；刚进来时直接在那儿
+    LaunchedEffect(at, wide) {
+        val place = places.getOrNull(at) ?: return@LaunchedEffect
+        if (wide == 0) return@LaunchedEffect
+        val to = (side + place.center.x - wide / 2f).roundToInt().coerceAtLeast(0)
+        if (first) scroll.scrollTo(to) else scroll.animateScrollTo(to, spring(1f, 220f))
+        first = false
+    }
     Row(
-        modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.onSizeChanged { wide = it.width }.horizontalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        options.forEach { option ->
-            AppFilterChip(selected = multi?.contains(option) ?: (option == selected), onClick = { if (multi != null || reselectable || option != selected) onSelect(option) }, label = label(option), multi = multi != null)
+        options.forEachIndexed { index, option ->
+            AppFilterChip(
+                modifier = Modifier.onPlaced { places[index] = it.boundsInParent() }, selected = multi?.contains(option) ?: (option == selected), onClick = { if (multi != null || reselectable || option != selected) onSelect(option) }, label = label(option), multi = multi != null)
         }
     }
 }

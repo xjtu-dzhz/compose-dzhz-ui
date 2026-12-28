@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import io.github.dzhz.ui.LocalUiWords
+import io.github.dzhz.ui.input.watchHeld
 import io.github.dzhz.ui.motion.responseSpring
 import io.github.dzhz.ui.motion.smooth
 import io.github.dzhz.ui.page.LocalPageVisible
@@ -392,6 +393,7 @@ private fun MorphSheetLayer(
                         .closingInert(visible)
                         .semantics { paneTitle = pane }
                         .overlayInitialFocus(visible)
+                        .watchHeld { motion.held = it }
                         .nestedScroll(connection)
                         .verticalScroll(scroll)
                         .padding(contentPadding)
@@ -1005,10 +1007,13 @@ internal class MorphSheetMotion {
         if (drag > 0f) settleJob = scope?.launch { animate(drag, 0f, velocity, SettleSpring) { value, _ -> drag = value } }
     }
 
-    /** 正文的嵌套滚动：滚到顶还往下拖就拖弹层；弹层拖下来时往上滑先把弹层推回去。 */
+    /** 手指按着正文。 */
+    var held = false
+
+    /** 正文的嵌套滚动：滚到顶还往下拖就拖弹层；弹层拖下来时往上滑先把弹层推回去。滚轮只滚正文：它没有松手那一下，弹层会停在半路。 */
     fun nestedScrollConnection(): NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (available.y < 0f && drag > 0f) {
+            if (available.y < 0f && drag > 0f && (held || source != NestedScrollSource.UserInput)) {
                 val consumed = max(available.y, -drag)
                 dragBy(consumed)
                 return Offset(0f, consumed)
@@ -1017,7 +1022,7 @@ internal class MorphSheetMotion {
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (available.y > 0f && source == NestedScrollSource.UserInput && !dismissing) {
+            if (held && available.y > 0f && source == NestedScrollSource.UserInput && !dismissing) {
                 dragBy(available.y)
                 return Offset(0f, available.y)
             }

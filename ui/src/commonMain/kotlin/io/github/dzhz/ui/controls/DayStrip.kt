@@ -69,7 +69,8 @@ fun DayStrip(days: List<StripDay>, selected: Int, onSelect: (Int) -> Unit, modif
     val touch = rememberTouch(true, SpotlightPreset.OpaqueMedium1, follow = false, press = false, letGoOnScroll = true)
     val scroll = rememberScrollState()
     val slide = rememberSlide(if (selected in days.indices) selected else -1)
-    val cell = with(LocalDensity.current) { DAY.toPx() }
+    // 每天的宽度摆放时取整，这里也得取整，不然越往后偏得越多
+    val cell = with(LocalDensity.current) { DAY.roundToPx().toFloat() }
     var wide by remember { mutableIntStateOf(0) }
     var first by remember { mutableStateOf(true) }
     LaunchedEffect(selected, wide) {

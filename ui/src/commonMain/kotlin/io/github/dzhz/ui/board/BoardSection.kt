@@ -1,5 +1,8 @@
 package io.github.dzhz.ui.board
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.surface.LayerColors
@@ -519,7 +522,8 @@ private fun GroupIconButton(
             .size(GROUP_BUTTON_SIZE)
             .touchable(touch)
             .solidSurface(touch, ContinuousCapsule, fill)
-            .pointerInput(label, enabled) { if (enabled) detectTapGestures(onTap = { latestClick() }) },
+            .pointerInput(label, enabled) { if (enabled) detectTapGestures(onTap = { latestClick() }) }
+            .then(if (!enabled) Modifier else Modifier.semantics(mergeDescendants = true) { role = Role.Button; onClick { latestClick(); true } }),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = if (enabled) label else null, tint = tint, modifier = Modifier.size(16.dp))

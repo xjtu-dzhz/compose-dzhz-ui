@@ -70,6 +70,41 @@ class RoundSheetDragTest {
         assertEquals(false, show)
     }
 
+    /** 滚轮没有松手那一下：往下滚面板自己升到顶，滚回头也不把面板带下来。 */
+    @Test
+    fun wheelNeverLeavesThePanelHalfway() = scene(long = true) {
+        val middle = assertNotNull(find("标题")).y
+        wheel(Offset(200f, 600f), 1f, ctrl = false)
+        advance(900)
+        val top = assertNotNull(find("标题")).y
+        assertTrue(top < 60f && top < middle - 200f, "从 $middle 停在了 $top")
+        repeat(6) { wheel(Offset(200f, 600f), -3f, ctrl = false) }
+        advance(900)
+        assertEquals(top, assertNotNull(find("标题")).y, 1f)
+        assertEquals(true, show)
+    }
+
+    /** 停在大半屏时键盘升起来：面板用满剩下的高度，不把下半截压在键盘后面；键盘收了回到大半屏。 */
+    @Test
+    fun keyboardGivesTheHalfPanelAllTheRoom() = runTest(BroadcastFrameClock()) {
+        val clock = coroutineContext[MonotonicFrameClock] as BroadcastFrameClock
+        val state = RoundSheetState().apply { density = 1f; scope = backgroundScope }
+        fun place(keyboard: Float) = state.place(
+            content = 760f - keyboard, available = 760f - keyboard, bottom = 800f - keyboard, left = 0f, width = 400f, screenCorner = 0f, typing = keyboard > 0f,
+        )
+        settled(state) { place(0f) }
+        val half = state.frame!!.naturalHeight
+        assertEquals(760f * 0.56f, half, 1f)
+        var now = 0L
+        fun move(keyboards: Iterable<Int>) {
+            for (k in keyboards) { place(k.toFloat()); testScheduler.runCurrent(); now += 16_000_000; clock.sendFrame(now); testScheduler.runCurrent() }
+        }
+        move((20..300 step 20) + List(60) { 300 })
+        assertEquals(460f, state.frame!!.naturalHeight, 1f)
+        move((280 downTo 0 step 20) + List(60) { 0 })
+        assertEquals(half, state.frame!!.naturalHeight, 1f)
+    }
+
     /** 匀速往下拖：面板基本贴着手指，一步都不能丢（丢了就越拖越落后，看着像拖不动）。 */
     @Test
     fun panelFollowsTheFingerAtConstantSpeed() = glass {

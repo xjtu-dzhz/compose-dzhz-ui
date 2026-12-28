@@ -6,6 +6,8 @@
 //   3. 「更多」菜单接公共层现有的 COUI 菜单；底部让出多少由宿主决定，这里只管左右。
 package io.github.dzhz.ui.glass.live
 
+import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import io.github.dzhz.ui.surface.floatingFill
 import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.animation.core.Animatable
@@ -271,7 +273,8 @@ private fun ToolbarSurface(
     }
     Layout(modifier = Modifier.height(GlassFloatingToolbarDefaults.height), content = {
         if (backdrop == null) {
-            val fill = if (dark) Color.Black else Color.White
+            // 深色下比页面亮一级，不然和纯黑的页面分不开
+            val fill = if (dark == LocalIsDarkTheme.current) floatingFill else if (dark) Color.Black else Color.White
             Box(input.then(hidden).graphicsLayer {
                 scaleX = visibility.scale.value
                 scaleY = visibility.scale.value

@@ -123,7 +123,7 @@ fun SearchBar(
     // 不带取消胶囊时，取消占位为 0，输入胶囊直接铺满；取消面仍随浮层链保留（可见性由 showCancel 关掉）。
     val cancelSlot = if (showCancel) cancelWidth else 0
     val surfaceHeight = with(density) { GlassSearchBarDefaults.surfaceHeight.roundToPx() }
-    val gap = with(density) { GlassSearchBarDefaults.cancelGap.roundToPx() }
+    val gap = if (showCancel) with(density) { GlassSearchBarDefaults.cancelGap.roundToPx() } else 0
     var boundsSize by remember { mutableStateOf(IntSize.Zero) }
     val shape = GlassSearchBarDefaults.shape
     val bodyLayer = rememberGraphicsLayer()

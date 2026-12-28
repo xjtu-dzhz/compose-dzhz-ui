@@ -137,7 +137,7 @@ private fun StatCell(item: StatItem, on: Boolean, back: Boolean, plain: Boolean,
 }
 
 /** 先按不限宽量，超出给的宽度就等比缩小，占的地方也跟着小。 */
-private fun Modifier.shrinkToFit() = layout { measurable, constraints ->
+internal fun Modifier.shrinkToFit() = layout { measurable, constraints ->
     val content = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
     val fit = if (constraints.hasBoundedWidth && content.width > constraints.maxWidth) constraints.maxWidth / content.width.toFloat() else 1f
     val width = (content.width * fit).roundToInt()

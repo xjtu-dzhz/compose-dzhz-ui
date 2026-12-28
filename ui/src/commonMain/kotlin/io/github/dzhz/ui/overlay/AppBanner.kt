@@ -229,9 +229,10 @@ private fun Banner(slot: BannerSlot, modifier: Modifier, side: Float, onGone: ()
                         while (true) {
                             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
-                            tracker.addPosition(change.uptimeMillis, change.position)
                             moved += change.positionChange().y
                             across += change.positionChange().x
+                            // 提示条跟着手走，手指在它自己的坐标里几乎不动：速度按累计位移算
+                            tracker.addPosition(change.uptimeMillis, Offset(across, moved))
                             // 先看清是横着还是竖着，定了就不换
                             if (sideways == null && maxOf(kotlin.math.abs(moved), kotlin.math.abs(across)) > viewConfiguration.touchSlop) sideways = kotlin.math.abs(across) > kotlin.math.abs(moved)
                             if (sideways == true) { val x = across; scope.launch { slide.snapTo(x) } }

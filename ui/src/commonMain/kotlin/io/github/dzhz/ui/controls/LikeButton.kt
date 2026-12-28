@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +53,10 @@ fun LikeButton(liked: Boolean, count: Int, onToggle: () -> Unit, modifier: Modif
     val tap = Modifier.appCombinedClickable(source, null, usable, role = Role.Button, onLongClick = onLongClick) {
         haptics.performHapticFeedback(if (liked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
         onToggle()
-    }.semantics { stateDescription = if (liked) words.liked else "" }
+    }.semantics {
+        contentDescription = if (count > 0) "${words.like} $count" else words.like
+        if (liked) stateDescription = words.liked
+    }
     val text = if (count > 0) "$count" else words.like
     if (vertical) {
         val touch = rememberTouch(usable, SpotlightPreset.OpaqueSmall1, follow = false, letGoOnScroll = true)
@@ -59,11 +64,11 @@ fun LikeButton(liked: Boolean, count: Int, onToggle: () -> Unit, modifier: Modif
             PressGround(touch, ContinuousRoundedShape(Corners.Block), if (liked) scheme.accent else Color.Unspecified)
             Column(Modifier.padding(vertical = 4.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 FillIcon(SoftIcons.Thumb, liked, null, size = 21.dp)
-                RollText(text, color = ink, fontSize = TextSizes.Note)
+                RollText(text, Modifier.clearAndSetSemantics { }, color = ink, fontSize = TextSizes.Note)
             }
         }
     } else SocialCapsule(liked, rememberTouch(usable, SpotlightPreset.OpaqueSmall1, letGoOnScroll = true), modifier, tap) {
         FillIcon(SoftIcons.Thumb, liked, null, size = 20.dp)
-        RollText(text, color = ink, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium)
+        RollText(text, Modifier.clearAndSetSemantics { }, color = ink, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium)
     }
 }
