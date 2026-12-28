@@ -260,6 +260,41 @@ class TextDecoratorTest {
     }
 
     @Test
+    fun segmentedControlDecoratesLabelsAndDrawsOverlay() {
+        var decoratedLabel: String? = null
+        var overlayCalled = false
+
+        val decorator = object : TextDecorator {
+            override fun decorate(text: String): DecoratedText? {
+                if (!text.endsWith(" (?)")) return null
+                val stripped = text.removeSuffix(" (?)") + "?"
+                return DecoratedText(
+                    text = AnnotatedString(stripped),
+                    drawOverlay = { layout, _ ->
+                        decoratedLabel = layout.layoutInput.text.text
+                        overlayCalled = true
+                    },
+                )
+            }
+        }
+
+        render {
+            io.github.dzhz.ui.theme.DzhzTheme(applySystemBars = false) {
+                CompositionLocalProvider(LocalTextDecorator provides decorator) {
+                    io.github.dzhz.ui.page.DockedPageTabs(
+                        tabs = listOf("Records", "Check-ins (?)", "Stats"),
+                        selectedTabIndex = 1,
+                        onTabSelected = {},
+                    )
+                }
+            }
+        }
+
+        assertTrue(overlayCalled)
+        assertEquals("Check-ins?", decoratedLabel)
+    }
+
+    @Test
     fun defaultLocalTextDecoratorIsNull() {
         var current: TextDecorator? = object : TextDecorator {
             override fun decorate(text: String): DecoratedText? = null

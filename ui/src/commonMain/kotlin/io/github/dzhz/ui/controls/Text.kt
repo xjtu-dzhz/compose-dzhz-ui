@@ -54,7 +54,7 @@ fun Text(
         BasicText(text, modifier, mergedStyle, onTextLayout, overflow, softWrap, maxLines, minLines, autoSize = autoSize)
         return
     }
-    WithTextOverlay(modifier, onTextLayout, decorated.drawOverlay, { resolvedColor }) { mod, layout ->
+    WithTextOverlay(modifier, onTextLayout, decorated.drawOverlay, { resolvedColor }, overflow) { mod, layout ->
         BasicText(decorated.text, mod, mergedStyle, layout, overflow, softWrap, maxLines, minLines, decorated.inlineContent, autoSize = autoSize)
     }
 }
@@ -82,7 +82,7 @@ fun Text(
         BasicText(text, modifier, mergedStyle, onTextLayout, overflow, softWrap, maxLines, minLines, color)
         return
     }
-    WithTextOverlay(modifier, onTextLayout, decorated.drawOverlay, { color() }) { mod, layout ->
+    WithTextOverlay(modifier, onTextLayout, decorated.drawOverlay, { color() }, overflow) { mod, layout ->
         BasicText(decorated.text, mod, mergedStyle, layout, overflow, softWrap, maxLines, minLines, decorated.inlineContent, color)
     }
 }
@@ -125,7 +125,7 @@ fun Text(
         inlineContent.isEmpty() -> decorated.inlineContent
         else -> remember(decorated.inlineContent, inlineContent) { decorated.inlineContent + inlineContent }
     }
-    WithTextOverlay(modifier, onTextLayout, decorated.drawOverlay, { resolvedColor }) { mod, layout ->
+    WithTextOverlay(modifier, onTextLayout, decorated.drawOverlay, { resolvedColor }, overflow) { mod, layout ->
         BasicText(linked, mod, mergedStyle, layout, overflow, softWrap, maxLines, minLines, mergedInline, autoSize = autoSize)
     }
 }

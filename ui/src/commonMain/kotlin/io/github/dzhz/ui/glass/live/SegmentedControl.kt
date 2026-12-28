@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicText
+import io.github.dzhz.ui.controls.LocalTextDecorator
+import io.github.dzhz.ui.controls.WithTextOverlay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -154,10 +156,21 @@ fun SegmentedControl(
     val resolvedTypeface = LocalFontFamilyResolver.current.resolve(textStyle.fontFamily,
         textStyle.fontWeight ?: FontWeight.Normal, textStyle.fontStyle ?: FontStyle.Normal,
         textStyle.fontSynthesis ?: FontSynthesis.All).value
-    val naturalWidths = remember(labels, textStyle, density, measurer, resolvedTypeface) {
-        labels.map { max(with(density) { GlassSegmentedControlDefaults.minWidth.toPx() },
-            measurer.measure(it, textStyle, maxLines = 1).size.width.toFloat() +
-                with(density) { GlassSegmentedControlDefaults.labelPadding.toPx() * 2f }) }
+    val decorator = LocalTextDecorator.current
+    val decoratedLabels = remember(labels, decorator) {
+        if (decorator == null) null else labels.map { decorator.decorate(it) }
+    }
+    val naturalWidths = remember(labels, decoratedLabels, textStyle, density, measurer, resolvedTypeface) {
+        labels.mapIndexed { idx, raw ->
+            val measured = decoratedLabels?.get(idx)?.text
+            val labelWidth = if (measured != null) {
+                measurer.measure(measured, textStyle, maxLines = 1).size.width.toFloat()
+            } else {
+                measurer.measure(raw, textStyle, maxLines = 1).size.width.toFloat()
+            }
+            max(with(density) { GlassSegmentedControlDefaults.minWidth.toPx() },
+                labelWidth + with(density) { GlassSegmentedControlDefaults.labelPadding.toPx() * 2f })
+        }
     }
     LaunchedEffect(selectedIndex, session.touching) { session.sync(selectedIndex) }
     LaunchedEffect(enabled) {
@@ -381,9 +394,17 @@ fun SegmentedControl(
                                     true
                                 } else false
                             }.focusable(enabled, interactionSource).padding(horizontal = GlassSegmentedControlDefaults.labelPadding), contentAlignment = Alignment.Center) {
-                            BasicText(label, style = textStyle.copy(textAlign = TextAlign.Center,
-                                color = if (enabled) labelColor else labelColor.copy(alpha = labelColor.alpha * .38f)),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val itemColor = if (enabled) labelColor else labelColor.copy(alpha = labelColor.alpha * .38f)
+                            val itemStyle = textStyle.copy(textAlign = TextAlign.Center, color = itemColor)
+                            val decorated = decoratedLabels?.get(index)
+                            if (decorated == null) {
+                                BasicText(label, style = itemStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            } else {
+                                WithTextOverlay(Modifier, null, decorated.drawOverlay, { itemColor }, TextOverflow.Ellipsis) { mod, layout ->
+                                    BasicText(decorated.text, mod, style = itemStyle, onTextLayout = layout,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, inlineContent = decorated.inlineContent)
+                                }
+                            }
                         }
                     }
                 }

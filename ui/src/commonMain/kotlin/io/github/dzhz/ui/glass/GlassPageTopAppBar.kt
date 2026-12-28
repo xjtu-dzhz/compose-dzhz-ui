@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import io.github.dzhz.ui.controls.DecoratedBasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -466,7 +466,7 @@ private fun GlassPageTitle(
         TextAutoSize.StepBased(minFontSize = (maxSize.value * 0.6f).sp, maxFontSize = maxSize, stepSize = 1.sp)
     } else null
     val titleText: @Composable () -> Unit = {
-        BasicText(
+        DecoratedBasicText(
             text = title,
             style = titleStyle,
             maxLines = 1,

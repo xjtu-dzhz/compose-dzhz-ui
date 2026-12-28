@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import io.github.dzhz.ui.controls.DecoratedBasicText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -150,7 +150,7 @@ internal fun SearchCapsule(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) BasicText(label, style = textStyle.copy(color = muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (query.isEmpty()) DecoratedBasicText(label, style = textStyle.copy(color = muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Box(vanish.modifier) { field() }
                         }
                     }

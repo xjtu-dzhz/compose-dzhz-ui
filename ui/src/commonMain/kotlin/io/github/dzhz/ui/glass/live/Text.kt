@@ -63,7 +63,7 @@ fun Text(modifier: Modifier = Modifier, text: String, kind: GlassTextKind, color
         BasicText(text, modifier, style = resolvedStyle, onTextLayout = { onLineCount(it.lineCount) }, maxLines = maxLines, overflow = overflow)
         return
     }
-    WithTextOverlay(modifier, { onLineCount(it.lineCount) }, decorated.drawOverlay, { resolvedColor }) { mod, layout ->
+    WithTextOverlay(modifier, { onLineCount(it.lineCount) }, decorated.drawOverlay, { resolvedColor }, overflow) { mod, layout ->
         BasicText(decorated.text, mod, style = resolvedStyle, onTextLayout = layout, maxLines = maxLines, overflow = overflow, inlineContent = decorated.inlineContent)
     }
 }

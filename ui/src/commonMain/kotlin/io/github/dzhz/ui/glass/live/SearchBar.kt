@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import io.github.dzhz.ui.controls.DecoratedBasicText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -248,7 +248,7 @@ fun SearchBar(
                                 contentDescription = null, tint = secondary)
                         }
                         Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) BasicText(placeholder, style = textStyle.copy(color = secondary), maxLines = 1)
+                            if (query.isEmpty()) DecoratedBasicText(placeholder, style = textStyle.copy(color = secondary), maxLines = 1)
                             field()
                         }
                         if (state.expanded && query.isNotEmpty()) {
@@ -284,7 +284,7 @@ fun SearchBar(
             contentAlignment = Alignment.Center) {
             val textAlpha = (foreground.alpha * 255f * state.cancelProgress.coerceIn(0f, 1f)).roundToInt() / 255f
             val blur = (1f - state.cancelProgress).coerceAtLeast(0f) * GlassSearchBarDefaults.cancelContentBlurRadius
-            BasicText(cancelText, Modifier.graphicsLayer {
+            DecoratedBasicText(cancelText, Modifier.graphicsLayer {
                 renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Decal) else null
             }, style = cancelStyle.copy(color = foreground.copy(alpha = textAlpha)), maxLines = 1)
         }
