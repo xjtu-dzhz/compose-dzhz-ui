@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import io.github.dzhz.ui.controls.DecoratedBasicText
+import io.github.dzhz.ui.controls.WithTextOverlay
+import io.github.dzhz.ui.controls.placeholders
+import io.github.dzhz.ui.controls.rememberDecoratedText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -116,9 +120,14 @@ fun SearchBar(
         glassTextStyle("sans-serif-medium", 500, size, 1.2245f, includeFontPadding = true, density = density)
     }
     val textMeasurer = rememberTextMeasurer()
-    val cancelWidth = remember(cancelText, cancelStyle, density, layoutDirection, textMeasurer) { with(density) {
-        (textMeasurer.measure(cancelText, cancelStyle, maxLines = 1).size.width +
-            2 * GlassSearchBarDefaults.cancelPadding.roundToPx()).coerceAtMost(GlassSearchBarDefaults.cancelMaxWidth.roundToPx())
+    val decoratedCancel = rememberDecoratedText(cancelText)
+    val cancelWidth = remember(cancelText, decoratedCancel, cancelStyle, density, layoutDirection, textMeasurer) { with(density) {
+        val measuredWidth = if (decoratedCancel != null) {
+            textMeasurer.measure(decoratedCancel.text, cancelStyle, maxLines = 1, placeholders = decoratedCancel.placeholders()).size.width
+        } else {
+            textMeasurer.measure(cancelText, cancelStyle, maxLines = 1).size.width
+        }
+        (measuredWidth + 2 * GlassSearchBarDefaults.cancelPadding.roundToPx()).coerceAtMost(GlassSearchBarDefaults.cancelMaxWidth.roundToPx())
     } }
     // 不带取消胶囊时，取消占位为 0，输入胶囊直接铺满；取消面仍随浮层链保留（可见性由 showCancel 关掉）。
     val cancelSlot = if (showCancel) cancelWidth else 0
@@ -282,11 +291,20 @@ fun SearchBar(
             .then(cancelLightInput).then(recordCancel).clip(shape).glassToolbarFeedback(dark, cancelSource, enabled && state.expanded)
             .glassMovingActionClick(cancelSource, enabled && state.expanded, state.running, cancelSearch),
             contentAlignment = Alignment.Center) {
-            val textAlpha = (foreground.alpha * 255f * state.cancelProgress.coerceIn(0f, 1f)).roundToInt() / 255f
             val blur = (1f - state.cancelProgress).coerceAtLeast(0f) * GlassSearchBarDefaults.cancelContentBlurRadius
-            DecoratedBasicText(cancelText, Modifier.graphicsLayer {
+            val cancelModifier = Modifier.graphicsLayer {
+                alpha = state.cancelProgress.coerceIn(0f, 1f)
                 renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Decal) else null
-            }, style = cancelStyle.copy(color = foreground.copy(alpha = textAlpha)), maxLines = 1)
+            }
+            val resolvedCancelStyle = cancelStyle.copy(color = foreground)
+            if (decoratedCancel == null) {
+                BasicText(cancelText, cancelModifier, style = resolvedCancelStyle, maxLines = 1)
+            } else {
+                WithTextOverlay(cancelModifier, null, decoratedCancel.drawOverlay, { foreground }) { mod, layout ->
+                    BasicText(decoratedCancel.text, mod, style = resolvedCancelStyle, onTextLayout = layout,
+                        maxLines = 1, inlineContent = decoratedCancel.inlineContent)
+                }
+            }
         }
     }) { children, constraints ->
         val width = (constraints.maxWidth - (cancelSlot + gap) * state.widthProgress).roundToInt().coerceAtLeast(1)

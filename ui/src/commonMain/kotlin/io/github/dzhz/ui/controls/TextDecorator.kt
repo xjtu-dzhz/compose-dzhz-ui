@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,5 +108,14 @@ internal fun DecoratedBasicText(
     }
     WithTextOverlay(modifier, onTextLayout, decorated.drawOverlay, { overlayColor }, overflow) { mod, layout ->
         BasicText(decorated.text, mod, style, layout, overflow, softWrap, maxLines, minLines, decorated.inlineContent, autoSize = autoSize)
+    }
+}
+
+private const val INLINE_CONTENT_TAG = "androidx.compose.foundation.text.inlineContent"
+
+internal fun DecoratedText.placeholders(): List<AnnotatedString.Range<Placeholder>> {
+    if (inlineContent.isEmpty()) return emptyList()
+    return text.getStringAnnotations(INLINE_CONTENT_TAG, 0, text.length).mapNotNull { range ->
+        inlineContent[range.item]?.placeholder?.let { AnnotatedString.Range(it, range.start, range.end) }
     }
 }

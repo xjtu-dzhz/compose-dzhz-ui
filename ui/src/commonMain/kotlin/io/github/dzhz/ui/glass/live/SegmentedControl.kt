@@ -19,6 +19,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicText
 import io.github.dzhz.ui.controls.LocalTextDecorator
 import io.github.dzhz.ui.controls.WithTextOverlay
+import io.github.dzhz.ui.controls.placeholders
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -162,9 +163,9 @@ fun SegmentedControl(
     }
     val naturalWidths = remember(labels, decoratedLabels, textStyle, density, measurer, resolvedTypeface) {
         labels.mapIndexed { idx, raw ->
-            val measured = decoratedLabels?.get(idx)?.text
-            val labelWidth = if (measured != null) {
-                measurer.measure(measured, textStyle, maxLines = 1).size.width.toFloat()
+            val decorated = decoratedLabels?.get(idx)
+            val labelWidth = if (decorated != null) {
+                measurer.measure(decorated.text, textStyle, maxLines = 1, placeholders = decorated.placeholders()).size.width.toFloat()
             } else {
                 measurer.measure(raw, textStyle, maxLines = 1).size.width.toFloat()
             }
