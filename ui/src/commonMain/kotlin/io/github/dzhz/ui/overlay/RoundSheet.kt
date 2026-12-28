@@ -5,6 +5,7 @@ import io.github.dzhz.ui.controls.Text
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateTo
+import androidx.compose.animation.core.copy
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -122,6 +123,32 @@ fun RoundSheet(
     onClosed: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    // 收起还没演完
+    var leaving by remember { mutableStateOf(false) }
+    SideEffect { if (show) leaving = true }
+    if (!show && !leaving) return
+    RoundSheetSession(
+        show, onDismissRequest, title, summary, modifier, allowDismiss, halfFirst, backgroundColor, sideMargin, dim,
+        onClosed = { leaving = false; onClosed() }, content = content,
+    )
+}
+
+/** 从打开到收完的一次。[RoundSheetState] 只活这么久，上一次的尺寸、位置、手势带不到下一次。 */
+@Composable
+private fun RoundSheetSession(
+    show: Boolean,
+    onDismissRequest: () -> Unit,
+    title: String?,
+    summary: String?,
+    modifier: Modifier,
+    allowDismiss: Boolean,
+    halfFirst: Boolean,
+    backgroundColor: Color,
+    sideMargin: Dp,
+    dim: Boolean,
+    onClosed: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     val state = remember { RoundSheetState() }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -136,13 +163,12 @@ fun RoundSheet(
     }
     val closed by rememberUpdatedState(onClosed)
     LaunchedEffect(show) {
-        if (show) state.open() else if (state.present) {
+        if (show) state.open() else {
             state.close()
             closed()
         }
     }
     TrackOpenSheet(show, separateWindow = ownWindow)
-    if (!show && !state.present) return
     // 覆盖层在窗口根部，页面切走了它不会跟着走
     if (!LocalPageVisible.current.value) return
 
@@ -391,16 +417,12 @@ private val HandleWidthHeld = 50.dp
 private val HandleHeight = 4.dp
 private val HandleHeightHeld = 7.dp
 
-/** 面板的高度、拖动与收放。[rise] 是露出的高度，0 = 收在底下。 */
+/** 一次打开里面板的高度、拖动与收放。[rise] 是露出的高度，0 = 收在底下。 */
 @Stable
 internal class RoundSheetState {
     var rise by mutableFloatStateOf(0f)
         private set
     private var place by mutableStateOf<Place?>(null)
-
-    /** 还在组合里：收起动画演完才为 false。 */
-    var present by mutableStateOf(false)
-        private set
 
     lateinit var scope: CoroutineScope
     var density = 1f
@@ -409,6 +431,9 @@ internal class RoundSheetState {
     var requestDismiss: () -> Unit = {}
 
     private var job: Job? = null
+
+    /** 正在走的这一程，位置、速度和走到哪一帧都在里面。 */
+    private var motion = AnimationState(0f)
     private var velocity = 0f
     private var target = 0f
     private var opened = false
@@ -463,7 +488,7 @@ internal class RoundSheetState {
         val stop = if (target == old.detents.large && old.detents.medium != null) next.detents.large else next.detents.lowest
         if (stop == target) return
         // 正在滑上来或弹回去：接着走，换个终点；停着就直接到
-        if (job?.isActive == true) animate(stop, velocity) else {
+        if (job?.isActive == true) retarget(stop) else {
             target = stop
             rise = stop
         }
@@ -491,7 +516,6 @@ internal class RoundSheetState {
     }
 
     suspend fun open() {
-        present = true
         dragging = false
         // 先量出高度再滑上来
         val detents = snapshotFlow { place }.first { it != null }!!.detents
@@ -500,12 +524,9 @@ internal class RoundSheetState {
     }
 
     suspend fun close() {
-        if (!present) return
         opened = false
         run(0f, velocity.coerceAtMost(0f))
         following?.cancel()
-        present = false
-        place = null
     }
 
     fun beginDrag() {
@@ -549,27 +570,37 @@ internal class RoundSheetState {
 
     private fun animate(to: Float, speed: Float, byHand: Boolean = false) {
         job?.cancel()
-        job = scope.launch { spring(to, speed, byHand) }
+        motion = AnimationState(rise, speed)
+        job = scope.launch { spring(to, byHand) }
+    }
+
+    /** 半路换终点：接着正在走的这一程，速度和时间都不断。 */
+    private fun retarget(to: Float) {
+        job?.cancel()
+        motion = motion.copy(value = rise)
+        job = scope.launch { spring(to) }
     }
 
     private suspend fun run(to: Float, speed: Float) {
         job?.cancel()
+        motion = AnimationState(rise, speed)
         coroutineScope {
-            val running = launch { spring(to, speed) }
+            val running = launch { spring(to) }
             job = running
             running.join()
         }
     }
 
-    private suspend fun spring(to: Float, speed: Float, byHand: Boolean = false) {
+    private suspend fun spring(to: Float, byHand: Boolean = false) {
         target = to
         val top = place?.detents?.large ?: Float.MAX_VALUE
         val lifted = rise > top
-        val fast = byHand && !lifted && abs(speed) >= RoundSheetGeometry.FAST_DP * density
-        AnimationState(rise, speed).animateTo(
+        val fast = byHand && !lifted && abs(motion.velocity) >= RoundSheetGeometry.FAST_DP * density
+        motion.animateTo(
             to,
             // 0.344 秒的临界阻尼；只有手指甩得快才带一点回弹，收起不回弹
             spring(if (fast && to > 0f) 0.8f else 1f, STIFFNESS, 0.5f),
+            sequentialAnimation = true,
         ) {
             // 甩上去冲过最高一档的那点回弹也有阻尼，不会甩多快冲多高
             rise = if (!lifted && value > top) top + RoundSheetGeometry.rubber(value - top, pull?.above ?: 0f) else value.coerceAtLeast(0f)
