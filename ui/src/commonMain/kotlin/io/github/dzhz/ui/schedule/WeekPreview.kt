@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.deepened
 
 /**
  * 长按周表一格浮起来的那张，放进 [WeekItemMenu.preview]：上面是那一格的颜色和名字，格子里省略掉的在这里写全；下面几行说明，空的不占地方。
