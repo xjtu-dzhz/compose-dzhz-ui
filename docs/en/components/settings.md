@@ -23,13 +23,13 @@ SettingsCard {
 
 `SmallTitle` is the group title above a card. `SettingsCard` has its own 16dp side margins, so place it in a full-width column.
 
-## Dividers
+## Between rows
 
-`SettingsCard` treats each direct child as a row and draws a line between rows, starting where the text starts. Do not add dividers yourself. Rows wrapped together in a `Column` count as one row and get no line between them.
+`SettingsCard` stacks its rows without dividers, and you do not need to add any.
 
 ## Leading icons
 
-Pass the icon through `startAction`. `SettingsIcon` has the size and spacing that line up with the dividers.
+Pass the icon through `startAction`. `SettingsIcon` has the size and spacing that keep the text of every row aligned.
 
 ```kotlin
 ArrowPreference("Profile", { openProfile() }, startAction = { SettingsIcon(SoftIcons.Person.duo, color) })

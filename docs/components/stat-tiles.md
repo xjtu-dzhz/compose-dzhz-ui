@@ -15,8 +15,8 @@ order: 12
 ```kotlin
 StatTiles(
     listOf(
-        StatItem("想法", "12", SoftIcons.Idea.outline, Accents.Amber.color),
-        StatItem("问题", "5", SoftIcons.Bug.outline, Accents.Rose.color),
+        StatItem("想法", "12", Accents.Amber.color),
+        StatItem("问题", "5", Accents.Rose.color),
     ),
     selected = filter, onSelect = { filter = it },
 )
@@ -28,6 +28,6 @@ StatTiles(
 
 | 参数 | 说明 | 默认 |
 | --- | --- | --- |
-| `items` | 每格的名字、数字、图标、颜色 | 必填 |
+| `items` | 每格的名字、数字、颜色 | 必填 |
 | `selected` | 选中第几格 | `-1` |
 | `onSelect` | 选了第几格 | `null` |

@@ -10,7 +10,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.motion.smooth
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +49,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.motion.RollingNumberText
 import io.github.dzhz.ui.motion.SoftSwap
+import io.github.dzhz.ui.motion.rememberRevealProgress
+import io.github.dzhz.ui.page.ownsHorizontalDrag
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -84,8 +84,7 @@ fun TouchChart(
     val last = held.coerceIn(points.indices)
     val focus by animateFloatAsState(if (selected >= 0) 1f else 0f, spring(1f, if (selected >= 0) 380f else 200f, 0.001f))
     val at by animateFloatAsState(last.toFloat(), spring(0.88f, 700f, 0.001f))
-    val grow = remember { Animatable(0f) }
-    LaunchedEffect(points) { grow.snapTo(0f); grow.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
+    val grow = rememberRevealProgress(points, spec = tween(700, easing = FastOutSlowInEasing))
     val shown = points.getOrNull(selected)
     val number = shown?.value?.toDouble() ?: points.last().value.toDouble()
     val colors = DzhzTheme.colors
@@ -105,7 +104,7 @@ fun TouchChart(
         val low = if (fromZero) 0f else points.minOf { it.value }
         val high = points.maxOf { it.value }.coerceAtLeast(low + 1e-3f)
         Canvas(
-            Modifier.fillMaxWidth().height(height).chartTouch(points.size, haptics) {
+            Modifier.fillMaxWidth().height(height).ownsHorizontalDrag().chartTouch(points.size, bars, haptics) {
                 selected = it
                 if (it >= 0) held = it
             },
@@ -140,7 +139,7 @@ private fun DrawScope.drawBars(points: List<ChartPoint>, part: (Float) -> Float,
 }
 
 private fun DrawScope.drawCurve(points: List<ChartPoint>, part: (Float) -> Float, grow: Float, at: Float, focus: Float, color: Color) {
-    val pad = 9.dp.toPx()
+    val pad = CURVE_PAD.toPx()
     val w = size.width - pad * 2f
     val h = size.height - pad * 2f
     val xs = points.indices.map { pad + if (points.size == 1) w / 2f else w * it / (points.size - 1) }
@@ -176,10 +175,10 @@ private fun DrawScope.drawCurve(points: List<ChartPoint>, part: (Float) -> Float
 
 /** 按住 0.3 秒或横着划过起步距离开始选；先竖着动就整次让给外面的列表。 */
 @Composable
-private fun Modifier.chartTouch(count: Int, haptics: HapticFeedback, onSelect: (Int) -> Unit): Modifier {
+private fun Modifier.chartTouch(count: Int, bars: Boolean, haptics: HapticFeedback, onSelect: (Int) -> Unit): Modifier {
     val select by rememberUpdatedState(onSelect)
-    return pointerInput(count) {
-    fun indexAt(x: Float) = (x / size.width * count - 0.5f).roundToInt().coerceIn(0, count - 1)
+    return pointerInput(count, bars) {
+    fun indexAt(x: Float) = chartIndexAt(x, size.width.toFloat(), count, if (bars) null else CURVE_PAD.toPx())
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         var x = down.position.x
@@ -219,5 +218,15 @@ private fun Modifier.chartTouch(count: Int, haptics: HapticFeedback, onSelect: (
     }
     }
 }
+
+/** 手指在 [x] 处离哪个点最近。柱子各占一格；曲线（给了 [pad]）的头尾两个点在离边 [pad] 的地方。 */
+internal fun chartIndexAt(x: Float, width: Float, count: Int, pad: Float?): Int {
+    if (count < 2) return 0
+    val at = if (pad == null) x / width * count - 0.5f else (x - pad) / (width - pad * 2f).coerceAtLeast(1f) * (count - 1)
+    return at.roundToInt().coerceIn(0, count - 1)
+}
+
+/** 曲线四周留的边，放得下选中时变大的那颗点。 */
+private val CURVE_PAD = 9.dp
 
 private const val HOLD_MS = 300L

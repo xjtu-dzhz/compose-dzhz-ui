@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,11 +30,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.deepened
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -123,14 +125,17 @@ fun Legend(items: List<LegendItem>, modifier: Modifier = Modifier, picked: Int =
 
 /** 平时是圆点，[open] 到 1 时长成写着 [value] 的小胶囊。宽高在测量里读，不重组。 */
 @Composable
-private fun ValueDot(color: Color, value: String, open: State<Float>) = Layout(
-    { if (value.isNotBlank()) Text(value, Modifier.graphicsLayer { alpha = ((open.value - 0.55f) / 0.45f).coerceIn(0f, 1f) }, color = Color.White, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) },
-    Modifier.clip(ContinuousCapsule).background(color),
-) { measurables, _ ->
-    val text = measurables.firstOrNull()?.measure(Constraints())
-    val t = open.value.coerceAtLeast(0f)
-    val dot = 9.dp.toPx()
-    val wide = (dot + ((text?.width ?: 0) + 16.dp.toPx() - dot) * t).roundToInt().coerceAtLeast(1)
-    val tall = (dot + (22.dp.toPx() - dot) * t).roundToInt().coerceAtLeast(1)
-    layout(wide, tall) { text?.place((wide - text.width) / 2, (tall - text.height) / 2) }
+private fun ValueDot(color: Color, value: String, open: State<Float>) {
+    // 长成胶囊时底色跟着压深，上面的白字才看得清
+    val ground = remember(color) { deepened(color, 4.5f) }
+    Layout({ if (value.isNotBlank()) Text(value, Modifier.graphicsLayer { alpha = ((open.value - 0.55f) / 0.45f).coerceIn(0f, 1f) }, color = Color.White, fontSize = TextSizes.Note, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) },
+        Modifier.clip(ContinuousCapsule).drawBehind { drawRect(lerp(color, ground, open.value.coerceIn(0f, 1f))) },
+    ) { measurables, _ ->
+        val text = measurables.firstOrNull()?.measure(Constraints())
+        val t = open.value.coerceAtLeast(0f)
+        val dot = 9.dp.toPx()
+        val wide = (dot + ((text?.width ?: 0) + 16.dp.toPx() - dot) * t).roundToInt().coerceAtLeast(1)
+        val tall = (dot + (22.dp.toPx() - dot) * t).roundToInt().coerceAtLeast(1)
+        layout(wide, tall) { text?.place((wide - text.width) / 2, (tall - text.height) / 2) }
+    }
 }

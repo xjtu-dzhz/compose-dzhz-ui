@@ -35,7 +35,7 @@ fun WeekPreview(title: String, color: Color, lines: List<String>, modifier: Modi
     val scheme = DzhzTheme.colors
     val dark = LocalIsDarkTheme.current
     // 和格子同一个底色，浮起来时才像是它长大了
-    val fill = remember(color, dark, scheme.page) { deepened(lerp(scheme.page, color, 0.92f)) }
+    val fill = remember(color, dark, scheme.page) { deepened(lerp(scheme.page, color, 0.92f), WEEK_CONTRAST) }
     val shown = lines.filter { it.isNotBlank() }
     Column(modifier.width(300.dp)) {
         Column(

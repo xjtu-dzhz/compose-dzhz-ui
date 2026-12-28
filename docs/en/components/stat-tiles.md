@@ -15,8 +15,8 @@ A row of figures. When tappable, the chosen tile widens and its colour spreads f
 ```kotlin
 StatTiles(
     listOf(
-        StatItem("想法", "12", SoftIcons.Idea.outline, Accents.Amber.color),
-        StatItem("问题", "5", SoftIcons.Bug.outline, Accents.Rose.color),
+        StatItem("想法", "12", Accents.Amber.color),
+        StatItem("问题", "5", Accents.Rose.color),
     ),
     selected = filter, onSelect = { filter = it },
 )
@@ -28,6 +28,6 @@ Tapping again clears the choice and `onSelect` receives -1. Without `onSelect` t
 
 | Parameter | Description | Default |
 | --- | --- | --- |
-| `items` | Label, value, icon and colour of each tile | required |
+| `items` | Label, value and colour of each tile | required |
 | `selected` | Index of the chosen tile | `-1` |
 | `onSelect` | Called with the index | `null` |

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -79,6 +80,8 @@ fun MiniBars(
         ) {
             for (i in row) {
                 val bar = bars[i]
+                // 隔几根才写一个字时，字能伸到两边空着的格子里
+                val roomy = listOf(i - 1, i + 1).none { it in row && bars[it].label.isNotBlank() }
                 val on = isPicked(i)
                 val seen = animateFloatAsState(if (!any || on) 1f else 0.3f, tween(220))
                 val tall = animateFloatAsState(if (on) 1.06f else 1f, spring(0.6f, 420f))
@@ -95,19 +98,23 @@ fun MiniBars(
                         val r = minOf(wide / 2f, 7.dp.toPx())
                         val top = 0.94f / 1.06f
                         // 没数据的只有一小截底，和「0」分得开
-                        if (!bar.known || sum <= 0f) { drawRoundRect(rest, Offset(x, size.height - r), Size(wide, r), CornerRadius(r / 2f), alpha = if (bar.known) 1f else 0.5f); return@Canvas }
-                        val whole = (size.height * top * (sum / max).coerceIn(0f, 1f) * tall.value * grown.value).coerceAtLeast(r * 2f)
+                        if (!bar.known || sum <= 0f) {
+                            val low = 2.dp.toPx()
+                            drawRoundRect(rest, Offset(x, size.height - low), Size(wide, low), CornerRadius(low / 2f), alpha = if (bar.known) 1f else 0.5f)
+                            return@Canvas
+                        }
+                        val whole = (size.height * top * (sum / max).coerceIn(0f, 1f) * tall.value * grown.value).coerceAtLeast(3.dp.toPx())
                         clipPath(Path().apply { addContinuousRoundRect(Rect(x, size.height - whole, x + wide, size.height), r, r) }) {
                             var y = size.height
                             for ((value, color) in bar.parts) {
                                 if (value <= 0f) continue
                                 val part = whole * value / sum
-                                drawRect(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.66f)), y - part, y), Offset(x, y - part), Size(wide, part), seen.value)
+                                drawRect(Brush.verticalGradient(listOf(color, color.copy(alpha = color.alpha * 0.66f)), y - part, y), Offset(x, y - part), Size(wide, part), seen.value)
                                 y -= part
                             }
                         }
                     }
-                    if (bar.label.isNotBlank()) Text(bar.label, color = if (on) scheme.ink else scheme.muted, fontSize = 11.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, maxLines = 1)
+                    if (bar.label.isNotBlank()) Text(bar.label, if (roomy) Modifier.wrapContentWidth(unbounded = true) else Modifier, color = if (on) scheme.ink else scheme.muted, fontSize = 11.sp, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, maxLines = 1, softWrap = !roomy)
                 }
             }
             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }

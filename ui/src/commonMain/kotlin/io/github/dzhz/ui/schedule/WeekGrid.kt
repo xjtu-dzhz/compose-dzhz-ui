@@ -78,7 +78,6 @@ import io.github.dzhz.ui.overlay.rememberTapOrigin
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.CompactTypography
-import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.theme.TextSizes
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -159,20 +158,30 @@ fun WeekGrid(
     val heights = bands.mapIndexed { i, band -> key(band.row ?: "before ${bands.getOrNull(i + 1)?.row}", band.label) { animateDpAsState(goals[i], tween(380)).value } }
     val tops = heights.runningFold(0.dp) { top, h -> top + h }
 
-    fun yOf(position: Float): Dp {
+    // 展开收起停稳以后的样子：放得下几行字按它算，动画途中字不跳
+    val goalTops = goals.runningFold(0.dp) { top, h -> top + h }
+
+    fun yOf(position: Float, settled: Boolean = false): Dp {
+        val (tall, starts) = if (settled) goals to goalTops else heights to tops
         val i = floor(position).toInt()
         if (i < 0) return 0.dp
-        if (i >= bands.size) return tops.last()
+        if (i >= bands.size) return starts.last()
         val inside = position - i
-        val cut = pieces[i] ?: return tops[i] + heights[i] * inside
+        val cut = pieces[i] ?: return starts[i] + tall[i] * inside
         var y = 0.dp
         for ((piece, h) in cut) {
             if (inside >= piece.to) { y += h; continue }
             y += h * ((inside - piece.from) / (piece.to - piece.from))
             break
         }
-        return tops[i] + y * (if (goals[i] > 0.dp) heights[i] / goals[i] else 0f)
+        return starts[i] + y * (if (goals[i] > 0.dp) tall[i] / goals[i] else 0f)
     }
+
+    /** 够几行高：跨了几节就算几行；落在空档里的只跨一段，按实际高度算。 */
+    fun rowsOf(placed: PlacedItem) = maxOf(
+        ceil(placed.end - placed.start).toInt(),
+        ((yOf(placed.end, settled = true) - yOf(placed.start, settled = true)) / rowHeight + 0.6f).toInt(), 1,
+    )
 
     val viewport = rememberMorphViewport()
     val decor = remember { WeekDecor() }
@@ -183,19 +192,20 @@ fun WeekGrid(
         if (spans.isNotEmpty()) SpanStrip(spans, days.size, axis)
         BoxWithConstraints(Modifier.fillMaxWidth().height(tops.last()).onPlaced { decor.grid = it }) {
             val column = (maxWidth - axis) / days.size
+            val corner = weekCellCorner(column - GAP * 2)
             Axis(bands, heights, pieces.map { it != null }, shift, axis)
 
             fun Modifier.at(day: Int, top: Dp, bottom: Dp) = offset(axis + column * day, top).size(column, bottom - top).padding(GAP)
             val ghosts = layout.items.filter { it.item.ghost }
-            ghosts.forEach { p -> key(p.key) { GhostCell(p.item, Modifier.at(p.item.day, yOf(p.start), yOf(p.end))) { onClick(p.item) } } }
+            ghosts.forEach { p -> key(p.key) { GhostCell(p.item, corner, Modifier.at(p.item.day, yOf(p.start), yOf(p.end))) { onClick(p.item) } } }
 
             CompositionLocalProvider(LocalMorphViewport provides viewport) {
                 remember(layout) { layout.clusters() }.forEach { cluster ->
                     key(cluster.items.joinToString("/") { it.key }) {
                         val top = yOf(cluster.start)
                         Box(Modifier.at(cluster.items[0].item.day, top, yOf(cluster.end))) {
-                            if (cluster.items.size == 1) PlacedCell(cluster.items[0], top, ::yOf, menu, decor.overCell, onClick)
-                            else ClusterCell(cluster.items, top, ::yOf, menu, decor.overCell, onClick)
+                            if (cluster.items.size == 1) PlacedCell(cluster.items[0], top, { yOf(it) }, ::rowsOf, corner, menu, decor.overCell, onClick)
+                            else ClusterCell(cluster.items, top, { yOf(it) }, ::rowsOf, corner, menu, decor.overCell, onClick)
                         }
                     }
                 }
@@ -211,7 +221,7 @@ fun WeekGrid(
                 for ((x, y, bottom) in frames) {
                     val size = Size(column.toPx() - GAP.toPx() * 2, (bottom - y).toPx() - GAP.toPx() * 2)
                     if (size.width > 0f && size.height > 0f) drawRoundRect(
-                        quiet, Offset(x.toPx() + GAP.toPx(), y.toPx() + GAP.toPx()), size, CornerRadius(Corners.Menu.toPx()),
+                        quiet, Offset(x.toPx() + GAP.toPx(), y.toPx() + GAP.toPx()), size, CornerRadius(corner.toPx()),
                         Stroke(2.5.dp.toPx()), alpha = 0.2f,
                     )
                 }
@@ -270,7 +280,9 @@ private fun DayHeads(days: List<WeekDay>, today: Int, axis: Dp) = Row(Modifier.f
             Modifier.weight(1f).padding(horizontal = 2.dp).drawBehind {
                 if (!on) return@drawBehind
                 val box = Rect(Offset.Zero, size)
-                drawSolid(Path().apply { addContinuousRoundRect(box, Corners.Menu.toPx(), Corners.Menu.toPx()) }, box, scheme.accent, true, dark)
+                // 这块比格子宽一点，按格子的宽度算，圆角才和下面一样
+                val r = weekCellCorner(size.width.toDp() + 4.dp - GAP * 2).toPx()
+                drawSolid(Path().apply { addContinuousRoundRect(box, r, r) }, box, scheme.accent, true, dark)
             }.padding(vertical = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -306,11 +318,11 @@ private fun Axis(bands: List<WeekBand>, heights: List<Dp>, open: List<Boolean>, 
 internal fun clockText(minute: Int): String = "${(minute / 60).toString().padStart(2, '0')}:${(minute % 60).toString().padStart(2, '0')}"
 
 @Composable
-private fun GhostCell(item: WeekItem, modifier: Modifier, onClick: () -> Unit) {
+private fun GhostCell(item: WeekItem, corner: Dp, modifier: Modifier, onClick: () -> Unit) {
     val ink = pageMutedColor
-    val origin = rememberTapOrigin(Corners.Menu)
+    val origin = rememberTapOrigin(corner)
     Column(
-        modifier.then(origin.modifier).clip(ContinuousRoundedShape(Corners.Menu)).background(overWallpaper(DzhzTheme.colors.muted.copy(alpha = 0.10f)))
+        modifier.then(origin.modifier).clip(ContinuousRoundedShape(corner)).background(overWallpaper(DzhzTheme.colors.muted.copy(alpha = 0.10f)))
             .clickable(remember { MutableInteractionSource() }, appSinkFeedback(sink = false), role = Role.Button, onClick = origin.wrap(onClick)).padding(horizontal = 7.dp, vertical = 8.dp),
     ) {
         Small(item.title, ink, lines = 4, align = TextAlign.Start)
@@ -320,16 +332,16 @@ private fun GhostCell(item: WeekItem, modifier: Modifier, onClick: () -> Unit) {
 
 /** 一格在它那一组里的位置。组的四周已经收过 [GAP]，这里只算上下。 */
 @Composable
-private fun PlacedCell(placed: PlacedItem, top: Dp, yOf: (Float) -> Dp, menu: (WeekItem) -> WeekItemMenu?, decoration: DrawScope.(LayoutCoordinates) -> Unit, onClick: (WeekItem) -> Unit) {
+private fun PlacedCell(placed: PlacedItem, top: Dp, yOf: (Float) -> Dp, rowsOf: (PlacedItem) -> Int, corner: Dp, menu: (WeekItem) -> WeekItemMenu?, decoration: DrawScope.(LayoutCoordinates) -> Unit, onClick: (WeekItem) -> Unit) {
     val from = yOf(placed.start)
     Box(Modifier.offset(y = from - top).fillMaxWidth().height(yOf(placed.end) - from - GAP * 2)) {
-        WeekCell(placed.item, ceil(placed.end - placed.start).toInt().coerceAtLeast(1), { onClick(placed.item) }, menu(placed.item), decoration)
+        WeekCell(placed.item, rowsOf(placed), { onClick(placed.item) }, menu(placed.item), corner, decoration)
     }
 }
 
 /** 撞在一起的几件事：左右翻。划到头还在划，剩下的不往外漏，不会带着整张周表翻页。 */
 @Composable
-private fun ClusterCell(items: List<PlacedItem>, top: Dp, yOf: (Float) -> Dp, menu: (WeekItem) -> WeekItemMenu?, decoration: DrawScope.(LayoutCoordinates) -> Unit, onClick: (WeekItem) -> Unit) {
+private fun ClusterCell(items: List<PlacedItem>, top: Dp, yOf: (Float) -> Dp, rowsOf: (PlacedItem) -> Int, corner: Dp, menu: (WeekItem) -> WeekItemMenu?, decoration: DrawScope.(LayoutCoordinates) -> Unit, onClick: (WeekItem) -> Unit) {
     val pager = rememberPagerState { items.size }
     val current = items[pager.currentPage.coerceIn(items.indices)]
     val bottom = animateDpAsState(yOf(current.end) - top - GAP * 2)
@@ -347,7 +359,7 @@ private fun ClusterCell(items: List<PlacedItem>, top: Dp, yOf: (Float) -> Dp, me
     }
     Box(Modifier.fillMaxSize().ownsHorizontalDrag().onPlaced { place[0] = it }.nestedScroll(KeepSideways)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { items.getOrNull(it)?.key ?: it }) { page ->
-            Box(Modifier.fillMaxSize()) { PlacedCell(items[page], top, yOf, menu, over, onClick) }
+            Box(Modifier.fillMaxSize()) { PlacedCell(items[page], top, yOf, rowsOf, corner, menu, over, onClick) }
         }
         Spacer(Modifier.matchParentSize().drawBehind { drawPageDots(items.size, pager.currentPage + pager.currentPageOffsetFraction, size.width, bottom.value.toPx()) })
     }
