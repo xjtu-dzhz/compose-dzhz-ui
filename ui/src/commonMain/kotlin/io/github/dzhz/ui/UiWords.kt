@@ -97,11 +97,13 @@ data class UiWords(
     val board: BoardWords = BoardWords(),
     val seat: SeatWords = SeatWords(),
     val video: VideoWords = VideoWords(),
+    val resetOverview: String = "恢复全貌",
 ) {
     companion object {
         val Chinese = UiWords()
 
         val English = UiWords(
+            resetOverview = "Reset view",
             ok = "OK", cancel = "Cancel", delete = "Delete", back = "Back", more = "More", undo = "Undo", retry = "Retry", refresh = "Refresh",
             search = "Search", clear = "Clear", copyText = "Copy", loading = "Loading…", submitting = "Submitting", inProgress = "In progress",
             processing = "Processing…", done = "Done", applying = "Applying", selected = "Selected", dismissTip = "Dismiss",
