@@ -54,6 +54,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -275,40 +277,60 @@ fun BoardScaffold(
 private fun BoardScroll(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, scrollModifier: Modifier, head: @Composable (Dp) -> Unit, tail: @Composable () -> Unit) {
     val board = env.board
     val motion = board.motion
-    Column(
-        Modifier
-            .fillMaxSize()
-            // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
-            .graphicsLayer { recede(1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress(), TransformOrigin(0.5f, 0.62f)) }
-            .onGloballyPositioned { board.viewportCoords[0] = it }
-            .then(scrollModifier)
-            .overScrollVertical()
-            .verticalScroll(board.scroll)
-            .then(board.place.content),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // 编辑态把头部压暗，视线落到卡片组上
-        Box(Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }) { CompositionLocalProvider(LocalHeadSides provides sides) { head(contentWidth) } }
-        Column(Modifier.padding(sides).widthIn(max = contentWidth).fillMaxWidth()) {
-            BoardGroups(env)
-            // 「新建分组」和角标、标题区走同一根装饰进度，高度连续展开
-            Box(
-                Modifier
-                    .clipToBounds()
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        val height = (placeable.height * motion.chromeProgress().coerceIn(0f, 1f)).roundToInt()
-                        layout(placeable.width, height) { placeable.place(0, 0) }
-                    }
-                    .graphicsLayer { alpha = motion.chromeProgress().coerceIn(0f, 1f) },
-            ) {
-                // 新组不预填名字：空标题常规态整行不画，编辑态显示占位
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = GROUP_GAP)) {
-                    AddGroupRow { if (board.editing.on) board.update { it.addGroup(BoardGroup(id = "custom-" + Random.nextInt(100000, 999999))) } }
-                }
-            }
-            tail()
+    // 慢拖时等到 18 dp 才开始滚动会明显落后手指。仅限制纵向滚动容器，
+    // 子控件和编辑手势仍使用平台配置，保留平台原本更小的起步距离。
+    val system = LocalViewConfiguration.current
+    val threshold = with(LocalDensity.current) { 10.dp.toPx() }
+    val scrolling = remember(system, threshold) {
+        object : ViewConfiguration by system {
+            override val touchSlop = minOf(system.touchSlop, threshold)
         }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides if (board.editing.on) system else scrolling) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
+                .graphicsLayer { recede(1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress(), TransformOrigin(0.5f, 0.62f)) }
+                .onGloballyPositioned { board.viewportCoords[0] = it }
+                .then(scrollModifier)
+                .overScrollVertical()
+                .verticalScroll(board.scroll)
+                .then(board.place.content),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            CompositionLocalProvider(LocalViewConfiguration provides system) {
+                BoardScrollContent(env, contentWidth, sides, head, tail)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoardScrollContent(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, head: @Composable (Dp) -> Unit, tail: @Composable () -> Unit) {
+    val board = env.board
+    val motion = board.motion
+    // 编辑态把头部压暗，视线落到卡片组上
+    Box(Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }) { CompositionLocalProvider(LocalHeadSides provides sides) { head(contentWidth) } }
+    Column(Modifier.padding(sides).widthIn(max = contentWidth).fillMaxWidth()) {
+        BoardGroups(env)
+        // 「新建分组」和角标、标题区走同一根装饰进度，高度连续展开
+        Box(
+            Modifier
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val height = (placeable.height * motion.chromeProgress().coerceIn(0f, 1f)).roundToInt()
+                    layout(placeable.width, height) { placeable.place(0, 0) }
+                }
+                .graphicsLayer { alpha = motion.chromeProgress().coerceIn(0f, 1f) },
+        ) {
+            // 新组不预填名字：空标题常规态整行不画，编辑态显示占位
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = GROUP_GAP)) {
+                AddGroupRow { if (board.editing.on) board.update { it.addGroup(BoardGroup(id = "custom-" + Random.nextInt(100000, 999999))) } }
+            }
+        }
+        tail()
     }
 }
 

@@ -30,6 +30,9 @@ import io.github.dzhz.ui.head.HeadImage
 import io.github.dzhz.ui.head.HeadLead
 import io.github.dzhz.ui.head.HeadLine
 import io.github.dzhz.ui.head.rememberHead
+import io.github.dzhz.ui.input.InputProfile
+import io.github.dzhz.ui.input.InputScene
+import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.theme.DzhzTheme
 import javax.swing.SwingUtilities
 import kotlin.math.abs
@@ -122,6 +125,66 @@ class BoardScaffoldTest {
             Page(scene, clock, { board }) { timeout }.run { frames(60); block() }
         } finally {
             scene.close()
+        }
+    }
+
+    /** 密度为 1，每帧向上挪 4 px。到第三帧就应跟手，前两帧仍能点开卡片。 */
+    @Test fun slowDragScrollsByTheThirdMoveButJitterStillClicks() {
+        val scroll = ScrollState(0)
+        val opened = mutableListOf<String>()
+        val clickable = faces.mapValues { (key, face) -> face.copy(onClick = { opened += key }) }
+        var systemSlop = 0f
+        var childSlop = 0f
+        try {
+            InputScene.run(InputProfile.Touch, {
+                systemSlop = LocalViewConfiguration.current.touchSlop
+                BoardScaffold(rememberBoard(layout, {}, scroll = scroll), clickable, BoardLook(),
+                    headContent = { childSlop = LocalViewConfiguration.current.touchSlop })
+            }) {
+                advance(960)
+                assertTrue(systemSlop > 12f)
+                assertEquals(systemSlop, childSlop, "子控件应保留系统触摸阈值")
+                val at = assertNotNull(find("g1-0"))
+                fun move(step: Int) = at - Offset(0f, 4f * step)
+                touchDown(at)
+                touchMove(move(1))
+                touchMove(move(2))
+                touchUp(move(2))
+                advance(400)
+                assertEquals(0, scroll.value)
+                assertEquals(listOf("g1-0"), opened)
+
+                touchDown(at)
+                for (step in 1..3) touchMove(move(step))
+                assertTrue(scroll.value > 0, "拖过 12 px 后仍未滚动")
+                touchUp(move(3))
+                assertEquals(listOf("g1-0"), opened, "开始滚动后松手不应再点开卡片")
+            }
+        } finally {
+            ExpandOrigins.clear()
+        }
+    }
+
+    @Test fun editingKeepsTheSystemScrollThreshold() {
+        lateinit var board: BoardState
+        var systemSlop = 0f
+        InputScene.run(InputProfile.Touch, {
+            systemSlop = LocalViewConfiguration.current.touchSlop
+            board = rememberBoard(layout, {})
+            BoardScaffold(board, faces, BoardLook())
+        }) {
+            board.startEditing()
+            advance(960)
+            assertTrue(board.editing.on)
+            val start = board.scroll.value
+            val at = assertNotNull(find("g1-0"))
+            touchDown(at)
+            for (step in 1..3) touchMove(at - Offset(0f, 4f * step))
+            assertEquals(start, board.scroll.value, "编辑态下 12 px 不应触发滚动")
+            val end = at - Offset(0f, systemSlop + 8f)
+            touchMove(end)
+            assertTrue(board.scroll.value > start, "超过系统阈值后仍应能滚动")
+            touchUp(end)
         }
     }
 

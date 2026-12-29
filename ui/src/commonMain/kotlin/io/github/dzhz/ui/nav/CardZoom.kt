@@ -73,7 +73,7 @@ object CardZoom {
  * - 中途换向（打开到一半就返回）从当前位置、带着当前速度折回去，不跳；
  * - 卡住的帧只按一小步算，画面恢复后接着演，不会一下跳到后面去。
  *
- * 打开时位置比大小快：先被抛向屏幕中央，再在路上铺开。返回时大小比位置快：先收成一块，再甩回原位，
+ * 打开时位置比大小快：先被抛向屏幕中央，再在路上铺开。返回时边收小边落位，
  * 落地略过冲再回正。横向走得远时途中往上抬一点，轨迹是一道弧。
  */
 class CardMotion(start: Rect) {
@@ -164,7 +164,7 @@ class CardMotion(start: Rect) {
             sideW = sign(w - to.width)
             sideH = sign(h - to.height)
             spanW = w - to.width
-            // 仅新打开时缓起。手势接管或反向都沿用当前速度，不重新蓄力。
+            // 仅静止出发时缓起。手势接管或反向都沿用当前速度，不重新蓄力。
             if (!first && launchTime < LAUNCH_SECONDS) {
                 // 从缓起时钟切回正常时钟，保持屏幕坐标下的瞬时速度。
                 val rate = launchRate(launchTime)
@@ -173,7 +173,7 @@ class CardMotion(start: Rect) {
                 vw *= rate
                 vh *= rate
             }
-            if (!first || next != Mode.Open) launchTime = LAUNCH_SECONDS
+            if (!first || next == Mode.Held) launchTime = LAUNCH_SECONDS
             if (first) lastNanos = nowNanos
         }
         // 返回途中原卡片挪了（页面在滚）：已经收回几成，就跟着挪几成。快落地时整块跟着走，
@@ -225,7 +225,7 @@ class CardMotion(start: Rect) {
         frameRect = projectedRect
     }
 
-    private fun launchRate(time: Float) = 0.35f + 0.65f * smooth(time / LAUNCH_SECONDS)
+    private fun launchRate(time: Float) = 0.46f + 0.54f * smooth(time / LAUNCH_SECONDS)
 
     /** 往 [side] 那一侧偏出去的量按 [cap] 软封顶（越过越难再过），另一侧原样。 */
     private fun capped(offset: Float, side: Float, cap: Float): Float {
@@ -238,16 +238,16 @@ class CardMotion(start: Rect) {
 
     companion object {
         // 打开时位置先行，尺寸接近临界阻尼。
-        private val OPEN = Spec(x = 32f, y = 28f, w = 23f, h = 23f, dx = 1f, dy = 1f, ds = 0.94f)
+        private val OPEN = Spec(x = 45f, y = 44f, w = 22f, h = 22f, dx = 1f, dy = 1f, ds = 0.87f)
 
-        // 返回：先收小、再落位；纵向阻尼最小，落位时有一下回摆
-        private val POP = Spec(x = 22f, y = 21f, w = 22f, h = 22f, dx = 0.95f, dy = 0.91f, ds = 0.94f)
+        // 返回：尺寸与位置同步收拢，纵向比横向稍松
+        private val POP = Spec(x = 24f, y = 23f, w = 23f, h = 23f, dx = 0.95f, dy = 0.90f, ds = 0.87f)
 
         // 手指按着：紧跟
         private val HELD = Spec(x = 45f, y = 45f, w = 45f, h = 45f, dx = 1f, dy = 1f, ds = 1f)
 
         private const val FOLLOW_RESIZE = 0.05f
-        private const val LAUNCH_SECONDS = 0.060f
+        private const val LAUNCH_SECONDS = 0.220f
 
         /** 横向走多远，途中就往上抬起它的这么多。 */
         private const val ARC = 0.16f

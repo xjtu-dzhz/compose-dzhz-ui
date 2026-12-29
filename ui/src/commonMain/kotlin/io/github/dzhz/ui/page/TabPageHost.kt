@@ -88,7 +88,7 @@ class TabPageMotion(private val count: Int, first: Int) {
         val start = speed
         speed = 0f
         running = true
-        job = launch {
+        val mine = launch {
             pages.forEachIndexed { i, page ->
                 val to = if (i == target) 1f else 0f
                 val from = page.floatValue
@@ -96,7 +96,10 @@ class TabPageMotion(private val count: Int, first: Int) {
                     animate(from, to, if (to > from) start else -start, spring(1f, 320f, 0.001f)) { v, _ -> page.floatValue = v }
                 }
             }
-        }.also { mine -> mine.invokeOnCompletion { if (job === mine) running = false } }
+        }
+        // 首次选中本页时没有动画，任务可能已同步完成。先登记再订阅，避免一直拦截输入。
+        job = mine
+        mine.invokeOnCompletion { if (job === mine) running = false }
     }
 
     fun snapTo(target: Int) {

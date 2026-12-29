@@ -63,7 +63,9 @@ class BoardExpandTest {
         val rest = height()
         val at = Offset(100f, 90f)
         touchDown(at)
-        advance(208)
+        advance(48)
+        assertTrue(height() in 1 until rest, "按下后应尽早出现可见反馈")
+        advance(144)
         val pressed = height()
         assertTrue(pressed in 1..rest - 3, "原高 $rest，按下 $pressed")
         touchUp(at)
@@ -109,6 +111,34 @@ class BoardExpandTest {
         stack.removeAt(stack.lastIndex)
         val close = measure(true)
         assertTrue(abs(open - close) <= 32, "打开 $open ms，返回 $close ms")
+    }
+
+    @Test fun reversingAtQuarterHalfAndThreeQuartersReturnsToOneRoot() = board(2f, 2f) {
+        val at = Offset(100f, 90f)
+        for (progress in listOf(0.25f, 0.5f, 0.75f)) {
+            touchDown(at)
+            advance(96)
+            touchUp(at)
+            var frames = 0
+            while ((ExpandOrigins.contentTransition.value?.grown ?: 0f) < progress && frames++ < 24) frame()
+            val opening = assertNotNull(ExpandOrigins.contentTransition.value)
+            assertTrue(opening.grown >= progress)
+            assertEquals(2, stack.size)
+            stack.removeAt(stack.lastIndex)
+            var returning = false
+            repeat(48) {
+                frame()
+                val current = ExpandOrigins.contentTransition.value
+                if (current != null) {
+                    assertTrue(current.motion === opening.motion)
+                    if (current.popping) returning = true
+                }
+            }
+            assertTrue(returning)
+            assertEquals(1, stack.size)
+            assertEquals(TestPage.Main, stack.last())
+            assertEquals(null, ExpandOrigins.contentTransition.value)
+        }
     }
 
     @Test fun reversingDoesNotRestartTheOverlayClock() = board(2f, 2f) {

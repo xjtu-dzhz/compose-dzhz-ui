@@ -32,12 +32,24 @@ import io.github.dzhz.ui.surface.Touch
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.test.assertEquals
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.runBlocking
 
 /** 画面 400×800：第 0 页空白，第 1 页顶上是顶栏、往下是切换条和能横滑的内页，第 2 页空白。 */
 class TabPageHostTest {
     private var at by mutableIntStateOf(0)
     private var inner by mutableIntStateOf(0)
     private var tapped = 0
+
+    @Test fun immediateFirstSettleDoesNotBlockHomeInput() {
+        val immediate = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        }
+        val motion = TabPageMotion(4, 0)
+        runBlocking(immediate) { motion.settle(0) }
+        assertFalse(motion.moving)
+    }
 
     @Test fun hiddenDestinationCannotTakeATap() {
         val motion = TabPageMotion(2, 0)

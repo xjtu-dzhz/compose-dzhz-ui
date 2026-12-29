@@ -59,6 +59,27 @@ class CardTimingTest {
         fail("$mode at $hz Hz did not reach 95% within one second")
     }
 
+    @Test fun sizeChangesStayEvenThroughTheMiddleOfTheTransition() {
+        for (hz in rates) {
+            for (mode in listOf(CardMotion.Mode.Open, CardMotion.Mode.Pop)) {
+                val from = if (mode == CardMotion.Mode.Open) card else screen
+                val to = if (mode == CardMotion.Mode.Open) screen else card
+                val motion = CardMotion(from)
+                motion.advance(0L, to, mode)
+                var previous = 0f
+                repeat(hz / 2) { i ->
+                    val start = motion.rect.height
+                    motion.advance((i + 1) * 1_000_000_000L / hz, to, mode)
+                    // 速度按一秒能完成几次全程计算，检查中段峰值和相邻帧速度变化。
+                    val speed = (motion.rect.height - start) * hz / (to.height - from.height)
+                    assertTrue(speed <= 7f, "$mode $hz Hz, frame $i, speed=$speed")
+                    assertTrue(abs(speed - previous) <= 100f / hz, "$mode $hz Hz, frame $i, $previous → $speed")
+                    previous = speed
+                }
+            }
+        }
+    }
+
     @Test fun stalledOpeningResumesWithoutCatchingUpInOneFrame() {
         val motion = CardMotion(card)
         motion.advance(0L, screen, CardMotion.Mode.Open)
