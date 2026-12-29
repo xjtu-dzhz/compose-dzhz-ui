@@ -102,6 +102,21 @@ fun AppSlider(
     listOf(value), { onValueChange(it[0]) }, modifier, enabled, valueRange, steps, onValueChangeFinished, precise, colors, buffered,
 )
 
+/** 视频进度的预览在手势结束时一律清掉，只有确认才跳转。 */
+@Composable
+internal fun PlaybackSlider(
+    value: Float,
+    onPreview: (Float?) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    colors: AppSliderColors,
+    buffered: Float?,
+    onCommit: () -> Unit,
+) = SliderCore(
+    listOf(value), { onPreview(it[0]) }, modifier, enabled, 0f..1f, 0, onCommit,
+    precise = true, custom = colors, buffered = buffered, onLetGo = { onPreview(null) },
+)
+
 /** 两头都能拖的滑杆，手感同 [AppSlider]。两头不会互相越过。 */
 @Composable
 fun AppRangeSlider(
@@ -400,9 +415,14 @@ private fun SliderCore(
                         progressBarRangeInfo = ProgressBarRangeInfo(v, range, steps)
                         if (!enabled) disabled()
                         setProgress { target ->
-                            move(i, (target - range.start) / span)
-                            finished?.invoke()
-                            true
+                            // 读屏调节不经过触摸循环，也要在提交后结束预览。
+                            try {
+                                move(i, (target - range.start) / span)
+                                finished?.invoke()
+                                true
+                            } finally {
+                                letGo()
+                            }
                         }
                     },
                 )
