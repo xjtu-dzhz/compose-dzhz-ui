@@ -2,26 +2,50 @@ package io.github.dzhz.ui.board
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.DzhzColors
+import io.github.dzhz.ui.theme.contrast
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** 卡面底色加深以后，说明文字在最浓的一角也要看得清。 */
 class CardTintTest {
-    @Test
-    fun notesStayReadableOnTheDeepestCorner() {
+    @Test fun lightFacesKeepSmallTextReadableAcrossTheGradient() {
         val colors = DzhzColors.Light
-        for (hue in Brights.all) {
-            val ground = hue.copy(alpha = cardTintSpec(dark = false, glass = false).tintBottomAlpha).compositeOver(colors.card)
-            val text = colors.muted.compositeOver(ground)
-            assertTrue(contrast(text, ground) >= 4.5f, "$hue 上的说明只有 ${contrast(text, ground)}")
+        val spec = cardTintSpec(dark = false, glass = false)
+        val base = LightCardFill.compositeOver(colors.page)
+        for (hue in Brights.all + listOf(Color.Black, Color.White)) {
+            val face = CardColors.of(hue)
+            val deepest = lightCardGround(colors.page, hue)
+            val label = readableCardText(face.label, deepest, badge = true)
+            val ink = readableCardText(colors.ink, deepest)
+            val muted = readableCardText(colors.muted, ink.copy(alpha = DetailFillAlpha).compositeOver(deepest))
+            for (step in 0..10) {
+                val alpha = spec.tintTopAlpha + (spec.tintBottomAlpha - spec.tintTopAlpha) * step / 10f
+                val ground = hue.copy(alpha = alpha).compositeOver(base)
+                for (bg in listOf(ground, hue.copy(alpha = spec.watermarkAlpha).compositeOver(ground))) {
+                    checkText(ink, bg)
+                    checkText(muted, bg)
+                    checkText(muted, ink.copy(alpha = DetailFillAlpha).compositeOver(bg))
+                    checkText(label, bg)
+                    checkText(label, label.copy(alpha = EntryBadgeAlpha).compositeOver(bg))
+                    checkText(readableCardText(face.light, deepest), bg)
+                    checkText(readableCardText(colors.danger, deepest), bg)
+                }
+            }
         }
     }
 
-    private fun contrast(a: Color, b: Color): Float {
-        val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
-        return (light + 0.05f) / (dark + 0.05f)
+    private fun checkText(text: Color, background: Color) {
+        val ratio = contrast(text.compositeOver(background), background)
+        assertTrue(ratio >= 4.5f, "$text on $background: $ratio")
+    }
+
+    @Test fun onlyLightSolidFacesGetTheStrongerTint() {
+        val light = cardTintSpec(false, false)
+        assertTrue(light.tintTopAlpha > 0.14f && light.tintBottomAlpha > 0.28f)
+        assertEquals(CardTintSpec(0.08f, 0.18f, 0.40f), cardTintSpec(true, false))
+        assertEquals(CardTintSpec(0.14f, 0.38f, 0.46f, true), cardTintSpec(false, true))
+        assertEquals(CardTintSpec(0.09f, 0.20f, 0.42f), cardTintSpec(true, true))
     }
 }

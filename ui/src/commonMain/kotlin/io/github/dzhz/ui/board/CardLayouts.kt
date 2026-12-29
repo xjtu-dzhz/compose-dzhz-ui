@@ -406,7 +406,7 @@ private fun TileFaceInput.BoardFace(face: CardFace, w: Float) {
                     columns = if (wideBoard) 2 else 1,
                     modifier = Modifier.weight(1f)
                         .clip(ContinuousRoundedShape(Corners.Block))
-                        .background(ink.copy(alpha = 0.04f))
+                        .background(ink.copy(alpha = DetailFillAlpha))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
@@ -735,7 +735,7 @@ private fun CardEntry(face: CardFace, iconColor: Color, ink: Color, muted: Color
                 color = iconColor,
                 modifier = Modifier
                     .clip(ContinuousCapsule)
-                    .background(iconColor.copy(alpha = 0.14f))
+                    .background(iconColor.copy(alpha = EntryBadgeAlpha))
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
         } else if (face.subtitle.isNotBlank()) {

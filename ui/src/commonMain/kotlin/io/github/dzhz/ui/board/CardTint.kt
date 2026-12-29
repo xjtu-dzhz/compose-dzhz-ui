@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import io.github.dzhz.ui.theme.contrast
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
@@ -41,7 +43,36 @@ internal fun cardTintSpec(dark: Boolean, glass: Boolean): CardTintSpec = when {
     glass && !dark -> CardTintSpec(tintTopAlpha = 0.14f, tintBottomAlpha = 0.38f, watermarkAlpha = 0.46f, multiply = true)
     glass -> CardTintSpec(tintTopAlpha = 0.09f, tintBottomAlpha = 0.20f, watermarkAlpha = 0.42f)
     dark -> CardTintSpec(tintTopAlpha = 0.08f, tintBottomAlpha = 0.18f, watermarkAlpha = 0.40f)
-    else -> CardTintSpec(tintTopAlpha = 0.14f, tintBottomAlpha = 0.28f, watermarkAlpha = 0.40f)
+    // 浅色实底把更多颜色留给整张卡，减弱与小字重叠的水印。
+    else -> CardTintSpec(tintTopAlpha = 0.23f, tintBottomAlpha = 0.34f, watermarkAlpha = 0.14f)
+}
+
+internal val LightCardFill = Color.White.copy(alpha = 0.72f)
+internal const val DetailFillAlpha = 0.04f
+internal const val EntryBadgeAlpha = 0.14f
+
+/** 按最浓一角叠加水印后的底色核对小字，徽章另算自身的半透明底。 */
+internal fun lightCardGround(page: Color, tint: Color): Color {
+    val spec = cardTintSpec(dark = false, glass = false)
+    val base = LightCardFill.compositeOver(page)
+    val bottom = tint.copy(alpha = spec.tintBottomAlpha).compositeOver(base)
+    return tint.copy(alpha = spec.watermarkAlpha).compositeOver(bottom)
+}
+
+internal fun readableCardText(color: Color, ground: Color, badge: Boolean = false): Color {
+    fun readable(candidate: Color): Boolean {
+        val base = if (badge) candidate.copy(alpha = EntryBadgeAlpha).compositeOver(ground) else ground
+        return contrast(candidate.compositeOver(base), base) >= 4.55f
+    }
+    if (readable(color)) return color
+    // 向黑色收敛，尽量保留原来的分类色。
+    var low = 0f
+    var high = 1f
+    repeat(7) {
+        val mid = (low + high) / 2f
+        if (readable(lerp(color, Color.Black, mid))) high = mid else low = mid
+    }
+    return lerp(color, Color.Black, high)
 }
 
 /** 实底卡片的描边：统一中性色，不随功能变色。 */
