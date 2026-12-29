@@ -91,12 +91,24 @@ internal fun BoardCard(
      */
     contentSize: IntSize? = null,
 ) {
-    val ink = DzhzTheme.colors.ink
+    val colors = DzhzTheme.colors
     val dark = LocalIsDarkTheme.current
-    val muted = DzhzTheme.colors.muted
     val tintColor = face.colors.tint(dark)
+    val ground = if (!dark && !look.liquid && face.scene == null && LocalSkinTone.current == null) {
+        remember(colors.page, tintColor) { lightCardGround(colors.page, tintColor) }
+    } else null
+    val ink = remember(colors.ink, ground) {
+        if (ground == null) colors.ink else readableCardText(colors.ink, ground, fillAlpha = DetailFillAlpha)
+    }
+    val muted = remember(colors.muted, ink, ground) {
+        if (ground == null) colors.muted
+        else readableCardText(colors.muted, ink.copy(alpha = DetailFillAlpha).compositeOver(ground))
+    }
     // 画面有自己的底色，分类色压上去看不清：小标题改用次要字色
-    val iconColor = if (face.scene != null) LocalSkinTone.current?.summaryOnScene ?: muted else face.colors.label(dark)
+    val label = if (face.scene != null) LocalSkinTone.current?.summaryOnScene ?: muted else face.colors.label(dark)
+    val iconColor = remember(label, ground) {
+        if (ground == null) label else readableCardText(label, ground, fillAlpha = EntryBadgeAlpha)
+    }
     val liquid = look.liquid
     val glassFrame = rememberTileGlassFrame(look, cornerRadius)
 
@@ -109,10 +121,13 @@ internal fun BoardCard(
     // 其余是一句话（「今天没有安排」），压成大字就只剩个糊字
     val figure = stat != null && stat.length <= FIGURE_MAX_CHARS && !face.sentence
     // 数据的颜色：只有「出事了」才换色，其余一律跟正文走——大字本身已经够抢眼了
-    val statColor = when (face.tone) {
+    val statInk = when (face.tone) {
         CardTone.ALERT -> if (dark) Color(0xFFFFB4AB) else DzhzTheme.colors.danger
         CardTone.ACCENT -> face.colors.tint(dark)
         CardTone.NORMAL, CardTone.MUTED -> ink
+    }
+    val statColor = remember(statInk, ink, ground) {
+        if (ground == null || statInk == ink) statInk else readableCardText(statInk, ground)
     }
     val input = TileFaceInput(stat, lines, onLine, figure, statColor, ink, muted, iconColor)
 
@@ -185,7 +200,7 @@ private fun rememberTileGlassFrame(
 ): TileGlassFrame {
     val ink = DzhzTheme.colors.ink
     val dark = LocalIsDarkTheme.current
-    val fill = (if (dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.72f))
+    val fill = (if (dark) Color.White.copy(alpha = 0.08f) else LightCardFill)
         // 实色卡片压在头图上时铺成不透明的：颜色和下面的卡一样，头图不从里面透出来
         .let { if (LocalHeadOverlap.current != null) it.compositeOver(DzhzTheme.colors.page) else it }
     val hairline = cardHairline(ink, dark)
