@@ -633,11 +633,10 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
                 // 整页变淡要整层离屏合成（默认 Auto）：不能用 ModulateAlpha 把透明度逐条乘到绘制上。
                 // 页里有互相叠着的层——玻璃底栏的投影层和按外扩矩形裁出的材质贴片（Src 回填）——
                 // 各乘一遍再叠，贴片边界就是一圈矩形断层，打开、返回二级页时底栏阴影被截成方块。
-                // 有起点那一支给底下这页加了模糊，本来就整层离屏，这里并不更贵
                 alpha = 1f - 0.1f * cover
             } else {
-                // 上面那页放大时，底下这页整页糊掉；内容往后退由页面自己画（见 PageRecede），压暗由主界面按深度画
-                blurBehind(Recede.behind(d))
+                // 底页保留原来的模糊、缩放和压暗。被完全遮住时无需计算模糊。
+                if (d < 1f) blurBehind(Recede.behind(d))
             }
             // 完全被盖住：这一页不用画了
             if (d >= 1f) alpha = 0f

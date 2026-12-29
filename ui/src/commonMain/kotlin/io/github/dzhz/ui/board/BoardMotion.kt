@@ -119,10 +119,10 @@ internal const val REORDER_HOVER_MS = 70L
 internal val DropSlotFade = tween<Float>(500, easing = DecelerateQuint)
 
 /**
- * 按下的进度只跟「按了多久」走，起步慢：轻点一下（几十毫秒）几乎不缩也不暗，按住了才沉到底。
+ * 按下后尽早给出小幅反馈，长按才沉到底。开始滚动时由 instantPress 释放。
  * 内缩和压暗是同一个进度的两种表现；松手时走到哪，打开的转场就从哪接手。
  */
-internal val TilePressIn = tween<Float>(240, easing = CubicBezierEasing(0.4f, 0f, 0.7f, 1f))
+internal val TilePressIn = tween<Float>(160, easing = CubicBezierEasing(0.25f, 0.2f, 0.4f, 1f))
 
 /** 按到底时缩多少、暗多少。 */
 internal const val TILE_PRESS_SHRINK = 0.035f

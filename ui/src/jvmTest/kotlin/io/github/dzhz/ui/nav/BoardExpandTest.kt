@@ -63,7 +63,10 @@ class BoardExpandTest {
         val rest = height()
         val at = Offset(100f, 90f)
         touchDown(at)
-        advance(208)
+        // touchDown、frame、height 内的 framePixels 分别推进 16 ms。
+        frame()
+        assertTrue(height() in 1 until rest, "按下后应尽早出现可见反馈")
+        advance(192)
         val pressed = height()
         assertTrue(pressed in 1..rest - 3, "原高 $rest，按下 $pressed")
         touchUp(at)
@@ -73,6 +76,90 @@ class BoardExpandTest {
         stack.removeAt(stack.lastIndex)
         advance(1300)
         assertEquals(rest, height())
+    }
+
+    @Test fun smallTileOpensWithoutAJumpAndReturnsAtTheSamePace() = board(1f, 1f) {
+        val at = Offset(50f, 50f)
+        touchDown(at)
+        advance(96)
+        touchUp(at)
+
+        fun measure(popping: Boolean): Int {
+            var firstHeight = 0f
+            var moved = false
+            var reached = -1
+            repeat(42) { frameIndex ->
+                val t = ExpandOrigins.contentTransition.value
+                if (t != null && t.overlayReady && !t.ending) {
+                    assertEquals(popping, t.popping)
+                    if (firstHeight == 0f) firstHeight = t.window.height
+                    if (!popping && !moved && t.window.height > firstHeight) {
+                        assertTrue(t.window.height <= firstHeight * 1.2f, "起步 $firstHeight → ${t.window.height}")
+                        moved = true
+                    }
+                    val progress = if (popping) 1f - t.grown else t.grown
+                    if (progress >= 0.95f && reached < 0) reached = frameIndex * 16
+                }
+                frame()
+            }
+            if (!popping) assertTrue(moved)
+            assertTrue(reached in 200..336, "返回=$popping，95% 耗时 $reached ms")
+            assertEquals(null, ExpandOrigins.contentTransition.value)
+            return reached
+        }
+
+        val open = measure(false)
+        stack.removeAt(stack.lastIndex)
+        val close = measure(true)
+        assertTrue(abs(open - close) <= 32, "打开 $open ms，返回 $close ms")
+    }
+
+    @Test fun slowFramesDoNotLeaveALargeJumpAtTheEndOfOpening() = board(1f, 1f) {
+        val at = Offset(50f, 50f)
+        touchDown(at)
+        advance(96)
+        touchUp(at)
+        var lastHeight = 0f
+        var lastStep = 0f
+        repeat(20) {
+            frame(64)
+            val t = ExpandOrigins.contentTransition.value
+            if (t != null && t.overlayReady && !t.ending && !t.endRequested) {
+                lastStep = t.window.height - lastHeight
+                lastHeight = t.window.height
+            }
+        }
+        assertEquals(null, ExpandOrigins.contentTransition.value)
+        // 64 ms 一帧时，最后一段不应比前一步还大，也不应突然补齐超过一成屏高。
+        assertTrue(800f - lastHeight <= lastStep && lastHeight >= 800f * 0.90f, "切到全屏前最后一帧高度 $lastHeight")
+    }
+
+    @Test fun reversingAtQuarterHalfAndThreeQuartersReturnsToOneRoot() = board(2f, 2f) {
+        val at = Offset(100f, 90f)
+        for (progress in listOf(0.25f, 0.5f, 0.75f)) {
+            touchDown(at)
+            advance(96)
+            touchUp(at)
+            var frames = 0
+            while ((ExpandOrigins.contentTransition.value?.grown ?: 0f) < progress && frames++ < 24) frame()
+            val opening = assertNotNull(ExpandOrigins.contentTransition.value)
+            assertTrue(opening.grown >= progress)
+            assertEquals(2, stack.size)
+            stack.removeAt(stack.lastIndex)
+            var returning = false
+            repeat(48) {
+                frame()
+                val current = ExpandOrigins.contentTransition.value
+                if (current != null) {
+                    assertTrue(current.motion === opening.motion)
+                    if (current.popping) returning = true
+                }
+            }
+            assertTrue(returning)
+            assertEquals(1, stack.size)
+            assertEquals(TestPage.Main, stack.last())
+            assertEquals(null, ExpandOrigins.contentTransition.value)
+        }
     }
 
     @Test fun reversingDoesNotRestartTheOverlayClock() = board(2f, 2f) {
