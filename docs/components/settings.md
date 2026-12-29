@@ -23,13 +23,13 @@ SettingsCard {
 
 `SmallTitle` 是卡片上方的分组标题。`SettingsCard` 自带左右 16dp 的外边距，直接放进通栏的一列里。
 
-## 分隔线
+## 行与行之间
 
-`SettingsCard` 把每个直接子项当作一行，行与行之间自动画线，从文字起点开始。不要自己再插分隔线；几行外面多包一层 `Column` 会被当成一行，中间没有线。
+`SettingsCard` 里各行直接排下来，中间不画分隔线，也不需要自己加。
 
 ## 前置图标
 
-`startAction` 放图标，用 `SettingsIcon` 尺寸和间距才对得上分隔线。
+`startAction` 放图标，用 `SettingsIcon` 尺寸和间距各行的文字才对得齐。
 
 ```kotlin
 ArrowPreference("个人资料", { openProfile() }, startAction = { SettingsIcon(SoftIcons.Person.duo, color) })

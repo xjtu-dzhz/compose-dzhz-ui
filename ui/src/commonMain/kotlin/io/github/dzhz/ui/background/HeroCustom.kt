@@ -248,8 +248,9 @@ fun ImageCropContent(
             value = zoom,
             onValueChange = {
                 val nextZoom = it.coerceIn(1f, 6f)
+                // 对着取景框正中缩放，那里是哪儿还是哪儿
+                offset = clampCropOffset(offset * (nextZoom / zoom), image, viewport, nextZoom)
                 zoom = nextZoom
-                offset = clampCropOffset(offset, image, viewport, nextZoom)
             },
             valueRange = 1f..6f,
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.LayerColors
+import io.github.dzhz.ui.theme.readableOn
 
 /**
  * 热力格：一行一个名字，颜色越深越多。给了 [onPick] 能点，也能按住横着划，那一列亮起来、其余退淡。
@@ -91,7 +92,7 @@ fun HeatGrid(
                             Modifier.weight(1f).fillMaxHeight().padding(1.5.dp).graphicsLayer { alpha = seen[c].value }.clip(ContinuousRoundedShape(8.dp)).background(Brush.verticalGradient(listOf(lerp(fill, Color.White, 0.1f), fill)))
                                 .then(if (onPick == null) Modifier else Modifier.clearAndSetSemantics { }.clickable(remember { MutableInteractionSource() }, null) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onPick(c) }),
                             Alignment.Center,
-                        ) { text(r, c).takeIf { it.isNotBlank() }?.let { Text(it, color = if (share > 0.5f) Color.White else color, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1) } }
+                        ) { text(r, c).takeIf { it.isNotBlank() }?.let { Text(it, color = readableOn(fill, if (share > 0.5f) Color.White else color), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1) } }
                     }
                 }
             }

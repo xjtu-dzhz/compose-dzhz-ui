@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -117,6 +118,14 @@ fun contrast(a: Color, b: Color): Float {
     val la = a.luminance()
     val lb = b.luminance()
     return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+/** 压深到白字的对比度有 [least] 为止；压深一点，色相不变。 */
+internal fun deepened(color: Color, least: Float): Color {
+    var t = 0f
+    var out = color
+    while (contrast(out, Color.White) < least && t < 0.8f) { t += 0.04f; out = lerp(color, Color.Black, t) }
+    return out
 }
 
 /** 正文字与底色的最低对比度（WCAG AA）。 */

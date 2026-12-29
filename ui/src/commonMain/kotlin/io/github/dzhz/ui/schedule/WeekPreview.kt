@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import io.github.dzhz.ui.theme.TextSizes
+import io.github.dzhz.ui.theme.deepened
 
 /**
  * 长按周表一格浮起来的那张，放进 [WeekItemMenu.preview]：上面是那一格的颜色和名字，格子里省略掉的在这里写全；下面几行说明，空的不占地方。
@@ -35,7 +36,7 @@ fun WeekPreview(title: String, color: Color, lines: List<String>, modifier: Modi
     val scheme = DzhzTheme.colors
     val dark = LocalIsDarkTheme.current
     // 和格子同一个底色，浮起来时才像是它长大了
-    val fill = remember(color, dark, scheme.page) { deepened(lerp(scheme.page, color, 0.92f)) }
+    val fill = remember(color, dark, scheme.page) { deepened(lerp(scheme.page, color, 0.92f), WEEK_CONTRAST) }
     val shown = lines.filter { it.isNotBlank() }
     Column(modifier.width(300.dp)) {
         Column(
