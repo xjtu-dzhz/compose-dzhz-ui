@@ -77,6 +77,53 @@ bash demo-ohos/tools/build.sh                # 鸿蒙 ARM64，需要 Linux x64 �
 bash demo-ohos/tools/build.sh --simulator    # 鸿蒙 x86_64 模拟器，构建环境同上
 ```
 
+<details>
+<summary>Linux 没有 KVM 时，在无界面的 Android 模拟器里检查展示应用</summary>
+
+用 JDK 21 和 Android SDK。先装好项目要求的编译平台、Build Tools、Platform Tools、Emulator、命令行工具以及 Android 13 的 x86_64 默认系统镜像。以下命令使用专门的测试设备和空闲的 5554 端口。
+
+```bash
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+# 第一次创建，后续直接启动
+echo no | avdmanager create avd -n dzhz33 -k 'system-images;android-33;default;x86_64' --device pixel_2
+sed -i -E 's/^hw.lcd.width *=.*/hw.lcd.width=400/;s/^hw.lcd.height *=.*/hw.lcd.height=800/;s/^hw.lcd.density *=.*/hw.lcd.density=160/' \
+  "${ANDROID_AVD_HOME:-${ANDROID_USER_HOME:-$HOME/.android}/avd}/dzhz33.avd/config.ini"
+```
+
+在仓库根目录启动模拟器并安装应用。
+
+```bash
+ANDROID_I_WANT_MY_TCG=yes emulator @dzhz33 -accel off -gpu swiftshader \
+  -no-window -no-audio -no-snapshot -no-boot-anim -camera-back none -camera-front none \
+  -cores 1 -memory 2560 -feature -Vulkan -port 5554 -no-sim \
+  -qemu -icount shift=0,sleep=on &
+export ANDROID_SERIAL=emulator-5554
+./gradlew :demo-android:assembleDebug
+adb wait-for-device
+until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 5; done
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+until adb shell cmd activity get-started-user-state 0 | grep -q RUNNING_UNLOCKED; do sleep 5; done
+adb install -r demo-android/build/outputs/apk/debug/demo-android-debug.apk
+adb shell am start -n io.github.dzhz.ui.demo/.MainActivity
+```
+
+查看前台窗口，等 `MainActivity` 有焦点后取图。如果截图还是启动画面，稍等再取。检查完毕后用 `adb emu kill` 关闭这台模拟器。
+
+```bash
+adb shell dumpsys window | grep mCurrentFocus
+mkdir -p build
+adb exec-out screencap -p > build/demo-android.png
+```
+
+模拟器的 [CPU 软件模拟模式](https://developer.android.com/studio/run/emulator-commandline)没有官方支持。这里搭配 [SwiftShader](https://developer.android.com/studio/run/emulator-acceleration) 检查安装、交互和布局。`-qemu` 及其后的[虚拟时钟参数](https://www.qemu.org/docs/master/system/invocation.html)放在命令末尾。用 Emulator 37.3.10 实测冷启动约 10 分钟，ADB 连上后还要等系统就绪。系统服务可能超时或重启，可用 `adb logcat -b system -b crash` 查看出错的进程。
+
+此镜像走 Android 13 的兼容路径。要检查浮层玻璃光效，可将上述设备名 `dzhz33` 换成 `dzhz35`，镜像改为 `system-images;android-35;default;x86_64`。两台同时运行时要分别指定不同的偶数端口和对应的 `ANDROID_SERIAL`。
+
+实测 Android 15 上点击大字号确认按钮时，模拟器进程曾两次退出。把 `-gpu swiftshader` 换成 `-gpu lavapipe` 后，日志显示 OpenGL ES 走 ANGLE，点击和后续绘制都通过了检查。软件模拟时可能跳过很多帧，短按也可能超出系统长按阈值。逐帧比较动效用 `./gradlew :ui:jvmTest` 的虚拟时钟，帧耗时需要在真机上测。
+
+</details>
+
 鸿蒙模拟器的调试包在 `demo-ohos/build/simulator/`，ARM64 包在 `demo-ohos/build/artifacts/`。用 `hdc list targets` 找到已运行的 x86_64 模拟器，将下面的 `目标地址` 换成对应的地址。
 
 ```bash
