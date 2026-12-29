@@ -78,7 +78,6 @@ class GrowingBlocksTest {
                 val prefix = sample.take(end)
                 assertEquals(parseBlocks(prefix), parser.parse(prefix), prefix)
             }
-            assertEquals(parseBasicBlocks(sample, true), parseBlocks(sample))
         }
     }
 
@@ -93,6 +92,19 @@ class GrowingBlocksTest {
         }
     }
 
+    @Test fun separatorAfterTextStaysARuleOnEveryPlatform() {
+        val text = "说明\n---\n正文"
+        val expected = listOf(MdBlock.Para("说明"), MdBlock.Rule, MdBlock.Para("正文"))
+        for (math in listOf(true, false)) {
+            assertEquals(expected, parseBlocks(text, math))
+            val parser = GrowingBlocks(parseMath = math)
+            for (end in 1..text.length) {
+                val prefix = text.take(end)
+                assertEquals(parseBlocks(prefix, math), parser.parse(prefix))
+            }
+        }
+    }
+
     @Test fun listTasksAndFormulaKeepTheirBoundaries() {
         val sample = "- [x] 上车\n- [ ] 下车\n\n> 终点\n\n\\[x^2\\]"
         assertEquals(
@@ -102,5 +114,35 @@ class GrowingBlocksTest {
             ),
             parseBlocks(sample),
         )
+    }
+
+    @Test fun incrementalBoundariesMatchFullParseAcrossEdits() {
+        val fragments = listOf(
+            "普通行", "1. 序号", "- [x] 任务", "> 引用", ">", "| A | B |", "| --- | --- |",
+            "| 1 | 2 |", "", "  ", "\\[x", "y\\]", "# 标题", "~~~kt", "~~~~", "~~~text",
+            "## 二级", "😀", "\$\$z", "w\$\$", "---", "![图](https://example.org/a)",
+        )
+        val random = kotlin.random.Random(123)
+        for (math in listOf(false, true)) {
+            val parser = GrowingBlocks(math)
+            repeat(40) {
+                val text = List(12) { fragments.random(random) }.joinToString(if (it % 2 == 0) "\r\n" else "\n")
+                for (end in 0..text.length step 3) {
+                    val part = text.take(end)
+                    assertEquals(parseBlocks(part, math), parser.parse(part), part)
+                }
+                assertEquals(parseBlocks(text, math), parser.parse(text))
+                assertEquals(emptyList(), parser.parse(""))
+            }
+        }
+    }
+
+    @Test fun completedListItemsAreReusedWithoutChangingPreviousResults() {
+        val parser = GrowingBlocks(true)
+        val first = parser.parse("- A\n- B")
+        val second = parser.parse("- A\n- BC\n- D")
+        kotlin.test.assertSame(first.first(), second.first())
+        assertEquals(parseBlocks("- A\n- B"), first)
+        assertEquals(parseBlocks("- A\n- BC\n- D"), second)
     }
 }

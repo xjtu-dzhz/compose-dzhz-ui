@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.platform
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
 
@@ -28,3 +29,6 @@ expect fun ImageBitmap.toDisplayBitmap(): ImageBitmap
 
 /** 解码后位图缓存的内存预算（字节）。 */
 expect fun imageMemoryCacheBudgetBytes(): Int
+
+/** 当前窗口收到内存压力通知时，允许内容释放可重建的缓存。 */
+val LocalMemoryPressure = compositionLocalOf { false }

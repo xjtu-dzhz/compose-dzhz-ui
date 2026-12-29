@@ -18,6 +18,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.dzhz.ui.platform.LocalMemoryPressure
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -90,8 +92,7 @@ fun MarkdownText(
     /** 还在生成：新到的几个字先糊后清，已经在的不动。代码块、公式和表格不加。 */
     reveal: Boolean = false,
 ) {
-    val parser = remember(typesetMath) { GrowingBlocks(typesetMath) }
-    val blocks = remember(text, parser) { parser.parse(text) }
+    val blocks = rememberMarkdownBlocks(text, typesetMath) ?: return
     // 小字正文里标题不放大，只加粗
     val compact = bodyStyle.fontSize < DzhzTheme.type.body.fontSize
     // 文本停止变化后才排版公式，排版过就不再退回源码
@@ -122,7 +123,7 @@ fun MarkdownText(
     // 从没生成过的（历史消息）不排队
     val live = remember { booleanArrayOf(false) }.also { if (reveal) it[0] = true }[0]
     val queue = if (live) rememberRevealQueue(reveal, settledBlocks = remember { if (text.length <= RevealFromStart) 0 else blocks.size }) else null
-    Column(modifier) {
+    MarkdownColumn(modifier) {
         blocks.forEachIndexed { index, block ->
             // 块前留白按类型给：标题前空得多、同一列表里的项挨得紧（spacedBy 一刀切 4dp 时标题贴着上一段）
             if (index > 0) Spacer(Modifier.height(if (compact) 4.dp else blockGap(blocks[index - 1], block)))
@@ -204,6 +205,15 @@ fun MarkdownText(
                 is MdBlock.Image -> Box(whole) { MdImage(block.alt, block.url, images, linkColor, onClick = { linkHandler(block.url) }) }
             }
         }
+    }
+}
+
+@Composable
+private fun MarkdownColumn(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val density = LocalDensity.current
+    val cache = if (LocalMemoryPressure.current) null else remember(density.density, density.fontScale) { MarkdownCache() }
+    CompositionLocalProvider(LocalMarkdownCache provides cache) {
+        Column(modifier, content = content)
     }
 }
 
@@ -323,40 +333,68 @@ private fun String.openingFence(): String? {
 private fun String.closesFence(fence: String): Boolean =
     trim().let { line -> line.length >= fence.length && line.all { it == fence[0] } }
 
-/**
- * 一直在往后长的文字：前面写完的段落不重新解析，每次只解析最后一个空行以后的。
- * 空行一定是段落的边界，除非在代码块里。
- */
+/** 单个文档串行使用。只扫描新完成的行，改写或回退时丢弃旧进度。 */
 internal class GrowingBlocks(private val parseMath: Boolean) {
-    private var done = ""
-    private var doneBlocks = emptyList<MdBlock>()
+    private var previous = ""
+    private var committed = 0
+    private var scanned = 0
+    private var blocks = emptyList<MdBlock>()
+    private var fence: String? = null
+    private var language = ""
+    private var bodyStart = 0
 
     fun parse(text: String): List<MdBlock> {
-        if (!text.startsWith(done)) { done = ""; doneBlocks = emptyList() }
-        var cut = done.length
-        var at = cut
-        var fence: String? = null
+        if (!text.startsWith(previous)) {
+            committed = 0
+            scanned = 0
+            blocks = emptyList()
+            fence = null
+        }
+        previous = text
+        var cut = committed
         while (true) {
-            val end = text.indexOf('\n', at)
+            val end = text.indexOf('\n', scanned)
             if (end < 0) break
-            val line = text.substring(at, end).trim()
-            at = end + 1
-            // GFM 支持波浪线和更长的围栏。代码示例里的短围栏不能提前结束代码块。
+            val line = text.substring(scanned, end).trim()
+            val marker = fence
+            val opening = if (marker == null) line.openingFence() else null
             when {
-                fence != null -> if (line.closesFence(fence)) fence = null
-                line.isEmpty() -> cut = at
-                else -> fence = line.openingFence()
+                marker != null -> if (line.closesFence(marker)) {
+                    fence = null
+                    cut = end + 1
+                }
+                opening != null -> {
+                    cut = scanned
+                    fence = opening
+                    language = line.drop(opening.length).trim()
+                    bodyStart = end + 1
+                }
+                line.isEmpty() -> cut = end + 1
+                // 表格、引用和未闭合公式可能跨行，后续内容一起留到空行再提交。
+                scanned == cut && !line.startsWith('|') && !line.startsWith('>') &&
+                    (!parseMath || ("$$" !in line && "\\[" !in line)) -> cut = end + 1
             }
+            scanned = end + 1
         }
-        if (cut > done.length) {
-            doneBlocks = doneBlocks + parseBlocks(text.substring(done.length, cut), parseMath)
-            done = text.substring(0, cut)
+        if (cut > committed) {
+            blocks = blocks + parseBlocks(text.substring(committed, cut), parseMath)
+            committed = cut
         }
-        return doneBlocks + parseBlocks(text.substring(cut), parseMath)
+        val marker = fence
+        if (marker != null) {
+            // 当前最后一行可能暂时是闭合围栏，追加字符后又变回代码。
+            val end = if (text.substring(scanned).closesFence(marker)) scanned else text.length
+            val code = text.substring(bodyStart, end).replace("\r\n", "\n").trimEnd('\n')
+            return blocks + MdBlock.Code(code, language)
+        }
+        if (cut == text.length) return blocks
+        val tail = parseBlocks(text.substring(cut), parseMath)
+        return if (blocks.isEmpty()) tail else blocks + tail
     }
 }
 
-internal fun parseBasicBlocks(text: String, parseMath: Boolean): List<MdBlock> {
+internal fun parseBlocks(text: String, parseMath: Boolean = true): List<MdBlock> {
+    if (text.isBlank()) return emptyList()
     val out = ArrayList<MdBlock>()
     val lines = text.replace("\r\n", "\n").split("\n")
     var i = 0
@@ -364,6 +402,11 @@ internal fun parseBasicBlocks(text: String, parseMath: Boolean): List<MdBlock> {
         val raw = lines[i]
         val line = raw.trimStart()
         val indent = (raw.length - line.length) / 2
+        if (line.isEmpty()) {
+            i++
+            continue
+        }
+        val first = line.first()
         val fence = line.openingFence()
 
         // 表格：| 表头 | 行，下一行是 | --- | --- | 分隔
@@ -380,7 +423,7 @@ internal fun parseBasicBlocks(text: String, parseMath: Boolean): List<MdBlock> {
         }
 
         when {
-            imageLineRe.matches(line.trimEnd()) -> {
+            first == '!' && imageLineRe.matches(line.trimEnd()) -> {
                 val m = imageLineRe.find(line.trimEnd())!!
                 out.add(MdBlock.Image(m.groupValues[1], m.groupValues[2]))
             }
@@ -393,8 +436,8 @@ internal fun parseBasicBlocks(text: String, parseMath: Boolean): List<MdBlock> {
                 }
                 out.add(MdBlock.Code(sb.toString().trimEnd('\n'), language))
             }
-            ruleRe.matches(line) -> out.add(MdBlock.Rule)
-            headingRe.matches(line) -> {
+            first in "-*_" && ruleRe.matches(line) -> out.add(MdBlock.Rule)
+            first == '#' && headingRe.matches(line) -> {
                 val m = headingRe.find(line)!!
                 out.add(MdBlock.Heading(m.groupValues[1].length, m.groupValues[2]))
             }
@@ -404,18 +447,17 @@ internal fun parseBasicBlocks(text: String, parseMath: Boolean): List<MdBlock> {
                 while (i + 1 < lines.size && lines[i + 1].trimStart().startsWith(">")) quoted.add(lines[++i].trimStart())
                 out.add(MdBlock.Quote(quoted.joinToString("\n") { it.removePrefix(">").trim() }.trim('\n')))
             }
-            bulletRe.matches(line) -> {
+            first in "-*+" && bulletRe.matches(line) -> {
                 val t = bulletRe.find(line)!!.groupValues[1]
                 val task = taskRe.find(t)
                 if (task != null)
                     out.add(MdBlock.Task(task.groupValues[1].equals("x", true), task.groupValues[2], indent))
                 else out.add(MdBlock.Bullet(t, indent))
             }
-            numberedRe.matches(line) -> {
+            first.isDigit() && numberedRe.matches(line) -> {
                 val m = numberedRe.find(line)!!
                 out.add(MdBlock.Numbered(m.groupValues[1].toIntOrNull() ?: 1, m.groupValues[2], indent))
             }
-            line.isBlank() -> { /* 段间空行由 spacedBy 体现 */ }
             parseMath -> i = parseParaWithMath(lines, i, out)
             else -> out.add(MdBlock.Para(line.trimEnd()))
         }
@@ -433,7 +475,7 @@ private val inlineCodeRe = Regex("`[^`]*`")
 private fun parseParaWithMath(lines: List<String>, start: Int, out: MutableList<MdBlock>): Int {
     var i = start
     var rest = lines[i].trim()
-    if (rest.length > MAX_MATH_LINE) { out.add(MdBlock.Para(rest)); return i }
+    if (rest.length > MAX_MATH_LINE || ("$$" !in rest && "\\[" !in rest)) { out.add(MdBlock.Para(rest)); return i }
     while (true) {
         val code = inlineCodeRe.findAll(rest).map { it.range }.toList()
         val m = displayOpenRe.findAll(rest).firstOrNull { o -> code.none { o.range.first in it } }
@@ -531,7 +573,7 @@ internal fun inlineMarkdown(
     parseMath: Boolean = true,
     words: MarkdownWords = MarkdownWords(),
 ): AnnotatedString = buildAnnotatedString {
-    if (depth >= 16) { append(s); return@buildAnnotatedString }
+    if (depth >= 16 || s.none { it in "*_~[`$\\" }) { append(s); return@buildAnnotatedString }
     fun nested(text: String) = inlineMarkdown(text, linkColor, codeBg, errorColor, onLink, depth + 1, parseMath, words)
     var last = 0
     for (m in (if (!parseMath || s.length > MAX_MATH_LINE) inlineNoMathRe else inlineRe).findAll(s)) {
@@ -646,11 +688,17 @@ private fun MdText(
     val measurer = rememberLatexMeasurer(config)
     val dark = LocalIsDarkTheme.current
     val density = LocalDensity.current
+    // CPF 的占位符只捕获公式、颜色和尺寸，不保留创建它的测量器。
+    val cache = LocalMarkdownCache.current
     val content: Map<String, InlineTextContent> = remember(texes, measurer, config, density, dark, live) {
         if (!live) emptyMap() else texes.mapNotNull { tex ->
-            if (!texParses(tex)) null
-            else runCatching { measurer.inlineFormula(tex, config, dark, density) }.getOrNull()
-                ?.let { TEX_ID_PREFIX + tex to it }
+            fun measure(): InlineTextContent? {
+                if (!texParses(tex)) return null
+                return runCatching { measurer.inlineFormula(tex, config, dark, density) }.getOrNull()
+            }
+            val item = if (cache == null || !cacheInlineFormula) measure()
+            else cache.inline.getOrCompute(FormulaKey(tex, color, style.fontSize, dark), ::measure)
+            item?.let { TEX_ID_PREFIX + tex to it }
         }.toMap()
     }
     // 带行内公式的整段一起出现：公式不是字，没法逐个放
@@ -675,9 +723,18 @@ fun MathBlock(tex: String, raw: String = tex, color: Color = DzhzTheme.colors.in
     val config = remember(color, fontSize) { mathConfig(color, fontSize * 1.1f) }
     val measurer = rememberLatexMeasurer(config)
     val dark = LocalIsDarkTheme.current
-    val ok = remember(tex, measurer, dark, live) {
-        live && texParses(tex) &&
-            runCatching { measurer.measure(tex, config, dark) != null }.getOrDefault(false)
+    val cache = LocalMarkdownCache.current
+    val density = LocalDensity.current
+    val ok = remember(tex, measurer, config, density, dark, live) {
+        fun measure() = texParses(tex) && runCatching { measurer.measure(tex, config, dark) != null }.getOrDefault(false)
+        when {
+            !live || tex.length > MAX_TEX_LENGTH -> false
+            cache == null -> measure()
+            // 字体可能尚未就绪，只复用确认成功的测量结果。
+            else -> cache.displays.getOrCompute(FormulaKey(tex, color, fontSize, dark)) {
+                if (measure()) true else null
+            } == true
+        }
     }
     val scroll = rememberScrollState()
     if (ok) {
@@ -713,11 +770,11 @@ fun MathBlock(tex: String, raw: String = tex, color: Color = DzhzTheme.colors.in
 @Composable
 private fun MdImage(alt: String, url: String, images: MarkdownImageLoader, linkColor: Color, onClick: () -> Unit) {
     val words = LocalMarkdownWords.current
-    var bitmap by remember(url) { mutableStateOf(images.cached(url)) }
-    var failed by remember(url) { mutableStateOf(images.hasFailed(url)) }
+    var bitmap by remember(url, images) { mutableStateOf(images.cached(url)) }
+    var failed by remember(url, images) { mutableStateOf(images.hasFailed(url)) }
     // 外链图片点了才加载：网页、资料里藏的指令能让模型把数据拼进图片地址，自动加载就等于自动发出去
-    var allowed by remember(url) { mutableStateOf(bitmap != null) }
-    LaunchedEffect(url, allowed) {
+    var allowed by remember(url, images) { mutableStateOf(bitmap != null) }
+    LaunchedEffect(url, images, allowed) {
         if (allowed && bitmap == null && !failed) {
             bitmap = images.load(url)
             failed = bitmap == null

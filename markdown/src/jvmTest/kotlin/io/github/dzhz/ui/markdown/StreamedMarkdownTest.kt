@@ -44,6 +44,31 @@ class StreamedMarkdownTest {
         } finally { streamed.close(); plain.close() }
     }
 
+    @Test fun replacedDocumentNeverShowsAnUnrelatedBackgroundResult() {
+        val text = mutableStateOf("开头")
+        var shown: List<MdBlock>? = null
+        val page = scene {
+            val blocks = rememberMarkdownBlocks(text.value, true)
+            androidx.compose.runtime.SideEffect { shown = blocks }
+        }
+        try {
+            page.render(0L).close()
+            val first = "开头" + "旧".repeat(5000)
+            text.value = first
+            page.render(16_000_000L).close()
+            val replacement = "新文档".repeat(2000)
+            text.value = replacement
+            val expected = parseBlocks(replacement)
+            for (frame in 2..250) {
+                page.render(frame * 16_000_000L).close()
+                if (shown == expected) return
+                kotlin.test.assertNull(shown)
+                Thread.sleep(4)
+            }
+            kotlin.test.fail("未收到最新文档")
+        } finally { page.close() }
+    }
+
     private fun scene(content: @androidx.compose.runtime.Composable () -> Unit) = ImageComposeScene(360, 420, Density(1f)) {
         DzhzTheme(dark = false) {
             Column(Modifier.fillMaxSize().background(Color.White).padding(30.dp)) { content() }

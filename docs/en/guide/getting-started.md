@@ -233,12 +233,10 @@ The sample resolves the following KLIBs from the CPF Maven repository. Gradle se
 
 | Module | Use |
 | --- | --- |
-| `org.jetbrains:markdown:0.7.7-0.1.0` | Parse GFM blocks including headings, fences and tables |
-| `org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.0-0.1.0` | Store parsed blocks in a persistent list |
 | `io.github.huarangmeng:latex-renderer:1.4.7-0.1.0` | Parse, measure and lay out formulas |
 | `dev.snipme:highlights:1.1.0-0.1.0-01` | Highlight code blocks |
 
-When including `markdown/src/commonMain/kotlin`, exclude `DefaultMarkdownBackend.kt` and add `markdown/src/ohosMain/kotlin` to the same source set. Compose handles inline styles, links, images and streaming updates. The HarmonyOS adapter converts the measured formula size to a placeholder using the current window density.
+When including `markdown/src/commonMain/kotlin`, exclude `DefaultMarkdownBackend.kt` and add `markdown/src/ohosMain/kotlin` to the same source set. HarmonyOS uses the same local Markdown parser and streaming logic as the other platforms. The HarmonyOS adapter converts the measured formula size to a placeholder using the current window density.
 
 The link task calls `copyLatexFonts` to extract the renderer resources for the same version and architecture. The packaging script copies `composeResources` into `resources/rawfile` and checks the paths and contents of all 21 fonts. Review those checks when upgrading the renderer.
 

@@ -15,7 +15,7 @@ Skia，见 Skia.txt。随它带的组件：
   This software is based in part on the work of the Independent JPEG Group.
 
 由 CPF-KMP-CMP 发布的鸿蒙依赖，坐标见 demo-ohos/client/build.gradle.kts
-  JetBrains Markdown、kotlinx-collections-immutable、Highlights（Apache-2.0）
+  Highlights（Apache-2.0）
   huarangmeng/latex 与 KaTeX 字体（MIT，见 LaTeX.txt 和 KaTeX.txt）
   Latin Modern Math 字体（见 GUST-FONT-LICENSE.txt 和 README-Latin-Modern-Math.txt）
 

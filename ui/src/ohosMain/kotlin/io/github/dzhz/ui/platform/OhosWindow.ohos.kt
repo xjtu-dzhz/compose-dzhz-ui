@@ -115,9 +115,12 @@ data class OhosWindowEnvironment(
     val onPrivacyProtectionChanged: ((OhosPrivacyStatus) -> Unit)? = null,
 )
 
+private var memoryPressure by mutableStateOf(false)
+
 /** 在宿主 UI 线程收到内存警告时调用，窗口回到前台时传 false。 */
 fun setOhosLowMemory(low: Boolean) {
     skiaLowMemory = low
+    memoryPressure = low
     if (low) clearWallpaperCaches()
 }
 
@@ -194,6 +197,7 @@ fun ProvideOhosWindow(
     // 宿主请求整窗保护时，未获确认前不挂载内容，包括可能创建独立窗口的弹层。
     if (!privacy.canShowWindow) return
     CompositionLocalProvider(
+        LocalMemoryPressure provides memoryPressure,
         LocalSkikoWindow provides window,
         LocalOhosWindowId provides windowId,
         LocalPrivacyRequests provides privacy,

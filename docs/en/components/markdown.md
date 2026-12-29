@@ -33,19 +33,14 @@ Links may use `http`, `https`, `mailto`, `tel` or a relative address. Anything e
 
 ## Images
 
-An `https` image on a line of its own is displayed. A `MarkdownImageLoader` downloads and caches it.
+For an `https` image on its own line, provide a target width in pixels and a suspending function that returns encoded bytes. The host checks URLs and redirects, limits response sizes and handles network access. Use a stable fetch function per account and data source.
 
 ```kotlin
-class NoteImages(private val http: ImageClient) : MarkdownImageLoader {
-    private val memory = mutableMapOf<String, ImageBitmap>()
-    private val failed = mutableSetOf<String>()
-
-    override fun cached(url: String) = memory[url]
-    override fun hasFailed(url: String) = url in failed
-    override suspend fun load(url: String): ImageBitmap? =
-        http.fetch(url)?.also { memory[url] = it } ?: null.also { failed += url }
-}
+val images = rememberMarkdownImageLoader(widthPx, fetchBytes)
+MarkdownText(text, color, images = images, onLink = onLink)
 ```
+
+The loader decodes off the UI thread. On HarmonyOS, eligible large JPEG files use Image Kit for downsampling. A memory warning clears the decoded image cache and pauses caching. You can also implement `MarkdownImageLoader` to reuse your own image pipeline.
 
 An image that `cached` does not return is never downloaded automatically. Its description and site name are shown first, and `load` runs when the user taps them, so an image address in the text cannot send a request without the user knowing. Return `null` from `load` on failure. Tapping a displayed image passes its address to `onLink`.
 
@@ -58,6 +53,8 @@ Pass all the text received so far each time, and set `reveal = true` while it is
 ```kotlin
 MarkdownText(answer.text, color, reveal = answer.generating)
 ```
+
+On HarmonyOS, documents of 4,096 or more UTF-16 code units use a background block parser. While appending, the last completed prefix can stay visible. Replacing the source discards unrelated results. Each document has bounded caches for formula measurements and syntax highlighting.
 
 Formulas are typeset once the text has been still for 0.6 seconds. Until then their source is shown.
 
