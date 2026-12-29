@@ -4,6 +4,7 @@ import androidx.compose.ui.util.trace
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shader
@@ -29,6 +32,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.DrawTransform
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -89,6 +93,18 @@ private const val CAPTURE_FOLLOW_UP_MS = 450L
 class WallpaperGlass {
     /** 背景层的坐标（`onGloballyPositioned` 回填）。 */
     var coordinates: LayoutCoordinates? = null
+        set(value) {
+            field = value
+            // 同一个坐标对象会被重新测量，单独记住上一次的尺寸。裁切已变，不能再贴旧图。
+            val size = value?.size ?: IntSize.Zero
+            if (size != sourceSize) {
+                sourceSize = size
+                clear()
+            }
+        }
+
+    internal var sourceSize by mutableStateOf(IntSize.Zero)
+        private set
 
     /** 模糊快照（按背景层像素对齐，分辨率为 [FROST_SCALE] 倍）。 */
     var frostImage: ImageBitmap? by mutableStateOf(null)
@@ -138,25 +154,42 @@ private fun LayoutCoordinates.mappingTo(card: LayoutCoordinates): GlassMapping? 
     val h = card.size.height.toFloat()
     if (w <= 0f || h <= 0f) return null
     return runCatching {
-        val p0 = localPositionOf(card, Offset.Zero)
-        val p1 = localPositionOf(card, Offset(w, h))
-        GlassMapping(p0, Offset((p1.x - p0.x) / w, (p1.y - p0.y) / h))
+        val origin = localPositionOf(card, Offset.Zero)
+        val x = (localPositionOf(card, Offset(w, 0f)) - origin) / w
+        val y = (localPositionOf(card, Offset(0f, h)) - origin) / h
+        if (!origin.isFinite || !x.isFinite || !y.isFinite || abs(x.x * y.y - x.y * y.x) < 1e-6f) return null
+        GlassMapping(origin, x, y)
     }.getOrNull()
 }
 
-/** 卡片本地 (x, y) 对应背景像素 `origin + (x, y) × axis`；axis 吸收了卡片所在图层的缩放（按压、编辑态收一圈）。 */
-internal data class GlassMapping(val origin: Offset, val axis: Offset) {
+/** 卡片本地 (x, y) 对应背景像素 origin + x × xAxis + y × yAxis，包含按压缩放和让位旋转。 */
+internal data class GlassMapping(val origin: Offset, val xAxis: Offset, val yAxis: Offset) {
     fun movedFrom(other: GlassMapping?): Boolean =
         other == null ||
             abs(origin.x - other.origin.x) > 0.25f || abs(origin.y - other.origin.y) > 0.25f ||
-            abs(axis.x - other.axis.x) > 0.0005f || abs(axis.y - other.axis.y) > 0.0005f
+            (xAxis - other.xAxis).getDistanceSquared() > 0.0005f * 0.0005f ||
+            (yAxis - other.yAxis).getDistanceSquared() > 0.0005f * 0.0005f
+
+    /** 背景相对原点的像素 → 卡片本地。常规滚动只需平移，按压只加缩放。 */
+    fun undoAxes(transform: DrawTransform) {
+        if (xAxis.y == 0f && yAxis.x == 0f) {
+            if (xAxis.x != 1f || yAxis.y != 1f) transform.scale(1f / xAxis.x, 1f / yAxis.y, Offset.Zero)
+            return
+        }
+        val det = xAxis.x * yAxis.y - yAxis.x * xAxis.y
+        transform.transform(Matrix().apply {
+            this[0, 0] = yAxis.y / det
+            this[0, 1] = -xAxis.y / det
+            this[1, 0] = -yAxis.x / det
+            this[1, 1] = xAxis.x / det
+        })
+    }
 }
 
 /** 柔光卡用：把模糊快照里属于这张卡的那一块画上来（调用方负责裁成圆角）。 */
 internal fun DrawScope.drawFrost(image: ImageBitmap, map: GlassMapping) {
     withTransform({
-        // 背景像素 q → 本地 (q − origin) / axis
-        scale(1f / map.axis.x, 1f / map.axis.y, pivot = Offset.Zero)
+        map.undoAxes(this)
         translate(-map.origin.x, -map.origin.y)
     }) {
         drawImage(
@@ -194,15 +227,18 @@ class GlassFront internal constructor(
     /** 把属于这张卡的那一块画上来，调用方已经裁好圆角。 */
     internal fun DrawScope.drawFront(map: GlassMapping, card: LayoutCoordinates?) {
         // 图的下沿已经滚过卡片顶上了
-        if (map.origin.y >= fadeEnd) return
+        if (map.origin.y + minOf(0f, map.xAxis.y * size.width) + minOf(0f, map.yAxis.y * size.height) >= fadeEnd) return
         val keep = alpha().coerceIn(0f, 1f)
         if (keep <= 0f) return
         val bounds = Rect(Offset.Zero, size)
         drawContext.canvas.saveLayer(bounds, Paint().apply { this.alpha = keep })
         val image = still?.frostImage
-        if (image != null) drawFrost(image, map) else if (live != null) with(live) { drawBehind(card) }
-        // 图的像素 q → 本地 (q − origin) / axis
-        drawRect(heroFadeMask((fadeStart - map.origin.y) / map.axis.y, (fadeEnd - map.origin.y) / map.axis.y), blendMode = BlendMode.DstIn)
+        if (image != null) drawFrost(image, map)
+        else if (live != null) withTransform({ map.undoAxes(this) }) { with(live) { drawBehind(card) } }
+        // 蒙版的渐变也沿背景的竖直方向。卡片转动时，图的等高线在本地坐标里倾斜。
+        val normal = Offset(map.xAxis.y, map.yAxis.y)
+        val unit = normal / normal.getDistanceSquared()
+        drawRect(heroFadeMask(unit * (fadeStart - map.origin.y), unit * (fadeEnd - map.origin.y)), blendMode = BlendMode.DstIn)
         drawContext.canvas.restore()
     }
 }
@@ -220,21 +256,25 @@ fun rememberWallpaperGlass(
     enabled: Boolean,
     frostRadius: Dp,
 ): WallpaperGlass {
-    val glass = remember { WallpaperGlass() }
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
+    val glass = remember(backgroundLayer, frostRadius, density, direction) { WallpaperGlass() }
+    val sourceSize = glass.sourceSize
     val frostLayer = rememberGraphicsLayer()
-    LaunchedEffect(glass, backgroundLayer, enabled, frostRadius, density, direction) {
+    // 尺寸改变时取消旧的退避和补抓等待，等新尺寸稳定后再抓。
+    LaunchedEffect(glass, enabled, sourceSize) {
         if (!enabled) {
             glass.clear()
             return@LaunchedEffect
         }
+        if (sourceSize != IntSize.Zero) glass.markDirty()
         // 上一次发布的画面的指纹：抓到的和它一样就不再发布
         var published = 0
         /** 抓一次；画面和上次发布的不一样才发布，返回有没有变。 */
         suspend fun capture(): Boolean {
             val clear = runCatching { backgroundLayer.toImageBitmap() }.getOrNull() ?: return false
-            if (clear.width <= 0 || clear.height <= 0) return false
+            if (clear.width <= 0 || clear.height <= 0 || glass.sourceSize != sourceSize) return false
+            if (sourceSize != IntSize.Zero && sourceSize != IntSize(clear.width, clear.height)) return false
             val small = IntSize(
                 max(1, (clear.width * FROST_SCALE).roundToInt()),
                 max(1, (clear.height * FROST_SCALE).roundToInt()),
@@ -245,6 +285,8 @@ fun rememberWallpaperGlass(
                 drawImage(clear, dstSize = small, filterQuality = FilterQuality.Low)
             }
             val frost = runCatching { frostLayer.toImageBitmap() }.getOrNull() ?: return false
+            // 导出图层时可能挂起，回来时窗口已经换了尺寸。
+            if (glass.sourceSize != sourceSize) return false
             // 缩小后的那张读回来算指纹（很小，读一次不贵）：背景层被重录不等于画面变了，
             // 一样的画面再发布一遍只会让所有读它的地方白重画，重画又可能再触发重录
             val pixels = runCatching { frost.toPixelMap() }.getOrNull()
@@ -333,7 +375,13 @@ internal class GlassProgram(val shader: RuntimeShader) {
  * [tint] 是卡面铺的那层白（预乘后在着色器里叠），[rimAlpha] 是轮廓高光的强度。
  */
 fun Modifier.liquidGlass(glass: WallpaperGlass, radius: Dp, tint: Color, rimAlpha: Float, front: GlassFront? = null): Modifier =
-    this then LiquidGlassElement(glass, radius, tint, rimAlpha, front)
+    liquidGlass(glass, radius, tint, rimAlpha, front, preview = null)
+
+/** 快照到齐时从现糊的背景层逐渐过渡到折射。整板共用一次动效，停稳后卸掉背景层。 */
+internal class GlassPreview(val live: GlassLayer, val progress: State<Float>)
+
+internal fun Modifier.liquidGlass(glass: WallpaperGlass, radius: Dp, tint: Color, rimAlpha: Float, front: GlassFront?, preview: GlassPreview?): Modifier =
+    this then LiquidGlassElement(glass, radius, tint, rimAlpha, front, preview)
 
 private data class LiquidGlassElement(
     val glass: WallpaperGlass,
@@ -341,11 +389,14 @@ private data class LiquidGlassElement(
     val tint: Color,
     val rimAlpha: Float,
     val front: GlassFront?,
+    val preview: GlassPreview?,
 ) : ModifierNodeElement<LiquidGlassNode>() {
-    override fun create() = LiquidGlassNode(glass, radius, tint, rimAlpha, front)
+    override fun create() = LiquidGlassNode(glass, radius, tint, rimAlpha, front, preview)
 
     override fun update(node: LiquidGlassNode) {
+        if (node.glass !== glass) node.mapping = null
         node.glass = glass
+        node.preview = preview
         node.radius = radius
         node.tint = tint
         node.rimAlpha = rimAlpha
@@ -360,6 +411,7 @@ private class LiquidGlassNode(
     var tint: Color,
     var rimAlpha: Float,
     var front: GlassFront?,
+    var preview: GlassPreview?,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
 
     var mapping: GlassMapping? = null
@@ -381,7 +433,25 @@ private class LiquidGlassNode(
         val r = radius.toPx().coerceAtMost(size.minDimension / 2f)
         // 第一次画时位置回调可能还没来（或背景层的坐标晚一步）：现算一次
         val map = mapping ?: glass.mappingOf(requireLayoutCoordinates())?.also { mapping = it }
-        val program = WallpaperGlassShader.obtain()
+        val program = if (frost != null) WallpaperGlassShader.obtain() else null
+        val before = preview
+        val amount = if (frost == null || program == null) 0f else before?.progress?.value ?: 1f
+        if (before != null && map != null && amount < 1f) {
+            val card = requireLayoutCoordinates()
+            val mask = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(r))) }
+            clipPath(mask) {
+                withTransform({ map.undoAxes(this) }) { with(before.live) { drawBehind(card) } }
+                front?.let { layer ->
+                    val over = frontMapping ?: layer.mappingOf(card)
+                    if (over != null) with(layer) { drawFront(over, card) }
+                }
+                drawRect(tint)
+            }
+            if (amount == 0f) {
+                drawContent()
+                return
+            }
+        }
         if (frost == null || map == null || program == null) {
             // 快照还没到的那几帧：先铺一层更浓的白，别透出没糊的壁纸
             drawRoundRect(tint.copy(alpha = (tint.alpha * 1.8f).coerceAtMost(0.9f)), cornerRadius = CornerRadius(r))
@@ -398,12 +468,12 @@ private class LiquidGlassNode(
             program.bind {
                 set("frontAlpha", if (aheadMap == null) 0f else ahead!!.alpha().coerceIn(0f, 1f))
                 set("frontOrigin", aheadMap?.origin?.x ?: 0f, aheadMap?.origin?.y ?: 0f)
-                set("frontAxis", aheadMap?.axis?.x ?: 1f, aheadMap?.axis?.y ?: 1f)
+                set("frontAxes", aheadMap?.xAxis?.x ?: 1f, aheadMap?.xAxis?.y ?: 0f, aheadMap?.yAxis?.x ?: 0f, aheadMap?.yAxis?.y ?: 1f)
                 set("frontFade", ahead?.fadeStart ?: 0f, ahead?.fadeEnd ?: 1f)
                 set("size", size.width, size.height)
                 set("cornerRadius", r)
                 set("origin", map.origin.x, map.origin.y)
-                set("axis", map.axis.x, map.axis.y)
+                set("axes", map.xAxis.x, map.xAxis.y, map.yAxis.x, map.yAxis.y)
                 set("frostScale", FROST_SCALE)
                 set("refractionHeight", REFRACTION_HEIGHT.toPx().coerceAtMost(r.coerceAtLeast(1f)))
                 set("refractionAmount", -REFRACTION_AMOUNT.toPx())
@@ -414,7 +484,7 @@ private class LiquidGlassNode(
                 set("rimAlpha", rimAlpha)
                 set("rimWidth", RIM_WIDTH.toPx())
             }
-            drawRoundRect(ShaderBrush(program.shader.asComposeShader()), cornerRadius = CornerRadius(r))
+            drawRoundRect(ShaderBrush(program.shader.asComposeShader()), cornerRadius = CornerRadius(r), alpha = amount)
         }
         drawContent()
     }
@@ -440,7 +510,7 @@ val LiquidGlassBlur = 4.dp
 fun liquidGlassFill(dark: Boolean): Color = Color.White.copy(alpha = if (dark) 0.04f else 0.14f)
 
 /**
- * 玻璃着色器。本地坐标 c 对应背景像素 `origin + c × axis`。
+ * 玻璃着色器。本地坐标映射见 [GlassMapping]。
  * - 折射带以外：模糊快照；
  * - 折射带里：按圆角矩形法线混入指向中心的方向往里取（边缘把背景扭弯），带轻微色散；
  * - 提饱和度、叠卡面那层白，最后加一道细高光（左上、右下两角最亮）。
@@ -451,12 +521,12 @@ uniform shader frost;
 uniform shader front;
 uniform float frontAlpha;
 uniform float2 frontOrigin;
-uniform float2 frontAxis;
+uniform float4 frontAxes;
 uniform float2 frontFade;
 uniform float2 size;
 uniform float cornerRadius;
 uniform float2 origin;
-uniform float2 axis;
+uniform float4 axes;
 uniform float frostScale;
 uniform float refractionHeight;
 uniform float refractionAmount;
@@ -486,7 +556,7 @@ float circleMap(float x) {
 }
 
 float2 bg(float2 c) {
-    return origin + c * axis;
+    return origin + c.x * axes.xy + c.y * axes.zw;
 }
 
 // 和 heroFadeMask 的几个停靠点一致
@@ -500,7 +570,7 @@ float frontKeep(float y) {
 half4 frostAt(float2 c) {
     half4 back = frost.eval(bg(c) * frostScale);
     if (frontAlpha <= 0.0) return back;
-    float2 q = frontOrigin + c * frontAxis;
+    float2 q = frontOrigin + c.x * frontAxes.xy + c.y * frontAxes.zw;
     half4 over = front.eval(q * frostScale) * half(frontAlpha * frontKeep(q.y));
     return over + back * (1.0 - over.a);
 }
@@ -616,7 +686,7 @@ fun Modifier.softGlass(
                         val map = mapping[0] ?: coords[0]?.let { glass?.mappingOf(it) }?.also { mapping[0] = it }
                         clipPath(requireNotNull(clip)) {
                             if (image != null && map != null) drawFrost(image, map)
-                            else if (frost != null) with(frost) { drawBehind(coords[0]) }
+                            else if (frost != null) withTransform({ map?.undoAxes(this) }) { with(frost) { drawBehind(coords[0]) } }
                             val over = front?.takeIf { it.ready }?.let { f -> ahead[0] ?: coords[0]?.let(f::mappingOf)?.also { ahead[0] = it } }
                             if (over != null) with(front) { drawFront(over, coords[0]) }
                         }
