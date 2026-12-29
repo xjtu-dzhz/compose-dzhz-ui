@@ -98,7 +98,7 @@ internal fun BoardCard(
         remember(colors.page, tintColor) { lightCardGround(colors.page, tintColor) }
     } else null
     val ink = remember(colors.ink, ground) {
-        if (ground == null) colors.ink else readableCardText(colors.ink, ground)
+        if (ground == null) colors.ink else readableCardText(colors.ink, ground, fillAlpha = DetailFillAlpha)
     }
     val muted = remember(colors.muted, ink, ground) {
         if (ground == null) colors.muted
@@ -107,7 +107,7 @@ internal fun BoardCard(
     // 画面有自己的底色，分类色压上去看不清：小标题改用次要字色
     val label = if (face.scene != null) LocalSkinTone.current?.summaryOnScene ?: muted else face.colors.label(dark)
     val iconColor = remember(label, ground) {
-        if (ground == null) label else readableCardText(label, ground, badge = true)
+        if (ground == null) label else readableCardText(label, ground, fillAlpha = EntryBadgeAlpha)
     }
     val liquid = look.liquid
     val glassFrame = rememberTileGlassFrame(look, cornerRadius)
@@ -126,8 +126,8 @@ internal fun BoardCard(
         CardTone.ACCENT -> face.colors.tint(dark)
         CardTone.NORMAL, CardTone.MUTED -> ink
     }
-    val statColor = remember(statInk, ground) {
-        if (ground == null) statInk else readableCardText(statInk, ground)
+    val statColor = remember(statInk, ink, ground) {
+        if (ground == null || statInk == ink) statInk else readableCardText(statInk, ground)
     }
     val input = TileFaceInput(stat, lines, onLine, figure, statColor, ink, muted, iconColor)
 

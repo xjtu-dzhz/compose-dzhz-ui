@@ -59,10 +59,15 @@ internal fun lightCardGround(page: Color, tint: Color): Color {
     return tint.copy(alpha = spec.watermarkAlpha).compositeOver(bottom)
 }
 
-internal fun readableCardText(color: Color, ground: Color, badge: Boolean = false): Color {
+/** 明细、徽章用字色自身铺底。每次调整字色时一起更新底色，确保两处都能读清。 */
+internal fun readableCardText(color: Color, ground: Color, fillAlpha: Float = 0f): Color {
+    fun passes(candidate: Color, base: Color): Boolean {
+        val text = if (candidate.alpha == 1f) candidate else candidate.compositeOver(base)
+        return contrast(text, base) >= 4.55f
+    }
     fun readable(candidate: Color): Boolean {
-        val base = if (badge) candidate.copy(alpha = EntryBadgeAlpha).compositeOver(ground) else ground
-        return contrast(candidate.compositeOver(base), base) >= 4.55f
+        if (!passes(candidate, ground)) return false
+        return fillAlpha == 0f || passes(candidate, candidate.copy(alpha = fillAlpha).compositeOver(ground))
     }
     if (readable(color)) return color
     // 向黑色收敛，尽量保留原来的分类色。
