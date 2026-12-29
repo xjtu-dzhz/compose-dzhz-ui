@@ -39,27 +39,30 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
     val transition = ExpandOrigins.contentTransition.value ?: return
     // 换手放在帧开头（帧回调里，绘制之前）：导航库在绘制阶段报的结束只记了一笔，这里下一帧才切 ending，
     // 原卡「放出来」和叠加层「不画」在同一帧的绘制里同时生效，中间没有空帧。之后再盖两帧才撤
-    LaunchedEffect(transition) {
+    LaunchedEffect(transition.motion) {
+        // 展开中途换向会换一份 ContentTransition，但仍是同一根弹簧。沿用帧循环，避免重新等首帧。
+        var live: ExpandOrigins.ContentTransition
         // 第一帧只组合、摆位不画，下一帧开头才和原卡换手（见 ContentTransition.overlayReady）
-        androidx.compose.runtime.withFrameNanos { }
-        transition.overlayReady = true
         var tail = 0
         while (true) {
             // 弹簧只在这里推：帧开头、绘制之前，时间用这一帧的。导航库收尾之后（卡面还在落位回弹）也是这里接着推
-            transition.advance(androidx.compose.runtime.withFrameNanos { it })
-            if (transition.lost) break
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            live = ExpandOrigins.contentTransition.value?.takeIf { it.motion === transition.motion } ?: return@LaunchedEffect
+            live.overlayReady = true
+            live.advance(now)
+            if (live.lost) break
             // 导航库不报转场结束，收尾动画每帧都会上报：连着几帧没人报，就是没人会来收尾的残留。
             // 手势按着不动时没人上报是正常的，但久到离谱也照样收掉，不让卡面一直盖在页面上
-            val idle = ++transition.framesSinceReport > STALE_FRAMES
-            val over = transition.endRequested ||
-                (idle && (!transition.held || transition.framesSinceReport > HELD_STALE_FRAMES))
+            val idle = ++live.framesSinceReport > STALE_FRAMES
+            val over = live.endRequested ||
+                (idle && (!live.held || live.framesSinceReport > HELD_STALE_FRAMES))
             // 返回要等卡面停稳再和原卡换手，最多等 [TAIL_FRAMES] 帧
-            if (over && (!transition.popping || !transition.moving || ++tail > TAIL_FRAMES)) break
+            if (over && (!live.popping || !live.moving || ++tail > TAIL_FRAMES)) break
         }
-        transition.ending = true
+        live.ending = true
         androidx.compose.runtime.withFrameNanos { }
         androidx.compose.runtime.withFrameNanos { }
-        ExpandOrigins.finishContent(transition)
+        ExpandOrigins.finishContent(live)
     }
     val origin = transition.origin
     val snapshot = origin.snapshot ?: return

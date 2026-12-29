@@ -1,0 +1,119 @@
+package io.github.dzhz.ui.nav
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import io.github.dzhz.ui.board.BoardGroup
+import io.github.dzhz.ui.board.BoardLayout
+import io.github.dzhz.ui.board.BoardLook
+import io.github.dzhz.ui.board.BoardScaffold
+import io.github.dzhz.ui.board.BoardTile
+import io.github.dzhz.ui.board.CardColors
+import io.github.dzhz.ui.board.CardFace
+import io.github.dzhz.ui.board.rememberBoard
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.input.InputProfile
+import io.github.dzhz.ui.input.InputScene
+import kotlin.math.abs
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import top.yukonga.miuix.kmp.nav.core.navBackStackOf
+
+class BoardExpandTest {
+    private val stack = navBackStackOf(TestPage.Main)
+
+    @AfterTest fun reset() = ExpandOrigins.clear()
+
+    private fun board(w: Float, h: Float, test: InputScene.() -> Unit) {
+        val page = TestPage.Library
+        val tile = BoardTile("tile", page.id, 0f, 0f, w, h)
+        val layout = BoardLayout(listOf(BoardGroup("main", tiles = listOf(tile))))
+        val face = CardFace(page.id, SoftIcons.Add.outline, "图书馆", colors = CardColors.of(Color.Blue), onClick = {
+            ExpandOrigins.onPush(page, aboveRoot = true)
+            stack.add(page)
+        })
+        InputScene.run(InputProfile.Touch, {
+            PageHost(stack, {}) { expand ->
+                rootPage<TestPage.Main>(stack) {
+                    BoardScaffold(rememberBoard(layout, {}), mapOf(page.id to face), BoardLook(),
+                        // 红色只在原卡上，叠加层接手后就消失。
+                        overlay = { _, _, _, _ -> Box(Modifier.fillMaxSize().background(Color.Red)) })
+                }
+                page<TestPage.Library>(expand(TestPage.Library::class)) {
+                    Box(Modifier.fillMaxSize().background(Color.Green))
+                }
+            }
+        }) { advance(900); test() }
+    }
+
+    @Test fun pressedTileDoesNotGrowBackBeforeHandoff() = board(2f, 2f) {
+        fun height(): Int {
+            val pixels = framePixels()
+            return (0 until 800).count { y ->
+                val i = (400 * y + 100) * 4
+                (pixels[i + 2].toInt() and 255) > 160 && (pixels[i + 1].toInt() and 255) < 60
+            }
+        }
+        val rest = height()
+        val at = Offset(100f, 90f)
+        touchDown(at)
+        advance(208)
+        val pressed = height()
+        assertTrue(pressed in 1..rest - 3, "原高 $rest，按下 $pressed")
+        touchUp(at)
+        val heights = List(6) { height() }.takeWhile { it > 0 }
+        assertTrue(heights.isNotEmpty() && heights.all { abs(it - pressed) <= 1 }, "松手 $pressed，交接 $heights")
+        advance(900)
+        stack.removeAt(stack.lastIndex)
+        advance(1300)
+        assertEquals(rest, height())
+    }
+
+    @Test fun reversingDoesNotRestartTheOverlayClock() = board(2f, 2f) {
+        val at = Offset(100f, 90f)
+        touchDown(at); advance(96); touchUp(at)
+        repeat(8) { frame() }
+        val opening = assertNotNull(ExpandOrigins.contentTransition.value)
+        assertTrue(opening.overlayReady && !opening.popping)
+        stack.removeAt(stack.lastIndex)
+        var reversed = false
+        var previous = opening.window
+        repeat(8) {
+            frame()
+            val live = assertNotNull(ExpandOrigins.contentTransition.value)
+            assertTrue(live.motion === opening.motion)
+            assertTrue(live.window != previous, "换向后第 ${it + 1} 帧停在 $previous")
+            if (live.popping) reversed = true
+            previous = live.window
+        }
+        assertTrue(reversed)
+    }
+
+    @Test fun wideTileCrossfadesOnReturnToTheLiveBoard() = board(4f, 1f) {
+        val at = Offset(200f, 50f)
+        touchDown(at); touchUp(at)
+        advance(1000)
+        assertEquals(2, stack.size)
+        stack.removeAt(stack.lastIndex)
+        var previous = 0f
+        var blended = 0
+        repeat(45) {
+            frame()
+            val t = ExpandOrigins.contentTransition.value ?: return@repeat
+            if (!t.popping) return@repeat
+            assertNotNull(t.origin.source)
+            val alpha = CardZoom.veilAlpha(t.grown, popping = true)
+            assertTrue(abs(alpha - previous) < 0.65f, "卡面突变 $previous → $alpha，窗口 ${t.window}")
+            if (alpha in 0.01f..0.99f) blended++
+            previous = alpha
+        }
+        assertTrue(blended >= 2)
+        assertEquals(1f, previous)
+    }
+}

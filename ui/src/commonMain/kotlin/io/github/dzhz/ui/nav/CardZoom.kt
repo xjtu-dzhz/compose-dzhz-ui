@@ -87,6 +87,7 @@ class CardMotion(start: Rect) {
     // 这一程出发时离目标多远（带方向）：算弧线抬多高、哪一侧算冲过头
     private var spanX = 0f
     private var spanY = 0f
+    private var lift = 0f
     private var sideW = 0f
     private var sideH = 0f
     private var spanW = 0f
@@ -112,24 +113,18 @@ class CardMotion(start: Rect) {
                 height = target.height + capped(h - target.height, -sideH, target.height * POP_SQUASH)
             }
             // 纵向走到半程时抬得最高，两端落回直线
-            if (abs(spanY) > 1f) {
+            if (lift > 0f) {
                 val along = (1f - (cy - target.center.y) / spanY).coerceIn(0f, 1f)
-                y -= abs(spanX) * ARC * 4f * along * (1f - along)
+                y -= lift * 4f * along * (1f - along)
             }
             return Rect(x - width / 2f, y - height / 2f, x + width / 2f, y + height / 2f)
         }
 
-    /** 这一程被返回手势按住过。 */
-    private var heldOnce = false
-
-    /**
-     * 窗口从 [anchor] 长到 [full] 的几成，按宽度算。手势按住过的那一程取宽、高里大的：
-     * 通栏的卡片和屏幕差不多宽，整页一缩就比它窄了，只看宽会当成已经收回了卡片。
-     */
+    /** 返回取宽高两者的较大进度。通栏卡片所差的宽度很小，追随缩放中的落点时宽度会提前到位。 */
     fun grown(anchor: Size, full: Size): Float {
         val now = rect
         val wide = part(now.width, anchor.width, full.width)
-        return if (heldOnce) maxOf(wide, part(now.height, anchor.height, full.height)) else wide
+        return if (mode != Mode.Open) maxOf(wide, part(now.height, anchor.height, full.height)) else wide
     }
 
     private fun part(size: Float, from: Float, to: Float): Float =
@@ -148,10 +143,18 @@ class CardMotion(start: Rect) {
     fun advance(nowNanos: Long, to: Rect, next: Mode) {
         if (lastNanos == Long.MIN_VALUE || next != mode) {
             val first = lastNanos == Long.MIN_VALUE
+            if (!first && lift > 0f) {
+                // 换向时把弧线的位移和切线速度都并回弹簧。已经在空中的卡片不再起第二道弧，
+                // 否则横向很远、纵向很近时，新弧线会把很小的纵向位移放大成跳变。
+                val along = 1f - (cy - target.center.y) / spanY
+                if (along in 0f..1f) vy += 4f * lift * (1f - 2f * along) * vy / spanY
+                cy = frameRect.center.y
+            }
+            val startArc = first || mode == Mode.Held && next == Mode.Pop
             mode = next
-            if (next == Mode.Held) heldOnce = true
             spanX = cx - to.center.x
             spanY = cy - to.center.y
+            lift = if (startArc && abs(spanY) > 1f) abs(spanX) * ARC else 0f
             sideW = sign(w - to.width)
             sideH = sign(h - to.height)
             spanW = w - to.width
