@@ -34,6 +34,37 @@ class OverviewCanvasInputTest {
         }
     }
 
+    @Test fun pendingTapUsesTheViewBeforeWheelZoom() {
+        var tapped: Offset? = null
+        InputScene.run(InputProfile.Pointer, {
+            OverviewCanvas(Size(400f, 800f), Modifier.fillMaxSize(), maxZoom = 2f, onTap = { tapped = it }) {}
+        }) {
+            val center = Offset(200f, 400f)
+            wheel(center, -10f, ctrl = true)
+            val point = Offset(100f, 300f)
+            touchDown(point)
+            touchUp(point)
+            assertNull(tapped)
+            wheel(center, 10f, ctrl = true)
+            advance(500)
+            assertNull(find("恢复全貌"))
+            assertEquals(Offset(150f, 350f), tapped)
+        }
+    }
+
+    @Test fun wheelAtMaxZoomRestartsOverviewIdleTime() = InputScene.run(InputProfile.Pointer, {
+        OverviewCanvas(Size(400f, 800f), Modifier.fillMaxSize(), maxZoom = 1.1f) {}
+    }) {
+        val center = Offset(200f, 400f)
+        wheel(center, -1f, ctrl = true)
+        advance(1300)
+        wheel(center, -1f, ctrl = true)
+        advance(1300)
+        assertNotNull(find("恢复全貌"))
+        advance(1300)
+        assertNull(find("恢复全貌"))
+    }
+
     @Test fun wheelOverviewFadesAfterIdle() = InputScene.run(InputProfile.Pointer, {
         OverviewCanvas(Size(400f, 800f), Modifier.fillMaxSize()) {}
     }) {

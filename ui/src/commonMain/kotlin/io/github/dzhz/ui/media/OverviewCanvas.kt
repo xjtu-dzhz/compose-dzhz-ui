@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -84,11 +85,12 @@ fun OverviewCanvas(
     val home = remember(contentSize, viewport) { OverviewTransform(contentSize, viewport) }
     var view by remember(key, home, maxZoom) { mutableStateOf(home) }
     var dragging by remember(key, home, maxZoom) { mutableStateOf(false) }
+    var wheelCount by remember(key, home, maxZoom) { mutableIntStateOf(0) }
     var visible by remember(key, home, maxZoom) { mutableStateOf(false) }
     val latestTap by rememberUpdatedState(onTap)
     LaunchedEffect(key, home, maxZoom) {
         // 变换只触发重绘，避免每帧重组整个画布。
-        snapshotFlow { view to dragging }.collectLatest { (current, held) ->
+        snapshotFlow { Triple(view, dragging, wheelCount) }.collectLatest { (current, held, _) ->
             visible = !current.isHome
             if (!current.isHome && !held) {
                 delay(2_000)
@@ -100,12 +102,21 @@ fun OverviewCanvas(
         if (viewport.isEmpty()) return@Box
         Canvas(
             Modifier.fillMaxSize().ownsHorizontalDrag()
-                .onWheelZoom { center, factor -> view = view.move(center, factor, maxZoom) }
+                .onWheelZoom { center, factor ->
+                    if (factor != 1f && factor > 0f && factor.isFinite()) {
+                        view = view.move(center, factor, maxZoom)
+                        // 到达缩放上限后视图不再变化，继续滚动仍应重新计时。
+                        wheelCount++
+                    }
+                }
                 .pointerInput(key, home, maxZoom) {
+                    // 等待双击的间隙可能发生滚轮缩放，单击仍按按下时看到的画面命中。
+                    var pressedView = view
                     detectTapGestures(
+                        onPress = { pressedView = view },
                         onDoubleTap = { view = if (view.isHome) home.move(it, 2.5f, maxZoom) else home },
                         onTap = {
-                            val point = view.toContent(it)
+                            val point = pressedView.toContent(it)
                             if (point.x in 0f..contentSize.width && point.y in 0f..contentSize.height) {
                                 latestTap?.invoke(point)
                             }

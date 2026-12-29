@@ -13,7 +13,7 @@ git grep -lE 'Canvas\(|\.draw(Behind|WithCache|WithContent)\s*\{' a0df3df4 -- '*
 | 场景 | 盒子中的依据 | 组件边界 |
 | --- | --- | --- |
 | 扫码取景框 | `MobileQrLoginScreen.kt:388` 和 `IosScan.kt:234` 都取短边的 62% 作为方框边长，绘制镂空遮罩，圆角为 20 dp | 优先共用取景区域计算和遮罩，向调用方提供取景矩形。相机、权限、识别和登录留在盒子。库里的 `ScanIcon` 只画图标。 |
-| 条码与二维码矩阵 | `CodeMatrixView.kt:19` 计算留白和单元格坐标。`MatchScreen.kt:416` 已将其放入库的 `CodePlate` 插槽。支付页也有两处调用（`PaymentCodeScreen.kt:214,223`） | 可在插槽内提供独立矩阵绘制组件，只接收行列、模块值及留白。编码、支付数据和刷新策略由调用方提供。迁移前覆盖小尺寸、非方形矩阵和扫码回读。 |
+| 条码与二维码矩阵 | `CodeMatrixView.kt:19` 计算留白和单元格坐标。`MatchScreen.kt:416` 已将其放入库的 `CodePlate` 插槽。支付页也有两处调用（`PaymentCodeScreen.kt:214,223`） | 库中已有 `CodeDots` 和 `CodePicture`，优先评估在 `CodePlate` 插槽中复用，核对行列顺序、模块值和留白。编码、支付数据和刷新策略由调用方提供。迁移前覆盖小尺寸、非方形矩阵和扫码回读。 |
 
 ## 已有控件
 
