@@ -54,10 +54,11 @@ fun PenBar(
     var open by remember { mutableStateOf(false) }
     if (width == null && open) open = false
     val out = animateFloatAsState(if (open) 1f else 0f, spring(if (open) 0.7f else 1f, 420f))
+    // 现在的粗细在 [widthRange] 里走到几成
+    val share = (((width ?: 0f) - widthRange.start) / (widthRange.endInclusive - widthRange.start).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
     val tools = buildList {
         colors.forEachIndexed { i, pen -> add(FloatingTool(pen.color, pen.name, on = i == selected) { onSelect(i) }) }
         if (width != null) {
-            val share = ((width - widthRange.start) / (widthRange.endInclusive - widthRange.start).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
             add(FloatingTool(scheme.muted, words.penWidth, on = open, share = share * 0.8f, state = "${(share * 100).roundToInt()}%") { open = !open })
         }
         if (onUndo != null) add(FloatingTool(SoftIcons.Undo.outline, words.undo, enabled = canUndo, onClick = onUndo))
@@ -77,7 +78,7 @@ fun PenBar(
             val ink = colors.getOrNull(selected)?.color ?: scheme.ink
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Canvas(Modifier.padding(start = 6.dp).size(34.dp, 20.dp)) {
-                    val line = (width * 14.dp.toPx()).coerceIn(1.dp.toPx(), 14.dp.toPx())
+                    val line = 1.dp.toPx() + 13.dp.toPx() * share
                     drawLine(ink, Offset(line / 2f, center.y), Offset(size.width - line / 2f, center.y), line, StrokeCap.Round)
                 }
                 AppSlider(width, onWidth, Modifier.weight(1f), valueRange = widthRange)

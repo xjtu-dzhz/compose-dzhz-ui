@@ -119,4 +119,19 @@ class MarkdownTextTest {
         assertTrue(maths(line).isEmpty())
         assertTrue(inlineTexOf(inlineMarkdown(line, Color.Blue, Color.Gray, Color.Red, {})).isEmpty())
     }
+
+    /** 文件名、网址里的下划线和两边空着的乘号不是斜体。 */
+    @Test fun underscoresInNamesAndSpacedStarsStayLiteral() {
+        for (text in listOf("my_course_table.pdf", "https://x.cn/a_b_c.html", "2 * 3 * 4", "课_程_表")) {
+            val result = render(text)
+            assertEquals(text, result.text)
+            assertTrue(result.spanStyles.none { it.item.fontStyle == FontStyle.Italic }, text)
+        }
+        for (text in listOf("_斜体_", "*斜体*", "（_斜体_）")) assertTrue(render(text).spanStyles.any { it.item.fontStyle == FontStyle.Italic }, text)
+    }
+
+    @Test fun consecutiveQuoteLinesAreOneQuote() = assertEquals(
+        listOf(MdBlock.Quote("第一行\n\n第三行"), MdBlock.Para("正文"), MdBlock.Quote("另一段")),
+        parseBlocks("> 第一行\n>\n> 第三行\n正文\n> 另一段"),
+    )
 }

@@ -94,4 +94,24 @@ class BannerUndoTest {
             assertEquals(listOf("撤", "开"), done)
         }
     }
+
+    /** 很快地横着一划，没划多远也算甩走；同样远慢慢划，松手弹回来。 */
+    @Test fun quickSidewaysFlickDismisses() {
+        val state = BannerState()
+        val text = "已删除三张照片和两段很长的视频"
+        run({ BannerHost(state) }) {
+            fun swipe(steps: Int) {
+                val at = assertNotNull(find(text))
+                touchDown(at)
+                for (i in 1..steps) touchMove(at + Offset(60f * i / steps, 0f))
+                touchUp(at + Offset(60f, 0f)); advance(600)
+            }
+            state.undoable(text) {}
+            advance(700)
+            swipe(30)
+            assertNotNull(find(text), "慢慢划一点不该收走")
+            swipe(3)
+            assertNull(find(text))
+        }
+    }
 }

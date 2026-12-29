@@ -398,7 +398,12 @@ internal fun parseBasicBlocks(text: String, parseMath: Boolean): List<MdBlock> {
                 val m = headingRe.find(line)!!
                 out.add(MdBlock.Heading(m.groupValues[1].length, m.groupValues[2]))
             }
-            line.startsWith(">") -> out.add(MdBlock.Quote(line.removePrefix(">").trim()))
+            line.startsWith(">") -> {
+                // 连着的几行是同一段引用，空的 > 是里面的空行
+                val quoted = mutableListOf(line)
+                while (i + 1 < lines.size && lines[i + 1].trimStart().startsWith(">")) quoted.add(lines[++i].trimStart())
+                out.add(MdBlock.Quote(quoted.joinToString("\n") { it.removePrefix(">").trim() }.trim('\n')))
+            }
             bulletRe.matches(line) -> {
                 val t = bulletRe.find(line)!!.groupValues[1]
                 val task = taskRe.find(t)
@@ -472,8 +477,9 @@ private const val INLINE_BASE =
         """|\*\*(.+?)\*\*""" +               // 4 bold
         """|~~(.+?)~~""" +                   // 5 strike
         """|`([^`]+)`""" +                   // 6 code
-        """|\*(.+?)\*""" +                   // 7 italic
-        """|_(.+?)_""" +                     // 8 italic
+        """|\*(?!\s)(.+?)(?<!\s)\*""" +     // 7 italic：两头是空格的是乘号
+        // 8 italic：挨着字母、数字的是文件名和网址里的下划线
+        """|(?<![\p{L}\p{N}_])_(?!\s)(.+?)(?<!\s)_(?![\p{L}\p{N}_])""" +
         """|\[([^\]]+)]\(([^)]+)\)"""       // 9 link-text, 10 link-url
 private val inlineNoMathRe = Regex(INLINE_BASE)
 private val inlineRe = Regex(

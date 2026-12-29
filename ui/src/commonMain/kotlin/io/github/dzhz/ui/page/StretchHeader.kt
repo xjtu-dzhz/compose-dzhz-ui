@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
+import io.github.dzhz.ui.input.watchHeld
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -41,6 +42,9 @@ class StretchHeaderState internal constructor(private val list: LazyListState, p
     internal var heightPx by mutableFloatStateOf(1f)
     internal val pull = Animatable(0f)
     private var raw = 0f
+
+    /** 手指按着。滚轮没有松手那一下，拉开了收不回来，所以不归它。 */
+    internal var held = false
 
     internal val scrolled: Float
         get() = if (list.firstVisibleItemIndex > 0) heightPx else list.firstVisibleItemScrollOffset.toFloat()
@@ -63,10 +67,10 @@ class StretchHeaderState internal constructor(private val list: LazyListState, p
     }
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-        if (source == NestedScrollSource.UserInput && available.y < 0f && raw > 0f) Offset(0f, move(available.y)) else Offset.Zero
+        if (held && source == NestedScrollSource.UserInput && available.y < 0f && raw > 0f) Offset(0f, move(available.y)) else Offset.Zero
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (source == NestedScrollSource.UserInput && available.y > 0f) Offset(0f, move(available.y)) else Offset.Zero
+        if (held && source == NestedScrollSource.UserInput && available.y > 0f) Offset(0f, move(available.y)) else Offset.Zero
 
     override suspend fun onPreFling(available: Velocity): Velocity {
         if (raw <= 0f) return Velocity.Zero
@@ -83,7 +87,7 @@ fun rememberStretchHeaderState(list: LazyListState): StretchHeaderState {
 }
 
 /** 挂在列表上：到顶还往下拉时头图变高，把下面的内容顶下去。 */
-fun Modifier.stretchesHeader(state: StretchHeaderState): Modifier = nestedScroll(state)
+fun Modifier.stretchesHeader(state: StretchHeaderState): Modifier = watchHeld { state.held = it }.nestedScroll(state)
 
 /** 列表第一项的头图。[picture] 会放大、上滑时慢半拍；[overlay] 是压在上面的字和按钮，不跟着变形。 */
 @Composable

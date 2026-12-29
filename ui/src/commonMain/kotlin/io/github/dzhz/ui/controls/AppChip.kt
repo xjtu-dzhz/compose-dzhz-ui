@@ -8,6 +8,7 @@ import io.github.dzhz.ui.surface.solidSurface
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
@@ -64,8 +65,25 @@ fun AppFilterChip(
         CompositionLocalProvider(LocalContentColor provides ink) {
             leadingIcon?.invoke()
             // 字重不随选中变：变粗会改宽度，一排胶囊跟着跳
-            Text(label, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (opensMenu) Icon(Glyphs.ExpandDown, null, Modifier.size(16.dp)) else trailingIcon?.invoke()
+            val name = @Composable { Text(label, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (opensMenu) TailFirst(name) { Icon(Glyphs.ExpandDown, null, Modifier.size(16.dp)) } else if (trailingIcon != null) TailFirst(name, trailingIcon) else name()
         }
+    }
+}
+
+/** 先给尾巴留够地方，剩下的给名字：名字太长时省略的是字，不是箭头。放在能横滑、不限宽的行里也一样。 */
+@Composable
+private fun TailFirst(name: @Composable () -> Unit, tail: @Composable () -> Unit) = Layout(listOf(name, tail)) { (names, tails), constraints ->
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val ends = tails.map { it.measure(loose) }
+    val gap = if (ends.isEmpty()) 0 else 4.dp.roundToPx()
+    val used = ends.sumOf { it.width } + gap
+    val words = names.map { it.measure(if (constraints.hasBoundedWidth) loose.copy(maxWidth = (constraints.maxWidth - used).coerceAtLeast(0)) else loose) }
+    val tall = (words + ends).maxOfOrNull { it.height } ?: 0
+    layout(words.sumOf { it.width } + used, tall) {
+        var x = 0
+        words.forEach { it.placeRelative(x, (tall - it.height) / 2); x += it.width }
+        x += gap
+        ends.forEach { it.placeRelative(x, (tall - it.height) / 2); x += it.width }
     }
 }

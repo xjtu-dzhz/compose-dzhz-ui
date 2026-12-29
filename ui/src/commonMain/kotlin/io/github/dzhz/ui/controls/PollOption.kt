@@ -13,7 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -100,9 +99,10 @@ fun PollOption(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
             .heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
-        Text(text, Modifier.weight(1f, fill = false), color = scheme.ink, fontSize = TextSizes.Body, fontWeight = if (leading) FontWeight.SemiBold else FontWeight.Normal)
-        Canvas(Modifier.size(16.dp)) { drawTick(scheme.accent, written.value, 1.dp.toPx(), arcLine(2.2.dp.toPx())) }
-        Spacer(Modifier.weight(1f))
+        Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f, fill = false), color = scheme.ink, fontSize = TextSizes.Body, fontWeight = if (leading) FontWeight.SemiBold else FontWeight.Normal)
+            Canvas(Modifier.size(16.dp)) { drawTick(scheme.accent, written.value, 1.dp.toPx(), arcLine(2.2.dp.toPx())) }
+        }
         if (note.isNotBlank()) Text(note, color = scheme.muted, style = DzhzTheme.type.note)
         if (share != null) RollText("${(share * 100).roundToInt()}%", color = scheme.ink, fontSize = TextSizes.Small, fontWeight = if (leading) FontWeight.SemiBold else FontWeight.Medium)
     }

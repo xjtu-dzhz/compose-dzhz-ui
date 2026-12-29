@@ -97,7 +97,7 @@ fun AgendaRow(
                 if (t > 0f) drawCircle(Brush.verticalGradient(listOf(lerp(color, Color.White, 0.14f), color)), size.width * 1.1f * t, Offset(center.x, size.height))
             },
             Alignment.Center,
-        ) { Text(time, color = ink, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium, maxLines = 1) }
+        ) { Text(time, Modifier.padding(horizontal = 6.dp).shrinkToFit(), color = ink, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) }
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Text(title, fontSize = TextSizes.Body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (note.isNotBlank()) Text(note, color = scheme.muted, style = DzhzTheme.type.note, maxLines = 1, overflow = TextOverflow.Ellipsis)
