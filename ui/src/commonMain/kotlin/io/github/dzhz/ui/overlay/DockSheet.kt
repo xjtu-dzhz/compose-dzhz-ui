@@ -72,7 +72,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -175,12 +174,12 @@ class DockSheetState {
     internal var now by mutableStateOf(Rect.Zero)
 
     /** 长成以后在哪儿、长出来之前在哪儿，窗口像素。布局时算。 */
-    var settled = Rect.Zero
+    // 悬浮条达到宽度上限后，窗口变窄只会改变两侧留白，内容仍要重新检查遮挡。
+    var settled by mutableStateOf(Rect.Zero)
         internal set
     var origin = Rect.Zero
         internal set
     internal var heights = DockHeights(0f, 0f, 0f)
-    internal var inset = 0f
 
     /** 是不是还只是一条。 */
     val isBar: Boolean get() = level.value < 0.04f
@@ -287,6 +286,7 @@ fun DockSheet(
     val ime = WindowInsets.ime
     val nav = WindowInsets.navigationBars
     val status = WindowInsets.statusBars
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val gap = 8f * dp
     val side = 12f * dp
     val maxWide = 640f * dp
@@ -301,7 +301,6 @@ fun DockSheet(
         val floating = height - maxOf(keys, pill) - gap
         val bottom = lerp(floating, height - keys, k)
         val top = status.getTop(density) + gap
-        state.inset = (pill - keys).coerceAtLeast(0f) * k
         state.heights = DockHeights(maxOf(barHeight(), minBar).coerceAtMost((floating - top).coerceAtLeast(1f)), height, height - keys - top)
         val h = state.heights.at(state.level.value)
         val w = lerp(minOf(width - 2 * side, maxWide), width, k)
@@ -422,8 +421,21 @@ fun DockSheet(
                 // 内容一直按长成后的大小排版，长的过程只是露出更多，不逐帧重排
                 Modifier.layout { measurable, constraints ->
                     val r = state.settled
-                    val placed = measurable.measure(Constraints.fixed(r.width.roundToInt().coerceAtLeast(0), (r.height - state.inset).roundToInt().coerceAtLeast(0)))
-                    layout(constraints.maxWidth, constraints.maxHeight) { placed.place((constraints.maxWidth - placed.width) / 2, constraints.maxHeight - state.inset.roundToInt() - placed.height) }
+                    // 贴底后外框可能不变，内容自己观察导航栏和键盘。悬浮时外框已让开底边。
+                    val bottom = (nav.getBottom(this) - ime.getBottom(this)).coerceAtLeast(0) * state.level.value.coerceIn(0f, 1f)
+                    // 外框水平居中。只扣掉侵入外框的部分，避免悬浮条已有的两侧空隙被重复计算。
+                    val width = r.width.roundToInt().coerceAtLeast(0)
+                    val leftMargin = r.left.roundToInt()
+                    val rightMargin = (r.left + r.right).roundToInt() - leftMargin - width
+                    val left = (bars.getLeft(this, layoutDirection) - leftMargin).coerceAtLeast(0)
+                    val right = (bars.getRight(this, layoutDirection) - rightMargin).coerceAtLeast(0)
+                    val placed = measurable.measure(Constraints.fixed(
+                        (width - left - right).coerceAtLeast(0),
+                        (r.height - bottom).roundToInt().coerceAtLeast(0),
+                    ))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placed.place((constraints.maxWidth - width) / 2 + left, constraints.maxHeight - bottom.roundToInt() - placed.height)
+                    }
                 }.graphicsLayer {
                     // 底栏的字走完了才来，两行字不叠在一起
                     val t = ((state.open.value - 0.42f) / 0.45f).coerceIn(0f, 1f)
@@ -433,7 +445,7 @@ fun DockSheet(
                     transformOrigin = TransformOrigin(0.5f, 1f)
                 }
                     // 系统栏和键盘由面板整张让开了，里面不再让一次
-                    .consumeWindowInsets(WindowInsets.systemBars.union(WindowInsets.ime).union(WindowInsets.displayCutout)),
+                    .consumeWindowInsets(bars.union(ime)),
             ) { CompositionLocalProvider(LocalContainerTopInset provides if (bar) 0.dp else HANDLE) { content(bar) } }
             if (!bar) Box(
                 // 横条：整条顶边都能抓，往下拖收起、往上拖铺满，点一下在大半屏和铺满之间换
