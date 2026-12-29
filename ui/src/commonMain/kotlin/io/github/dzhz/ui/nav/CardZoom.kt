@@ -53,6 +53,12 @@ object CardZoom {
     private const val PICTURE_MOST = 1.2f
     private const val PICTURE_STRETCH = 1.04f
 
+    /** 卡面内容只轻微放大，其余尺寸交给容器铺开。小卡也不会把文字放大到数倍。 */
+    internal fun faceScale(fit: Float): Float =
+        if (fit <= 1f) fit else 1f + FACE_GROWTH * tanh((fit - 1f) / FACE_GROWTH)
+
+    private const val FACE_GROWTH = 1.18f - 1f
+
     /** 按下的压暗还剩几成：打开的头一小段里退掉。 */
     fun pressLeft(grown: Float, popping: Boolean = false): Float =
         if (popping) 0f else 1f - smooth(grown / 0.08f)
@@ -82,6 +88,7 @@ class CardMotion(start: Rect) {
 
     private var mode = Mode.Open
     private var target = start
+    private var launchTime = 0f
     private var lastNanos = Long.MIN_VALUE
 
     // 这一程出发时离目标多远（带方向）：算弧线抬多高、哪一侧算冲过头
@@ -157,13 +164,16 @@ class CardMotion(start: Rect) {
             sideW = sign(w - to.width)
             sideH = sign(h - to.height)
             spanW = w - to.width
-            // 打开的出手：从静止起步的弹簧第一帧几乎不动，给一个朝目标的初速
-            if (first && next == Mode.Open) {
-                vx = OPEN_KICK_MOVE * OPEN.x * (to.center.x - cx)
-                vy = OPEN_KICK_MOVE * OPEN.y * (to.center.y - cy)
-                vw = OPEN_KICK_SIZE * OPEN.w * (to.width - w)
-                vh = OPEN_KICK_SIZE * OPEN.h * (to.height - h)
+            // 仅新打开时缓起。手势接管或反向都沿用当前速度，不重新蓄力。
+            if (!first && launchTime < LAUNCH_SECONDS) {
+                // 从缓起时钟切回正常时钟，保持屏幕坐标下的瞬时速度。
+                val rate = launchRate(launchTime)
+                vx *= rate
+                vy *= rate
+                vw *= rate
+                vh *= rate
             }
+            if (!first || next != Mode.Open) launchTime = LAUNCH_SECONDS
             if (first) lastNanos = nowNanos
         }
         // 返回途中原卡片挪了（页面在滚）：已经收回几成，就跟着挪几成。快落地时整块跟着走，
@@ -172,6 +182,13 @@ class CardMotion(start: Rect) {
             val follow = 1f - ((w - to.width) / spanW).coerceIn(0f, 1f)
             cx += (to.center.x - target.center.x) * follow
             cy += (to.center.y - target.center.y) * follow
+            // 底页也在恢复原大。同步跟随小幅尺寸变化，避免通栏卡缩窄后又追着底页长一截。
+            if (abs(to.width - target.width) <= target.width * FOLLOW_RESIZE &&
+                abs(to.height - target.height) <= target.height * FOLLOW_RESIZE
+            ) {
+                w += (to.width - target.width) * follow
+                h += (to.height - target.height) * follow
+            }
         }
         target = to
         // 卡住的帧只算一小步；再按系统动画时长缩放折算
@@ -183,8 +200,14 @@ class CardMotion(start: Rect) {
             Mode.Held -> HELD
         }
         while (left > 0f) {
-            val dt = minOf(left, STEP_SECONDS)
-            left -= dt
+            val step = minOf(left, STEP_SECONDS)
+            left -= step
+            // 用子步的中点给动画时钟平滑提速，避免按屏幕尺寸给小卡片一个很大的初速。
+            val dt = if (launchTime < LAUNCH_SECONDS) {
+                val rate = launchRate(launchTime + step / 2f)
+                launchTime += step
+                step * rate
+            } else step
             vx += (-spec.x * spec.x * (cx - to.center.x) - 2f * spec.dx * spec.x * vx) * dt
             vy += (-spec.y * spec.y * (cy - to.center.y) - 2f * spec.dy * spec.y * vy) * dt
             vw += (-spec.w * spec.w * (w - to.width) - 2f * spec.ds * spec.w * vw) * dt
@@ -202,6 +225,8 @@ class CardMotion(start: Rect) {
         frameRect = projectedRect
     }
 
+    private fun launchRate(time: Float) = 0.35f + 0.65f * smooth(time / LAUNCH_SECONDS)
+
     /** 往 [side] 那一侧偏出去的量按 [cap] 软封顶（越过越难再过），另一侧原样。 */
     private fun capped(offset: Float, side: Float, cap: Float): Float {
         val over = offset * side
@@ -212,18 +237,17 @@ class CardMotion(start: Rect) {
     private class Spec(val x: Float, val y: Float, val w: Float, val h: Float, val dx: Float, val dy: Float, val ds: Float)
 
     companion object {
-        // 打开：临界阻尼，位置明显领先于大小
-        private val OPEN = Spec(x = 28f, y = 21f, w = 18f, h = 16f, dx = 1f, dy = 1f, ds = 1f)
+        // 打开时位置先行，尺寸接近临界阻尼。
+        private val OPEN = Spec(x = 32f, y = 28f, w = 23f, h = 23f, dx = 1f, dy = 1f, ds = 0.94f)
 
         // 返回：先收小、再落位；纵向阻尼最小，落位时有一下回摆
-        private val POP = Spec(x = 18.5f, y = 15.5f, w = 21.5f, h = 21.5f, dx = 0.86f, dy = 0.72f, ds = 0.8f)
+        private val POP = Spec(x = 22f, y = 21f, w = 22f, h = 22f, dx = 0.95f, dy = 0.91f, ds = 0.94f)
 
         // 手指按着：紧跟
         private val HELD = Spec(x = 45f, y = 45f, w = 45f, h = 45f, dx = 1f, dy = 1f, ds = 1f)
 
-        /** 打开的初速（占 ω 的比例）。位置给得足，是出手那一下。 */
-        private const val OPEN_KICK_MOVE = 0.55f
-        private const val OPEN_KICK_SIZE = 0.25f
+        private const val FOLLOW_RESIZE = 0.05f
+        private const val LAUNCH_SECONDS = 0.060f
 
         /** 横向走多远，途中就往上抬起它的这么多。 */
         private const val ARC = 0.16f

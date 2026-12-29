@@ -1,0 +1,82 @@
+package io.github.dzhz.ui.nav
+
+import androidx.compose.ui.geometry.Rect
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.fail
+
+class CardTimingTest {
+    private val card = Rect(16f, 116f, 102f, 202f)
+    private val screen = Rect(0f, 0f, 400f, 800f)
+    private val rates = listOf(60, 90, 120)
+
+    @Test fun smallCardStartsGentlyAcrossRefreshRates() {
+        for (hz in rates) {
+            val motion = CardMotion(card)
+            motion.advance(0L, screen, CardMotion.Mode.Open)
+            assertEquals(card, motion.rect)
+            // 比较相同的前 16.7 ms。90 Hz 在第一帧后再补半帧，120 Hz 走两帧。
+            val until = 1_000_000_000L / 60
+            var frame = 1
+            var now = 0L
+            while (now < until) {
+                now = minOf(frame++ * 1_000_000_000L / hz, until)
+                val previous = motion.rect
+                motion.advance(now, screen, CardMotion.Mode.Open)
+                val next = motion.rect
+                assertTrue(next.height > previous.height && next.width > previous.width)
+                assertTrue(next.height <= card.height * 1.2f, "$hz Hz, $now ns: ${next.height}")
+            }
+        }
+    }
+
+    @Test fun openingAndClosingReach95PercentAtSimilarTimes() {
+        for (hz in rates) {
+            val open = timeTo95Percent(card, screen, CardMotion.Mode.Open, hz)
+            val close = timeTo95Percent(screen, card, CardMotion.Mode.Pop, hz)
+            assertTrue(abs(open - close) < 48_000_000L, "$hz Hz: open=$open ns, close=$close ns")
+        }
+    }
+
+    // 分别按各自的总行程归一化，任一维度没到位都不算完成。测试卡偏离两条中线。
+    private fun timeTo95Percent(from: Rect, to: Rect, mode: CardMotion.Mode, hz: Int): Long {
+        val motion = CardMotion(from)
+        motion.advance(0L, to, mode)
+        for (frame in 1..hz) {
+            val now = frame * 1_000_000_000L / hz
+            motion.advance(now, to, mode)
+            val rect = motion.rect
+            val remaining = maxOf(
+                abs((rect.width - to.width) / (from.width - to.width)),
+                abs((rect.height - to.height) / (from.height - to.height)),
+                abs((rect.center.x - to.center.x) / (from.center.x - to.center.x)),
+                abs((rect.center.y - to.center.y) / (from.center.y - to.center.y)),
+            )
+            if (remaining <= 0.05f) return now
+        }
+        fail("$mode at $hz Hz did not reach 95% within one second")
+    }
+
+    @Test fun stalledOpeningResumesWithoutCatchingUpInOneFrame() {
+        val motion = CardMotion(card)
+        motion.advance(0L, screen, CardMotion.Mode.Open)
+        motion.advance(300_000_000L, screen, CardMotion.Mode.Open)
+        val afterStall = motion.rect
+        assertTrue(afterStall.height > card.height && afterStall.height < card.height * 1.65f)
+        motion.advance(316_666_667L, screen, CardMotion.Mode.Open)
+        assertTrue(motion.rect.height > afterStall.height && motion.rect.height < screen.height / 2f)
+    }
+
+    @Test fun faceFollowsPressButStopsGrowingAt118Percent() {
+        assertEquals(0.95f, CardZoom.faceScale(0.95f))
+        assertEquals(1f, CardZoom.faceScale(1f))
+        var previous = 1f
+        for (step in 1..1000) {
+            val scale = CardZoom.faceScale(1f + step / 100f)
+            assertTrue(scale > 1f && scale >= previous && scale <= 1.18f, "step=$step scale=$scale")
+            previous = scale
+        }
+    }
+}

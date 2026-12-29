@@ -790,7 +790,7 @@ private val ExpandMotion = NavMotion(
     ),
 )
 
-private const val EXPAND_DURATION_MS = 460
+private const val EXPAND_DURATION_MS = 400
 
 /**
  * 没有起点的整屏平移：安卓标准的 360ms、(0.4, 0, 0.2, 1)（[AppPageMotion]），曲线直接放在时钟里，

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -137,17 +138,22 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
         }
         // 卡面铺满窗口但不拉伸：内容等比放大一部分，其余由卡面自己按更大的尺寸排版，
         // 材质、边缘顺着延出去，内容不变形
-        // 测量和放置共用这一次的坐标与比例，图层不再重新读取锚点。
+        // 完全透明后不再按窗口逐帧测量卡面。反向时恢复测量，保留原组合。
+        val faceVisible = remember(transition) {
+            derivedStateOf { CardZoom.veilAlpha(transition.grown, transition.popping) > 0f }
+        }
         Box(
-            Modifier.layout { measurable, _ ->
+            Modifier.layout { measurable, constraints ->
+                if (!faceVisible.value) return@layout layout(constraints.minWidth, constraints.minHeight) {}
                 val window = transition.window
-                val from = origin.bounds
+                // 底页后退时也在缩小，不能把这层缩放再反算到卡面文字上。
+                val from = origin.size
                 val tight = minOf(
                     window.width / from.width.coerceAtLeast(1f),
                     window.height / from.height.coerceAtLeast(1f),
                 ).coerceAtLeast(0.01f)
                 // 放大和延边各担一部分：全靠放大，图标和字会放大好几倍叠在页面上
-                val scale = if (tight > 1f) 1f + (tight - 1f) * FACE_ZOOM else tight
+                val scale = CardZoom.faceScale(tight)
                 // 卡面圆角随缩放变大，四边外扩到窗口圆角之外，角上由窗口来裁。
                 val windowCorner = lerp(origin.cornerPx, screenCornerPx, transition.grown)
                 val bleed = (origin.cornerPx * scale - windowCorner).coerceAtLeast(0f) * CORNER_BLEED
@@ -276,9 +282,6 @@ private class RecordedSurface(private val picture: @Composable (Modifier) -> Uni
         }
     }
 }
-
-/** 窗口比卡片大出来的倍数里，卡面内容跟着放大这么多，其余靠延边。 */
-private const val FACE_ZOOM = 0.75f
 
 /** 大圆角要外扩多少才盖住小圆角：两者半径之差的 1 − 1/√2。 */
 private const val CORNER_BLEED = 0.2929f

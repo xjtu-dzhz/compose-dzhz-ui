@@ -75,6 +75,42 @@ class BoardExpandTest {
         assertEquals(rest, height())
     }
 
+    @Test fun smallTileOpensWithoutAJumpAndReturnsAtTheSamePace() = board(1f, 1f) {
+        val at = Offset(50f, 50f)
+        touchDown(at)
+        advance(96)
+        touchUp(at)
+
+        fun measure(popping: Boolean): Int {
+            var firstHeight = 0f
+            var moved = false
+            var reached = -1
+            repeat(42) { frameIndex ->
+                val t = ExpandOrigins.contentTransition.value
+                if (t != null && t.overlayReady && !t.ending) {
+                    assertEquals(popping, t.popping)
+                    if (firstHeight == 0f) firstHeight = t.window.height
+                    if (!popping && !moved && t.window.height > firstHeight) {
+                        assertTrue(t.window.height <= firstHeight * 1.2f, "起步 $firstHeight → ${t.window.height}")
+                        moved = true
+                    }
+                    val progress = if (popping) 1f - t.grown else t.grown
+                    if (progress >= 0.95f && reached < 0) reached = frameIndex * 16
+                }
+                frame()
+            }
+            if (!popping) assertTrue(moved)
+            assertTrue(reached in 200..336, "返回=$popping，95% 耗时 $reached ms")
+            assertEquals(null, ExpandOrigins.contentTransition.value)
+            return reached
+        }
+
+        val open = measure(false)
+        stack.removeAt(stack.lastIndex)
+        val close = measure(true)
+        assertTrue(abs(open - close) <= 32, "打开 $open ms，返回 $close ms")
+    }
+
     @Test fun reversingDoesNotRestartTheOverlayClock() = board(2f, 2f) {
         val at = Offset(100f, 90f)
         touchDown(at); advance(96); touchUp(at)
