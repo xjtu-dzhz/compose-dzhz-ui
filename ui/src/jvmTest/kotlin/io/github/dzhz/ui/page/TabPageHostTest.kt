@@ -29,6 +29,7 @@ import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import io.github.dzhz.ui.surface.Touch
 import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 
 /** 画面 400×800：第 0 页空白，第 1 页顶上是顶栏、往下是切换条和能横滑的内页，第 2 页空白。 */
@@ -36,6 +37,68 @@ class TabPageHostTest {
     private var at by mutableIntStateOf(0)
     private var inner by mutableIntStateOf(0)
     private var tapped = 0
+
+    @Test fun hiddenDestinationCannotTakeATap() {
+        val motion = TabPageMotion(2, 0)
+        InputScene.run(InputProfile.Touch, {
+            TabPageHost(2, at, { at = it }, motion = motion) { index ->
+                Box(Modifier.fillMaxSize().clickable { tapped += index + 1 })
+            }
+        }) {
+            val center = Offset(200f, 400f)
+            at = 1
+            repeat(3) { frame() }
+            assertEquals(0f, depthAlpha(motion.shown(1)))
+            touchDown(center); touchUp(center)
+            assertEquals(0, tapped)
+            advance(1000)
+            touchDown(center); touchUp(center)
+            assertEquals(2, tapped)
+        }
+    }
+
+    @Test fun reverseSwipeContinuesFromTheVisibleFrame() {
+        val motion = TabPageMotion(2, 0)
+        InputScene.run(InputProfile.Touch, {
+            TabPageHost(2, at, { at = it }, motion = motion) { Box(Modifier.fillMaxSize()) }
+        }) {
+            at = 1
+            frame(); frame()
+            touchDown(Offset(40f, 400f))
+            val before = motion.shown(1)
+            assertTrue(before < 0.5f)
+            touchMove(Offset(70f, 400f))
+            val claimed = motion.shown(1)
+            assertTrue(claimed <= before + 0.001f)
+            touchMove(Offset(80f, 400f))
+            assertEquals((claimed - 10f / 400f).coerceAtLeast(0f), motion.shown(1), 0.001f)
+            touchMove(Offset(60f, 400f))
+            assertTrue(motion.shown(1) <= before + 0.001f)
+            touchUp(Offset(60f, 400f)); advance(1000)
+            assertEquals(0, at)
+            assertEquals(1f, motion.shown(0))
+        }
+    }
+
+    @Test fun fastSwipeIncludesTheFirstSamplesAndPullingBackDoesNotFlipDirection() {
+        at = 1
+        InputScene.run(InputProfile.Touch, {
+            TabPageHost(3, at, { at = it }) { Box(Modifier.fillMaxSize()) }
+        }) {
+            for (start in listOf(308f, 352f)) for (returning in listOf(false, true)) {
+                at = 1
+                advance(900)
+                touchDown(Offset(start, 450f))
+                for (i in 1..3) touchMove(Offset(start - i * 128f / 3, 450f), if (i == 3 && !returning) 6 else 16)
+                if (returning) for (i in 1..4) {
+                    touchMove(Offset(start - 128f + 27.2f * i, 450f), if (i == 4) 6 else 16)
+                }
+                touchUp(Offset(start - if (returning) 19.2f else 128f, 450f))
+                advance(900)
+                assertEquals(if (returning) 1 else 2, at, "起点 $start，回拉 $returning")
+            }
+        }
+    }
 
     @Test fun blankPageSwipesEitherWay() = scene(1 to 0) {
         at = 0; advance(600)

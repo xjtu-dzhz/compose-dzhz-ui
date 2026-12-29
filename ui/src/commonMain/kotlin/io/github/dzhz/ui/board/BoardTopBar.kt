@@ -7,6 +7,7 @@ import io.github.dzhz.ui.background.OpaquePageOverWallpaper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.DisposableEffect
 import io.github.dzhz.ui.adaptive.LocalBottomBarHidden
+import io.github.dzhz.ui.overlay.closingInert
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
@@ -370,6 +371,8 @@ fun BoardSearchLayer(visible: Boolean, topPadding: Dp, content: (@Composable (to
         Box(
             Modifier.fillMaxSize()
                 .background(DzhzTheme.colors.page)
+                // 淡出时仍挡住下方的卡片，旧结果也不再接收点击。
+                .closingInert(visible)
                 .pointerInput(Unit) {
                     // 子控件先收到按下；消费空白处的按下，避免外层主页把长按当成编辑操作。
                     awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }

@@ -35,7 +35,7 @@ internal class InputScene private constructor(
     fun frame(ms: Long = 16) {
         clock.scheduler.advanceTimeBy(ms)
         now += ms
-        scene.render(now * 1_000_000)
+        scene.render(now * 1_000_000).close()
         clock.scheduler.runCurrent()
     }
 
@@ -51,7 +51,9 @@ internal class InputScene private constructor(
     fun luminance(x: Int, y: Int): Float {
         now += 16
         clock.scheduler.advanceTimeBy(16)
-        return scene.render(now * 1_000_000).use { androidx.compose.ui.graphics.Color(org.jetbrains.skia.Bitmap.makeFromImage(it).getColor(x, y)).luminance() }
+        return scene.render(now * 1_000_000).use { image ->
+            org.jetbrains.skia.Bitmap.makeFromImage(image).use { androidx.compose.ui.graphics.Color(it.getColor(x, y)).luminance() }
+        }
     }
 
     /** 走一帧，取回整张画面的像素（BGRA）。 */
@@ -101,7 +103,7 @@ internal class InputScene private constructor(
 
     /** 一根手指：按下、挪动、抬起分开送，中间可以停下来看状态。 */
     fun touchDown(at: Offset) = touch(PointerEventType.Press, at, pressed = true)
-    fun touchMove(at: Offset) = touch(PointerEventType.Move, at, pressed = true)
+    fun touchMove(at: Offset, frameMs: Long = 16) = touch(PointerEventType.Move, at, pressed = true, frameMs = frameMs)
     fun touchUp(at: Offset) = touch(PointerEventType.Release, at, pressed = false)
 
     /**
@@ -123,10 +125,10 @@ internal class InputScene private constructor(
         frame()
     }
 
-    private fun touch(event: PointerEventType, at: Offset, pressed: Boolean) {
+    private fun touch(event: PointerEventType, at: Offset, pressed: Boolean, frameMs: Long = 16) {
         scene.sendPointerEvent(event, at, timeMillis = now, type = PointerType.Touch,
             buttons = PointerButtons(isPrimaryPressed = pressed), button = PointerButton.Primary)
-        frame()
+        frame(frameMs)
     }
 
     fun wheel(at: Offset, deltaY: Float, ctrl: Boolean) {
