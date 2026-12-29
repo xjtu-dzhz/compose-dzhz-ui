@@ -9,11 +9,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,11 +40,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -232,7 +234,7 @@ private fun DialogLayer(
     }
 }
 
-/** 对话框底部的一两颗胶囊按钮，确认在右。[danger] 时确认是红色（删除、退出这类）。没给 [cancel] 就只有一颗。 */
+/** 对话框底部的一两颗胶囊按钮，确认在右，横排放不下时在下。[danger] 时确认是红色。没给 [cancel] 就只有一颗。 */
 @Composable
 fun DialogButtons(
     confirm: String,
@@ -242,9 +244,40 @@ fun DialogButtons(
     onCancel: () -> Unit = {},
     danger: Boolean = false,
     enabled: Boolean = true,
-) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    if (cancel != null) PillButton(cancel, onCancel, Modifier.weight(1f))
-    PillButton(confirm, onConfirm, Modifier.weight(1f), primary = true, danger = danger, enabled = enabled)
+) {
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            if (cancel != null) PillButton(onCancel) {
+                Text(cancel, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            }
+            PillButton(onConfirm, primary = true, danger = danger, enabled = enabled) {
+                Text(confirm, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            }
+        },
+    ) { buttons, constraints ->
+        if (buttons.size == 1) {
+            val only = buttons.single().measure(constraints)
+            return@Layout layout(only.width, only.height) { only.placeRelative(0, 0) }
+        }
+        // 按钮本身的自然宽度已算上内边距、最小热区以及文字装饰。能等分就等分，长的先借用短的余量。
+        val (cancelButton, confirmButton) = buttons
+        val gap = 12.dp.roundToPx()
+        val cancelWidth = cancelButton.maxIntrinsicWidth(Constraints.Infinity)
+        val confirmWidth = confirmButton.maxIntrinsicWidth(Constraints.Infinity)
+        val wanted = cancelWidth + gap + confirmWidth
+        val width = constraints.constrainWidth(wanted)
+        val stacked = wanted > width
+        val available = width - gap
+        val firstWidth = if (stacked) width else (available / 2).coerceIn(cancelWidth, available - confirmWidth)
+        val first = cancelButton.measure(Constraints.fixedWidth(firstWidth))
+        val last = confirmButton.measure(Constraints.fixedWidth(if (stacked) width else available - firstWidth))
+        val height = if (stacked) first.height + gap + last.height else maxOf(first.height, last.height)
+        layout(width, constraints.constrainHeight(height)) {
+            first.placeRelative(0, 0)
+            if (stacked) last.placeRelative(0, first.height + gap) else last.placeRelative(firstWidth + gap, 0)
+        }
+    }
 }
 
 private val DialogShape = ContinuousRoundedShape(RoundDialogDefaults.Corner)

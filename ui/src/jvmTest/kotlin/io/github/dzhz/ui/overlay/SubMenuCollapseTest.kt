@@ -66,7 +66,9 @@ class SubMenuCollapseTest {
     }
 
     private fun InputScene.openSubMenu() {
-        open = true; advance(900)
+        val trigger = assertNotNull(find("⋯"))
+        touchDown(trigger); touchUp(trigger); advance(900)
+        assertTrue(open)
         val row = assertNotNull(find("排序方式"))
         touchDown(row); touchUp(row); advance(900)
         assertNotNull(find("按名称"))
