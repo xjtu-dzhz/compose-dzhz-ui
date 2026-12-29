@@ -40,7 +40,9 @@ val images = rememberMarkdownImageLoader(widthPx, fetchBytes)
 MarkdownText(text, color, images = images, onLink = onLink)
 ```
 
-加载器在后台解码。鸿蒙上符合条件的大尺寸 JPEG 由 Image Kit 降采样。收到内存警告后清空位图缓存并暂停缓存。已有图片管线的应用也可以自行实现 `MarkdownImageLoader`。
+加载器在后台解码。鸿蒙上符合条件的大尺寸 JPEG 由 Image Kit 降采样。已有图片管线的应用也可以自行实现 `MarkdownImageLoader`。
+
+内置加载器根据 `LocalMemoryPressure` 清空并暂停位图缓存。它默认为 `false`，需要宿主转发系统内存警告。鸿蒙端将加载器放在 `ProvideOhosWindow` 内，收到警告时在 UI 线程调用 `setOhosLowMemory(true)`，压力解除后调用 `setOhosLowMemory(false)`。其他平台在加载器外层使用 `CompositionLocalProvider(LocalMemoryPressure provides lowMemory)`。状态恢复为 `false` 后，新加载的图片会重新进入缓存。
 
 `cached` 里没有的图不会自动下载，先显示说明和网站名，点一下才调用 `load`。这样内容里的图片地址不会在用户不知情时发出请求。`load` 失败时返回 `null`。图片显示以后再点，会把地址交给 `onLink`。
 

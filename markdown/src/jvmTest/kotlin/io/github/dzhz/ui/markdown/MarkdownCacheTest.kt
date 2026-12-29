@@ -44,7 +44,8 @@ class MarkdownCacheTest {
         loader.load(url)
         assertNull(loader.cached(url))
         loader.setLowMemory(false)
-        assertSame(loader.load(url), loader.cached(url))
+        val restored = checkNotNull(loader.load(url))
+        assertSame(restored, loader.cached(url))
         assertEquals(3, calls)
     }
 

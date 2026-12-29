@@ -40,7 +40,9 @@ val images = rememberMarkdownImageLoader(widthPx, fetchBytes)
 MarkdownText(text, color, images = images, onLink = onLink)
 ```
 
-The loader decodes off the UI thread. On HarmonyOS, eligible large JPEG files use Image Kit for downsampling. A memory warning clears the decoded image cache and pauses caching. You can also implement `MarkdownImageLoader` to reuse your own image pipeline.
+The loader decodes off the UI thread. On HarmonyOS, eligible large JPEG files use Image Kit for downsampling. You can also implement `MarkdownImageLoader` to reuse your own image pipeline.
+
+The built-in loader clears and pauses its bitmap cache when `LocalMemoryPressure` becomes `true`. The default is `false`, so the host must forward memory warnings. On HarmonyOS, create the loader inside `ProvideOhosWindow`. Call `setOhosLowMemory(true)` on the UI thread on a warning and `setOhosLowMemory(false)` when pressure subsides. On other platforms, wrap the loader in `CompositionLocalProvider(LocalMemoryPressure provides lowMemory)`. Once the value returns to `false`, newly loaded images are cached again.
 
 An image that `cached` does not return is never downloaded automatically. Its description and site name are shown first, and `load` runs when the user taps them, so an image address in the text cannot send a request without the user knowing. Return `null` from `load` on failure. Tapping a displayed image passes its address to `onLink`.
 

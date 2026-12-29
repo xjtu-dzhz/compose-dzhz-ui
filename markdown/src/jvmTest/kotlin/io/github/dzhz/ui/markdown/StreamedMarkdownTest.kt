@@ -15,6 +15,10 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.live.DesktopGraphics
 import io.github.dzhz.ui.theme.DzhzTheme
 import java.io.File
+import java.util.concurrent.Executor
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -45,27 +49,39 @@ class StreamedMarkdownTest {
     }
 
     @Test fun replacedDocumentNeverShowsAnUnrelatedBackgroundResult() {
+        // 主动推进后台队列，让旧请求在替换文档以后才完成。
+        val pending = ArrayDeque<Runnable>()
+        val dispatcher = Executor { pending.addLast(it) }.asCoroutineDispatcher()
         val text = mutableStateOf("开头")
         var shown: List<MdBlock>? = null
         val page = scene {
-            val blocks = rememberMarkdownBlocks(text.value, true)
+            val blocks = rememberMarkdownBlocks(text.value, true, dispatcher)
             androidx.compose.runtime.SideEffect { shown = blocks }
         }
         try {
-            page.render(0L).close()
-            val first = "开头" + "旧".repeat(5000)
-            text.value = first
-            page.render(16_000_000L).close()
+            var frame = 0L
+            fun render() = page.render(frame++ * 16_000_000L).close()
+            fun awaitWork() {
+                repeat(10) {
+                    render()
+                    if (pending.isNotEmpty()) return
+                }
+                kotlin.test.fail("未调度后台解析")
+            }
+            render()
+            text.value = "开头" + "旧".repeat(5000)
+            awaitWork()
+            assertEquals(parseBlocks("开头"), shown)
             val replacement = "新文档".repeat(2000)
             text.value = replacement
-            val expected = parseBlocks(replacement)
-            for (frame in 2..250) {
-                page.render(frame * 16_000_000L).close()
-                if (shown == expected) return
-                kotlin.test.assertNull(shown)
-                Thread.sleep(4)
-            }
-            kotlin.test.fail("未收到最新文档")
+            render()
+            assertNull(shown)
+            pending.removeFirst().run()
+            awaitWork()
+            assertNull(shown)
+            pending.removeFirst().run()
+            repeat(5) { render() }
+            assertEquals(parseBlocks(replacement), shown)
         } finally { page.close() }
     }
 
