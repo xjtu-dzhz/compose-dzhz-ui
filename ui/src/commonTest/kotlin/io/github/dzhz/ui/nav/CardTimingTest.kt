@@ -1,6 +1,8 @@
 package io.github.dzhz.ui.nav
 
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Rect
+import io.github.dzhz.ui.motion.SystemMotion
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,7 +38,9 @@ class CardTimingTest {
         for (hz in rates) {
             val open = timeTo95Percent(card, screen, CardMotion.Mode.Open, hz)
             val close = timeTo95Percent(screen, card, CardMotion.Mode.Pop, hz)
-            assertTrue(abs(open - close) < 48_000_000L, "$hz Hz: open=$open ns, close=$close ns")
+            // 两帧目标，两个到位时刻分别向上取整，最多再差一帧。
+            val tolerance = (3_000_000_000L + hz - 1) / hz
+            assertTrue(abs(open - close) <= tolerance, "$hz Hz: open=$open ns, close=$close ns")
         }
     }
 
@@ -104,6 +108,26 @@ class CardTimingTest {
             val rect = motion.rect
             assertTrue(abs(rect.height - to.height) <= 0.03f * (screen.height - card.height))
             assertTrue(abs(rect.width - to.width) <= 0.03f * (screen.width - card.width))
+        }
+    }
+
+    @Test fun verySlowFramesReachFullSizeByNavigationHandoff() {
+        try {
+            for (scale in listOf(1f, 0.5f)) {
+                SystemMotion.attach(object : MotionDurationScale { override val scaleFactor = scale })
+                val motion = CardMotion(card)
+                motion.advance(0L, screen, CardMotion.Mode.Open)
+                val duration = (460L * scale).toLong()
+                var now = 0L
+                while (now < duration) {
+                    now = minOf(now + 120L, duration)
+                    motion.advance(now * 1_000_000L, screen, CardMotion.Mode.Open)
+                }
+                assertTrue(abs(motion.rect.width - screen.width) < screen.width * 0.03f, "$scale: ${motion.rect}")
+                assertTrue(abs(motion.rect.height - screen.height) < screen.height * 0.03f, "$scale: ${motion.rect}")
+            }
+        } finally {
+            SystemMotion.attach(null)
         }
     }
 

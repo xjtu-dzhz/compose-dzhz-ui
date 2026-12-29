@@ -195,8 +195,8 @@ class CardMotion(start: Rect) {
         target = to
         // 单次卡顿仍只走一小步。连续慢帧则按实际节奏推进，避免导航已结束、弹簧还停在半途。
         val elapsed = (nowNanos - lastNanos) / 1e9f
-        val slow = mode != Mode.Held && elapsed > MAX_FRAME_SECONDS && elapsed <= 0.100f
-        val limit = if (slow && slowFrame) 1f / 15f else MAX_FRAME_SECONDS
+        val slow = mode != Mode.Held && elapsed > MAX_FRAME_SECONDS
+        val limit = if (slow && slowFrame) SLOW_FRAME_SECONDS else MAX_FRAME_SECONDS
         slowFrame = slow
         var left = SystemMotion.scaled(elapsed.coerceIn(0f, limit))
         lastNanos = nowNanos
@@ -264,5 +264,7 @@ class CardMotion(start: Rect) {
 
         private const val STEP_SECONDS = 0.004f
         private const val MAX_FRAME_SECONDS = 0.034f
+        // 持续低帧率时仍限制每次积分的工作量，不追补应用挂起期间的全部时间。
+        private const val SLOW_FRAME_SECONDS = 0.120f
     }
 }

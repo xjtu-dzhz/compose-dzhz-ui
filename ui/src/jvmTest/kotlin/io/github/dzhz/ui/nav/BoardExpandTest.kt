@@ -63,9 +63,10 @@ class BoardExpandTest {
         val rest = height()
         val at = Offset(100f, 90f)
         touchDown(at)
-        advance(48)
+        // touchDown、frame、height 内的 framePixels 分别推进 16 ms。
+        frame()
         assertTrue(height() in 1 until rest, "按下后应尽早出现可见反馈")
-        advance(144)
+        advance(192)
         val pressed = height()
         assertTrue(pressed in 1..rest - 3, "原高 $rest，按下 $pressed")
         touchUp(at)
