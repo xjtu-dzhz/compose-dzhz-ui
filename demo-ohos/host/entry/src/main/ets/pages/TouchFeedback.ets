@@ -2,7 +2,7 @@
 import { audio } from '@kit.AudioKit'
 import { vibrator } from '@kit.SensorServiceKit'
 
-// 对应 Kotlin 的 SegmentTick、SegmentFrequentTick、ContextClick、Confirm、Reject。
+// 与 Kotlin PresetFeedback 同序：普通刻度与开启、密集刻度与关闭、长按、确认、拒绝。
 const presets: string[] = ['haptic.effect.sharp', 'haptic.effect.soft', 'haptic.effect.hard',
   'haptic.notice.success', 'haptic.notice.fail']
 const durations: number[] = [12, 7, 12, 25, 45]

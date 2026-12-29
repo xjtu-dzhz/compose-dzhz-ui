@@ -180,3 +180,31 @@ test('触感预设、能力缓存、短振动回退、静音和转入后台', as
     'haptic.effect.sharp', 7, 'haptic.effect.hard', 'haptic.notice.success', 'haptic.notice.fail', 'haptic.effect.hard',
   ].map(value => ['touch', value]))
 })
+
+test('连续改选只播放最新触感，切到后台再回来不补播旧触感', async () => {
+  const played = []
+  const pending = new Map()
+  const vibrator = {
+    isSupportEffect: name => new Promise(resolve => pending.set(name, resolve)),
+    startVibration: async effect => played.push(effect.effectId ?? effect.duration),
+  }
+  const group = { getRingerModeSync: () => 0 }
+  const audio = {
+    AudioRingMode: { RINGER_MODE_SILENT: 1 },
+    getAudioManager: () => ({ getVolumeManager: () => ({ getVolumeGroupManagerSync: () => group }) }),
+  }
+  const feedback = host('TouchFeedback', { '@kit.AudioKit': { audio }, '@kit.SensorServiceKit': { vibrator } })
+  feedback.setVisible(true)
+  const on = feedback.play(0)
+  const off = feedback.play(1)
+  pending.get('haptic.effect.soft')(true)
+  await off
+  pending.get('haptic.effect.sharp')(false)
+  await on
+  const hold = feedback.play(2)
+  feedback.setVisible(false)
+  feedback.setVisible(true)
+  pending.get('haptic.effect.hard')(true)
+  await hold
+  assert.deepEqual(played, ['haptic.effect.soft'])
+})

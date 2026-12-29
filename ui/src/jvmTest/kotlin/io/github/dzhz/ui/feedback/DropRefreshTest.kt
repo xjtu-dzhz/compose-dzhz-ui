@@ -51,6 +51,17 @@ class DropRefreshTest {
         assertEquals(emptyList(), done)
     }
 
+    @Test fun pullingAgainAfterBackingOffRefreshesOnceOnRelease() = refresh {
+        touchDown(Offset(200f, 100f))
+        for (i in 1..30) touchMove(Offset(200f, 100f + 10f * i))
+        for (i in 1..27) touchMove(Offset(200f, 400f - 10f * i))
+        for (i in 1..27) touchMove(Offset(200f, 130f + 10f * i))
+        assertEquals(emptyList(), done)
+        touchUp(Offset(200f, 400f))
+        advance(500)
+        assertEquals(listOf("刷"), done)
+    }
+
     /** 松手了，应用却没真的开始刷新（没网、正忙）：圆钮要收走，还能再拉。 */
     @Test fun letsGoWhenNothingStarts() = run({
         DropRefresh(false, { done += "刷" }) { LazyColumn(Modifier.fillMaxSize()) { items(30) { Text("行 $it", Modifier.fillMaxWidth().height(60.dp)) } } }

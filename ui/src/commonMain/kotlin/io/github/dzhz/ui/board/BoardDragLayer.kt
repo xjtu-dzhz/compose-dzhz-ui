@@ -15,7 +15,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import io.github.dzhz.ui.input.LocalInputProfile
 import io.github.dzhz.ui.input.awaitMouseDragStart
 
@@ -234,7 +234,8 @@ private suspend fun AwaitPointerEventScope.awaitGrabOrCancellation(pointerId: Po
                 val event = awaitPointerEvent(PointerEventPass.Main)
                 val change = event.changes.firstOrNull { it.id == pointerId }
                 // 「归别人了」= 一次真的位移被消费；按下、原地不动的事件被消费不算
-                fun taken(c: PointerInputChange) = c.isConsumed && c.positionChanged()
+                fun taken(c: PointerInputChange) =
+                    c.previousPressed && c.pressed && c.isConsumed && c.positionChangedIgnoreConsumed()
                 if (change == null || !change.pressed || event.changes.count { it.pressed } > 1 ||
                     (change.position - origin).getDistance() > slop ||
                     event.changes.any { taken(it) || it.isOutOfBounds(size, extendedTouchPadding) }

@@ -200,13 +200,19 @@ fun GlassWheelPicker(
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (event.isGlassTouchCancelled() || (pointer.isConsumed && pointer.pressed)) break
+                            if (event.isGlassTouchCancelled() || pointer.isConsumed) break
                             tracker.addPosition(pointer.uptimeMillis, pointer.position)
-                            if (!dragging && abs(pointer.position.y - down.position.y) > viewConfiguration.touchSlop) {
+                            val distance = pointer.position.y - down.position.y
+                            val slop = viewConfiguration.touchSlop
+                            if (!dragging && abs(distance) > slop) {
                                 dragging = true
                                 repeat.cancel()
                                 motion.begin()
-                            } else if (dragging && pointer.pressed) motion.drag(pointer.position.y - pointer.previousPosition.y)
+                                // 起拖这帧可能已经跨过一整格，只扣掉起拖阈值。
+                                motion.drag(if (distance > 0f) distance - slop else distance + slop)
+                            } else if (dragging && (pointer.pressed || pointer.position.y != pointer.previousPosition.y)) {
+                                motion.drag(pointer.position.y - pointer.previousPosition.y)
+                            }
                             pointer.consume()
                             if (!pointer.pressed) {
                                 repeat.cancel()

@@ -3,6 +3,7 @@ package io.github.dzhz.ui.nav
 import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -63,7 +64,21 @@ fun PageHost(
             NavDisplay(backStack = backStack, onBack = onBack) { pages(expand) }
         }
         if (!nested) ExpandOverlay(screenCornerPx)
+        OpeningTouchGuard(backStack)
     }
+}
+
+/** 展开中让触点命中这一层，避免点到页面按钮。这里不消费移动，外层的 swipeBack 仍可接管右滑。 */
+@Composable
+private fun BoxScope.OpeningTouchGuard(backStack: PageStack) {
+    val live = ExpandOrigins.contentTransition.value ?: return
+    if (live.popping || live.ending) return
+    // 嵌套宿主共用叠加层，只有真正打开这张卡的宿主需要挡触摸。
+    val top = backStack.lastOrNull() as? PageRoute ?: return
+    if (ExpandOrigins.originOf(top::class) !== live.origin) return
+    Spacer(Modifier.matchParentSize().pointerInput(Unit) {
+        awaitPointerEventScope { while (true) awaitPointerEvent() }
+    })
 }
 
 /** 登记栈底的主界面。[seeThrough] 是背景透出系统壁纸时用：被盖住时整页淡掉，不然会透过上面那页看见它。 */

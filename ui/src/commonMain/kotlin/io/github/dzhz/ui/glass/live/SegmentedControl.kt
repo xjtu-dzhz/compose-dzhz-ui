@@ -300,7 +300,6 @@ fun SegmentedControl(
                             pressedLabel?.let { labelPresses[it].press(IntSize(geometry.widths[it], geometry.indicatorHeight.roundToInt())) }
                             // 原厂只在拖动时从每项两侧扣掉切换距离，普通点按使用完整项目。
                             val switchDistance = GlassSegmentedControlDefaults.switchDistance.toPx().toInt().toFloat()
-                            val hitInset = if (dragging) switchDistance else 0f
                             var ownsDrag = false
                             var completed = false
                             val tracker = GlassVelocityTracker()
@@ -328,11 +327,12 @@ fun SegmentedControl(
                                     tracker.add(change, coordinates)
                                     if (change.pressed) touch.move(windowPosition)
                                     // 拖着时按滑块该在的位置判断到了哪一格，不按手指：抓着滑块边上拖也不会提前换格
-                                    val target = if (dragging) {
+                                    // 上一次点选还没滑到位时又点了一下，按标签命中，不能按途中的滑块选回旧项。
+                                    val target = if (ownsDrag) {
                                         val center = motion.follow(change.position.x - down.position.x, 10.dp.toPx())
-                                        geometry.hit(center, hitInset) ?: session.preview
-                                    } else geometry.hit(change.position.x + padding, hitInset)
-                                    if (dragging && change.pressed && target != null && target != session.preview) {
+                                        geometry.hit(center, switchDistance) ?: session.preview
+                                    } else geometry.hit(change.position.x + padding)
+                                    if (ownsDrag && change.pressed && target != null && target != session.preview) {
                                         session.select(target, commitOnRelease) { submit.value(it) }
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }

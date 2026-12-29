@@ -20,6 +20,20 @@
 
 单独从弹簧第一次推进计时，按每个维度各自的行程计算 95% 到位时刻。60、90、120 Hz 的打开 / 返回分别为 250 / 250、244.4 / 255.6、241.7 / 250 ms。允许相差两帧，另留一帧采样取整误差。连续 120 ms 慢帧在 1 倍和 0.5 倍时长下分别积分到 460 和 230 ms，宽高误差均小于屏幕对应尺寸的 3%。这项测试不含等待页面组合和叠加层就绪的时间。
 
+## 交互中途改主意
+
+[主提案 #46](https://github.com/xjtu-dzhz/compose-dzhz-ui/issues/46) 首批复测。将同一批 JVM 测试分别放在 `0a82765` 和本次修改上。74 项中基线失败 13 项，修复后全部通过。用以下命令复查这组场景。
+
+```sh
+./gradlew :ui:jvmTest --tests '*CardSwipeInteractionTest*' --tests '*PageHostTest*' --tests '*BackGestureTest*' \
+  --tests '*TilePressInteractionTest*' --tests '*BoardDragLayerTest*' --tests '*ReorderDragTest*' --tests '*DropRefreshTest*' \
+  --tests '*SegmentedTabsDragTest*' --tests '*AppSliderTest*' --tests '*NamedSliderTest*' --tests '*GlassControlsTest*' --tests '*ConsumedReleaseTest*'
+```
+
+- 展开到 25%、50%、75% 时，从页面内部右滑。快甩只退一页，慢放取消后能点击，还能再次返回。直接点页面或底卡不会误触。另用导航事件分发器模拟预测返回取消，Android 系统边缘手势仍需实机复测。
+- 在 400 × 800 的离屏场景，同一位置松手，速度约为 250、1000 px/s。分别从松手前所在的位置计，16 ms 后窗口高度缩短约 43.8、46.7 px。现有弹簧已体现速度差异，保持原有力度。
+- 沿用上节方法，三种卡片打开均为 304 ms，返回依次为 320、304、320 ms。100 次按压反馈均为 48 ms。每帧 4、16 px 的拖动延迟 P95 仍为 80、32 ms。**慢拖起步仍超过 50 ms 目标**。开始移动后匀速段未观察到停步或反向。这些时间来自虚拟时钟。
+
 ## 帧节奏与卡顿风险
 
 JVM 离屏按目标节奏驱动，同一宿主串行执行基线与 f169fd3（审查后仅对连续慢帧放宽积分上限），每档每方向预热 3 轮后采样 50 轮。每帧工作耗时超过 1000 / Hz 毫秒即计为超预算。间隔取同轮相邻帧完成时刻之差，只统计运动段。表中均按打开 / 返回排列。

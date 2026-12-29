@@ -1,0 +1,221 @@
+package io.github.dzhz.ui.nav
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import io.github.dzhz.ui.board.BoardGroup
+import io.github.dzhz.ui.board.BoardLayout
+import io.github.dzhz.ui.board.BoardLook
+import io.github.dzhz.ui.board.BoardScaffold
+import io.github.dzhz.ui.board.BoardTile
+import io.github.dzhz.ui.board.CardColors
+import io.github.dzhz.ui.board.CardFace
+import io.github.dzhz.ui.board.rememberBoard
+import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.input.InputProfile
+import io.github.dzhz.ui.input.InputScene
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import top.yukonga.miuix.kmp.nav.core.navBackStackOf
+
+/** 触摸事件穿过 PageHost 的 swipeBack，连同越过阈值和松手测速一起测。 */
+class CardSwipeInteractionTest {
+    private val stack = navBackStackOf(TestPage.Main)
+    private var opens = 0
+    private var backs = 0
+    private var pageClicks = 0
+
+    @AfterTest fun reset() = ExpandOrigins.clear()
+
+    private fun scene(predictiveBack: DirectNavigationEventInput? = null, test: InputScene.() -> Unit) {
+        val dispatcher = NavigationEventDispatcher()
+        if (predictiveBack != null) dispatcher.addInput(predictiveBack)
+        val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }
+        val page = TestPage.Library
+        val tile = BoardTile("tile", page.id, 0f, 0f, 2f, 2f)
+        val layout = BoardLayout(listOf(BoardGroup("main", tiles = listOf(tile))))
+        val face = CardFace(page.id, SoftIcons.Add.outline, "图书馆", colors = CardColors.of(Color.Blue), onClick = {
+            opens++
+            ExpandOrigins.onPush(page, aboveRoot = true)
+            stack.add(page)
+        })
+        try {
+            InputScene.run(InputProfile.Touch, {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                    PageHost(stack, onBack = {
+                        backs++
+                        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+                    }) { expand ->
+                        rootPage<TestPage.Main>(stack) {
+                            BoardScaffold(rememberBoard(layout, {}), mapOf(page.id to face), BoardLook())
+                        }
+                        page<TestPage.Library>(expand(TestPage.Library::class)) {
+                            Box(Modifier.fillMaxSize().background(Color.Green).clickable { pageClicks++ })
+                        }
+                    }
+                }
+            }) {
+                advance(900)
+                test()
+            }
+        } finally {
+            dispatcher.dispose()
+        }
+    }
+
+    private fun InputScene.openCard(doubleTap: Boolean = false) {
+        val before = opens
+        val at = Offset(100f, 90f)
+        repeat(if (doubleTap) 2 else 1) { touchDown(at); touchUp(at) }
+        advance(1000)
+        assertEquals(before + 1, opens)
+        assertEquals(2, stack.size)
+        assertEquals(TestPage.Library, stack.last())
+        assertNull(ExpandOrigins.contentTransition.value)
+    }
+
+    /** 返回抬手后第一帧的高度变化。每轮都从该轮最后的跟手位置开始算。 */
+    private fun InputScene.swipe(end: Int, frameMs: Long, commit: Boolean, turnAt: Int = end): Float {
+        val before = backs
+        val taps = pageClicks
+        val opening = ExpandOrigins.contentTransition.value?.takeUnless { it.popping }
+        // 展开时左缘可能还在页面外。把整段手势右移，从页面内部按下，验证滑动确实穿过了防误触层。
+        val shift = if (opening == null) 0f else 136f
+        fun point(x: Int) = Offset(x + shift, 400f)
+        touchDown(point(32))
+        touchMove(point(64), frameMs) // 这一步跨过触摸阈值，后面从这一点算进度。
+        for (x in 72 until turnAt step 8) touchMove(point(x), frameMs)
+        if (turnAt > end) {
+            for (x in turnAt downTo end + 8 step 8) touchMove(point(x), frameMs)
+        }
+        val held = assertNotNull(ExpandOrigins.contentTransition.value, "没有进入手势返回")
+        assertTrue(held.popping && held.held && held.window.width < 400f, "滑动未接管页面，popping=${held.popping} held=${held.held} window=${held.window}")
+        if (opening != null) assertTrue(held.motion === opening.motion, "打开途中接管换了一根弹簧")
+        assertEquals(before, backs)
+        val height = held.window.height
+        touchUp(point(end)) // 发送抬手并推进 16 ms
+        val contraction = height - held.window.height
+        var landed = false
+        repeat(64) {
+            val live = ExpandOrigins.contentTransition.value
+            if (live != null && !live.ending && live.returningToCard) {
+                assertTrue(commit, "反悔时不应飞向卡片")
+                assertTrue(live.motion === held.motion, "松手后换了一根弹簧")
+                if (live.away < 1f) landed = true
+            }
+            frame()
+        }
+        assertNull(ExpandOrigins.contentTransition.value)
+        assertEquals(taps, pageClicks, "滑动不应触发页面点击")
+        assertEquals(before + (if (commit) 1 else 0), backs)
+        if (commit) {
+            assertTrue(landed, "返回时未进入原卡片接手的范围")
+            assertEquals(1, stack.size)
+            assertEquals(TestPage.Main, stack.last())
+        } else {
+            assertEquals(2, stack.size)
+            assertEquals(TestPage.Library, stack.last())
+            val center = Offset(200f, 400f)
+            touchDown(center); touchUp(center)
+            assertEquals(taps + 1, pageClicks, "反悔后页面应能继续操作")
+        }
+        return contraction
+    }
+
+    @Test fun shortSwipeNeedsAFlingAndDoubleTapOpensOnlyOnce() = scene {
+        openCard(doubleTap = true)
+        // 同样滑过 96 px，分别以 250、1000 px/s 松手。
+        swipe(end = 160, frameMs = 32, commit = false)
+        swipe(end = 160, frameMs = 8, commit = true)
+    }
+
+    /** 对齐导航进度，避免用固定延迟猜卡片展开到了哪一帧。 */
+    private fun InputScene.openUntil(fraction: Float): ExpandOrigins.ContentTransition {
+        val at = Offset(100f, 90f)
+        touchDown(at); touchUp(at)
+        for (i in 1..32) {
+            val live = ExpandOrigins.contentTransition.value
+            if (live != null && live.overlayReady && live.progress >= fraction) {
+                assertTrue(!live.popping && live.progress <= fraction + 0.05f)
+                return live
+            }
+            frame()
+        }
+        error("未观察到卡片展开到 $fraction")
+    }
+
+    private fun InputScene.interruptOpening(commit: Boolean) {
+        for (fraction in listOf(0.25f, 0.5f, 0.75f)) {
+            val before = opens
+            openUntil(fraction)
+            swipe(end = 144, frameMs = if (commit) 8 else 32, commit = commit)
+            if (!commit) swipe(end = 240, frameMs = 32, commit = true)
+            assertEquals(before + 1, opens)
+        }
+    }
+
+    @Test fun openingCanBeCancelledAndStillRespondToTheNextBack() = scene { interruptOpening(commit = false) }
+
+    @Test fun openingCanBeReversedByAFling() = scene { interruptOpening(commit = true) }
+
+    @Test fun tapsDuringOpeningNeitherReopenTheCardNorClickThePage() = scene {
+        openUntil(0.25f)
+        val center = Offset(200f, 400f)
+        val tile = Offset(100f, 90f)
+        touchDown(center); touchUp(center)
+        touchDown(tile); touchUp(tile)
+        advance(1000)
+        assertEquals(1, opens)
+        assertEquals(2, stack.size)
+        assertEquals(0, pageClicks)
+        touchDown(center); touchUp(center)
+        assertEquals(1, pageClicks)
+    }
+
+    @Test fun predictiveCancellationDuringOpeningLeavesInPageSwipeAvailable() {
+        val input = DirectNavigationEventInput()
+        scene(input) {
+            val opening = openUntil(0.5f)
+            // 直接走系统返回使用的分发器，不经过页内的触摸识别和松手判定。
+            fun event(i: Int) = NavigationEvent(
+                swipeEdge = NavigationEvent.EDGE_RIGHT, progress = i / 16f,
+                touchX = 400f - 25f * i, touchY = 400f, frameTimeMillis = 1000L + 16L * i,
+            )
+            input.backStarted(event(0))
+            for (i in 1..6) { input.backProgressed(event(i)); frame() }
+            val held = assertNotNull(ExpandOrigins.contentTransition.value)
+            assertTrue(held.held && held.motion === opening.motion)
+            input.backCancelled()
+            advance(1000)
+            assertNull(ExpandOrigins.contentTransition.value)
+            assertEquals(2, stack.size)
+            assertEquals(0, backs)
+            swipe(end = 240, frameMs = 32, commit = true)
+            assertEquals(1, opens)
+        }
+    }
+
+    @Test fun reversingAFarSwipeCancelsAndBothReleaseSpeedsCanLand() = scene {
+        openCard()
+        // 松手时都已越过屏宽的 35%，只有往回甩的那次应取消。
+        swipe(end = 240, frameMs = 8, commit = false, turnAt = 352)
+        val slow = swipe(end = 240, frameMs = 32, commit = true)
+        openCard()
+        val fast = swipe(end = 240, frameMs = 8, commit = true)
+        assertTrue(slow > 0f && fast > slow, "同一位置松手，首帧收拢量为慢放 $slow、快甩 $fast")
+    }
+}

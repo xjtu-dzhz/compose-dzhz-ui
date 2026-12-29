@@ -52,6 +52,18 @@ class SegmentedTabsDragTest {
         assertEquals(listOf(3), picked)
     }
 
+    @Test fun tappingAgainWhileTheIndicatorIsMovingUsesTheTappedLabel() = scene {
+        val last = assertNotNull(find("全天"))
+        val next = assertNotNull(find("下午"))
+        touchDown(last); touchUp(last)
+        touchDown(last); touchUp(last)
+        assertEquals(listOf(3), picked, "重复点按不能退回滑块途经的标签")
+        touchDown(next); touchUp(next)
+        advance(800)
+        assertEquals(listOf(3, 1), picked)
+        assertEquals(1, selected)
+    }
+
     /** 安卓 14 及以下、没有显卡加速时的简化画法也能拖、能点。 */
     @Test fun plainVersionDragsToo() = scene(accelerated = false) {
         val from = assertNotNull(find("上午"))

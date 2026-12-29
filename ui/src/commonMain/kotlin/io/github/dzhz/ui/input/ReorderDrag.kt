@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.ui.unit.dp
 
 /** 鼠标按下后挪出这么远才算拖。比系统的鼠标阈值（几乎为 0）大，点击时手抖一下不会变成拖动。 */
@@ -30,8 +31,13 @@ suspend fun AwaitPointerEventScope.awaitMouseDragStart(
     val slop = MouseDragSlop.toPx()
     while (true) {
         val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id } ?: return null
-        if (!change.pressed || (change.isConsumed && change.positionChange() != Offset.Zero)) return null
+        if (!change.pressed || (change.isConsumed && change.positionChangedIgnoreConsumed())) return null
         if ((change.position - down.position).getDistance() > slop) return change
+        // 未起拖时，下层或滚动容器可能在本轮稍后才接手。即使下一帧没被消费，也不能再抢回。
+        if (pass != PointerEventPass.Final) {
+            val last = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: return null
+            if (last.isConsumed && last.positionChangedIgnoreConsumed()) return null
+        }
     }
 }
 

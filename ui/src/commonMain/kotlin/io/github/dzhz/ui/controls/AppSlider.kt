@@ -288,11 +288,15 @@ private fun SliderCore(
                         fun at(x: Float) = (x - pad) / room
                         val down = awaitFirstDown()
                         val start = at(down.position.x)
-                        // 离哪一头近就抓哪一头；两头叠在一起时看往哪边拖
-                        val near = current.indices.minBy { abs(current[it] - start) }
-                        // 按在滑块上才有反应；点在别处，滑块自己滑过去就够了
-                        val onKnob = abs(current[near] - start) * room < rest.toPx() * 0.6f
-                        if (onKnob) held = near
+                        // 还在滑向目标时，抓住的是眼前的滑块。点在轨道上仍按目标值选最近的一头。
+                        val visible = shown.map { it.value.coerceIn(0f, 1f) }
+                        val closest = visible.indices.minBy { abs(visible[it] - start) }
+                        val onKnob = abs(visible[closest] - start) * room < rest.toPx() * 0.6f
+                        val near = if (onKnob) closest else current.indices.minBy { abs(current[it] - start) }
+                        if (onKnob) {
+                            held = near
+                            finger = visible[near]
+                        }
                         touched = true
                         try {
                             var over = 0f
@@ -310,10 +314,12 @@ private fun SliderCore(
                                 }
                                 return@awaitEachGesture
                             }
-                            val index = if (current.size == 2 && current[0] == current[1]) (if (over > 0f) 1 else 0) else near
+                            // 两头叠在一起时才按方向区分，尚在靠拢的滑块仍可单独抓住。
+                            val together = current.size == 2 && current[0] == current[1] && (!onKnob || visible[0] == visible[1])
+                            val index = if (!together) near else if (over > 0f) 1 else 0
                             held = index
                             // 按在滑块上就保持手指和滑块的相对位置，不跳一下
-                            val grab = if (onKnob) current[index] - start else 0f
+                            val grab = if (onKnob) visible[index] - start else 0f
                             fun follow(position: Offset) {
                                 val to = at(position.x) + grab
                                 finger = to.coerceIn(0f, 1f).let { if (sticky) magnet(it * (steps + 1)) / (steps + 1) else it }
@@ -328,14 +334,14 @@ private fun SliderCore(
                             // 只占横向的话，竖着移的那几下会让外面的页面滚起来，把手势抢走
                             while (true) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == drag.id } ?: break
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
+                                if (change.isConsumed) break
                                 if (change.positionChanged()) follow(change.position)
                                 change.consume()
+                                if (!change.pressed) {
+                                    finished?.invoke()
+                                    break
+                                }
                             }
-                            finished?.invoke()
                         } finally {
                             held = NONE
                             touched = false
