@@ -196,7 +196,7 @@ private fun rememberTileGlassFrame(
     val softLight = rememberWallpaperGlassLight(dark)
     // 玻璃都不开离屏层，画在卡面背后单独的一层（[backing]）：卡片一动只重画那一层，不连带卡面文字重录。
     // - 液态折射：背景快照 + 单趟着色器（折射、边缘清晰、色散、饱和度、轮廓高光，见 WallpaperGlass）；
-    //   卡面不透明，投影用系统原生阴影。快照没到、设备跑不了着色器时退回柔光玻璃；
+    //   快照没到时按相同半径与底色现糊，设备跑不了着色器时退回柔光玻璃；
     // - 柔光玻璃：贴模糊快照（快照没到时贴糊好的背景层）+ 白光 + 细描边；
     // - 没有壁纸细节（纯色 / 渐变 / 壁纸已被糊平）：不贴背景，卡片是透的。
     val tone = LocalSkinTone.current
@@ -205,10 +205,9 @@ private fun rememberTileGlassFrame(
     val glass = LocalWallpaperGlass.current
     val front = LocalHeadOverlap.current?.front?.takeIf { it.ready && sample != null }
     // 会动的头图没有快照，折射读不到，这几张改用柔光
-    val glassReady = look.refraction && front?.live == null && sample != null && glass != null && glass.ready && wallpaperGlassSupported
+    val refract = look.refraction && front?.live == null && sample != null && glass != null && wallpaperGlassSupported
     val material = when {
         // 不带投影：卡片打开 / 收回的连续转场里没有它，首尾会跳一下
-        glassReady -> Modifier
         liquid -> Modifier
         tone != null -> Modifier
             .clip(SmoothRoundedShape(radius))
@@ -220,8 +219,8 @@ private fun rememberTileGlassFrame(
             .border(hairlineWidth, hairline, SmoothRoundedShape(radius))
     }
     val backing: Modifier? = when {
-        glassReady -> remember(glass, radius, dark, front) {
-            Modifier.liquidGlass(requireNotNull(glass), radius, tint = liquidGlassFill(dark), rimAlpha = wallpaperGlassRimAlpha(dark), front = front)
+        refract -> remember(glass, radius, dark, front, look.preview) {
+            Modifier.liquidGlass(requireNotNull(glass), radius, tint = liquidGlassFill(dark), rimAlpha = wallpaperGlassRimAlpha(dark), front = front, preview = look.preview)
         }
         liquid -> Modifier.softGlass(sample, radius, fill = if (sample != null) liquidFill else Color.Transparent, softLight = softLight, dark = dark, front = front)
         else -> null

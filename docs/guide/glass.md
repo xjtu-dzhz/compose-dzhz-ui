@@ -19,6 +19,28 @@ DzhzTheme {
 
 第一个参数决定页面用不用玻璃顶栏，给 `false` 时顶栏是实底。
 
+## 玻璃光效
+
+在 `GlassWindow` 外提供 `LocalGlassLightIntensity`，底栏、浮动工具栏和菜单会一起调节边缘高光与光晕。背景模糊、投影、按压反馈和页面动画保持原样。
+
+```kotlin
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.dzhz.ui.glass.live.GlassLightIntensity
+import io.github.dzhz.ui.glass.live.LocalGlassLightIntensity
+
+CompositionLocalProvider(LocalGlassLightIntensity provides GlassLightIntensity.Weak) {
+    GlassWindow(glassEffectsSupported) { App() }
+}
+```
+
+| 档位 | 边缘高光 | 内光晕与焦散 |
+| --- | ---: | ---: |
+| 弱 `Weak` | 25% | 10% |
+| 均衡 `Balanced` | 60% | 45% |
+| 强 `Strong` | 100% | 100% |
+
+比例基于每个组件在当前主题下的原始强度。库默认用强档，演示应用默认用弱档，可在「我的 → 外观 → 玻璃光效」切换。关闭 `LocalGlassContourGlowEnabled` 或开启 `LocalReducedEffects` 时，轮廓光会关闭。恢复后仍沿用选中的档位。
+
 ## 采样源从哪来
 
 | 场合 | 采样源 |

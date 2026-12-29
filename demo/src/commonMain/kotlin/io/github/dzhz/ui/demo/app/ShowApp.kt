@@ -1,5 +1,7 @@
 package io.github.dzhz.ui.demo.app
 
+import io.github.dzhz.ui.glass.live.GlassLightIntensity
+import io.github.dzhz.ui.glass.live.LocalGlassLightIntensity
 import io.github.dzhz.ui.glass.live.glassEffectsSupported
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -79,13 +81,16 @@ internal class ShowLook(english: Boolean) {
     /** 减弱动效。 */
     var calm by mutableStateOf(false)
 
+    var glassLight by mutableStateOf(GlassLightIntensity.Weak)
+
     /** 首页头图，见 [ShowHeads]。 */
     var head by mutableIntStateOf(0)
 }
 
 internal sealed class ShowRoute(override val id: String) : PageRoute {
     data object Root : ShowRoute("show")
-    data class Face(val key: String) : ShowRoute("show/face/$key")
+    // 与 CardFace.key 一致，沿用卡片板在松手时登记的起点和按压尺寸。
+    data class Face(val key: String) : ShowRoute(key)
     data class Place(val index: Int) : ShowRoute("show/place/$index")
     data class Part(val demo: String) : ShowRoute("show/part/$demo")
     data object About : ShowRoute("show/about")
@@ -97,7 +102,10 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColo
     val look = remember { ShowLook(english) }
     DzhzTheme(dark = when (look.night) { 1 -> false; 2 -> true; else -> dark }, seed = look.seed, dynamicColor = dynamicColor) {
         DemoLocale(look.english) {
-            CompositionLocalProvider(LocalReducedEffects provides (look.calm || LocalReducedEffects.current)) {
+            CompositionLocalProvider(
+                LocalReducedEffects provides (look.calm || LocalReducedEffects.current),
+                LocalGlassLightIntensity provides look.glassLight,
+            ) {
                 GlassWindow(glassEffectsSupported) { ShowPages(look) }
             }
         }

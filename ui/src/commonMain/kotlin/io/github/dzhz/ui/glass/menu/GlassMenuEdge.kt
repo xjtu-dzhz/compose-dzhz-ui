@@ -6,21 +6,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.glass.live.GlassEdge
 import io.github.dzhz.ui.glass.live.GlassEdgeStyle
-import io.github.dzhz.ui.glass.live.LocalGlassContourGlowEnabled
+import io.github.dzhz.ui.glass.live.currentGlassLight
 
 @Composable
 internal fun rememberGlassMenuEdge(dark: Boolean, radiusPx: Float, cornerWeight: Float, mix: Color, blend: Color): GlassEdge {
-    val contourGlowEnabled = LocalGlassContourGlowEnabled.current
-    return remember(dark, radiusPx, cornerWeight, mix, blend, contourGlowEnabled) {
+    val light = currentGlassLight()
+    return remember(dark, radiusPx, cornerWeight, mix, blend, light) {
         GlassEdge(
             style = if (dark) GlassEdgeStyle.Dark else GlassEdgeStyle.Light,
             radiusPx = radiusPx,
             cornerWeight = cornerWeight,
             mix = mix,
             blend = blend,
-            innerGlowAlpha = 0.6f * if (dark) 0.1f else 0.9f,
-            contourGlowEnabled = contourGlowEnabled,
-            lineAlpha = if (dark) 0.55f else 0.8f,
+            innerGlowAlpha = 0.6f * (if (dark) 0.1f else 0.9f) * (light?.glowScale ?: 0f),
+            contourGlowEnabled = light != null,
+            lineAlpha = (if (dark) 0.55f else 0.8f) * (light?.edgeScale ?: 0f),
             innerGlowScale = 0.9f,
             bottomLineScale = 1.25f,
         )

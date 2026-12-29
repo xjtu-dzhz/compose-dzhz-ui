@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -181,15 +182,21 @@ internal fun <T> GlassMenuWithSubMenu(
     themeTintEnabled: Boolean,
     trigger: (@Composable () -> Unit)? = null,
 ) {
-    val state = remember { SubMenuState<T>() }
     val mainScroll = rememberScrollState()
-    val childScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val main = remember { GlassMenuPanel<T>(scope, mainScroll) }
-    val child = remember { GlassMenuPanel<T>(scope, childScroll) }
     val effectivePlacement = resolveGlassMenuPlacement(placement, anchor)
     val motion = rememberGlassMenuMotion(expanded, morph = effectivePlacement == GlassMenuPlacement.FromElement)
     val mainTouch = rememberGlassTouchMotion(expanded)
+    // 先备好主菜单的交互和弹簧，第一次展开才创建二级面板。之后保留组合，
+    // 让收起途中重开能接着原来的进度走，落回按钮时的回弹也不会被取消。
+    var initialized by remember { mutableStateOf(false) }
+    if (expanded) {
+        SideEffect { initialized = true }
+    } else if (!initialized) return
+    val state = remember { SubMenuState<T>() }
+    val childScroll = rememberScrollState()
+    val child = remember { GlassMenuPanel<T>(scope, childScroll) }
     val childTouch = rememberGlassTouchMotion(expanded)
     val density = LocalDensity.current
     val backdrop = LocalGlassMenuBackdrop.current
@@ -205,7 +212,7 @@ internal fun <T> GlassMenuWithSubMenu(
     val fromElement = effectivePlacement == GlassMenuPlacement.FromElement
     val roomTop = with(density) { 16.dp.roundToPx() } + if (fromElement) safe.getTop(density) else 0
     val roomBottom = windowSize.height - with(density) { 32.dp.roundToPx() } - if (fromElement) safe.getBottom(density) else 0
-    val minWidth = subMenuWidth(items)
+    val minWidth = subMenuWidth(items, expanded || motion.visible)
     val parent = state.parentIndex?.let { items.getOrNull(it) }
     val childItems = if (parent == null) emptyList() else if (compact) listOf(parent.copy(dividerBefore = false)) +
         parent.children.mapIndexed { i, item -> if (i == 0) item.copy(dividerBefore = true) else item } else parent.children
@@ -828,18 +835,30 @@ internal fun <T> GlassMenuWithSubMenu(
 
 /** 整组菜单一样宽，按最长的那个二级选项来：点开二级时不变宽，字也不截断。 */
 @Composable
-private fun subMenuWidth(items: List<GlassMenuItem<*>>): Dp {
-    val children = items.flatMap { it.children }
-    if (children.isEmpty()) return GlassMenuMinWidth
+private fun subMenuWidth(items: List<GlassMenuItem<*>>, visible: Boolean): Dp {
+    // 只缓存排版需要的数据，避免点击回调变化引起重测或被缓存持有。
+    val labels = buildList {
+        for (parent in items) for (child in parent.children) {
+            val icon = if (child.icon != null) GlassMenuItemIconSize + GlassMenuItemIconSpacing else 0.dp
+            val check = if (child.checked != null) 24.dp + GlassMenuItemIconSpacing else 0.dp
+            add(child.text to (icon + check))
+        }
+    }
+    if (labels.isEmpty()) return GlassMenuMinWidth
     val measurer = rememberTextMeasurer()
     val style = LocalGlassMenuStyle.current.itemTextStyle
     val density = LocalDensity.current
-    return remember(children.map { it.text to (it.icon != null) }, style, density) {
-        val widest = children.maxOf { child ->
-            with(density) { measurer.measure(child.text, style, maxLines = 1).size.width.toDp() } + if (child.icon != null) GlassMenuItemIconSize + GlassMenuItemIconSpacing else 0.dp
+    // 收起后仍复用上次的宽度。菜单项、字号或字体变化只使缓存失效，下次要画才测。
+    val width by remember(labels, style, density, measurer) {
+        derivedStateOf {
+            val widest = labels.maxOf { (text, extra) ->
+                with(density) { measurer.measure(text, style, maxLines = 1).size.width.toDp() } + extra
+            }
+            (widest + 1.dp + (GlassMenuItemContentHorizontalPadding + GlassMenuItemStateHorizontalInset) * 2)
+                .coerceIn(GlassMenuMinWidth, GlassMenuMaxWidth)
         }
-        (widest + 1.dp + (GlassMenuItemContentHorizontalPadding + GlassMenuItemStateHorizontalInset) * 2).coerceIn(GlassMenuMinWidth, GlassMenuMaxWidth)
     }
+    return if (visible) width else GlassMenuMinWidth
 }
 
 private val SettledFrame = GlassMenuMotionFrame(Offset.Zero, 1f, 1f)

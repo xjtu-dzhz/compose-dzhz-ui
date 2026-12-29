@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,7 +84,7 @@ class TabPageMotion(private val count: Int, first: Int) {
     suspend fun settle(target: Int) = coroutineScope {
         job?.cancel()
         // 滑了一小段又放弃：退回去的那页还在上面淡掉，底下这页不动
-        if (shown(target) < 0.5f) top = target
+        if (shown(target) == 0f || shown(top) == 0f) top = target
         val start = speed
         speed = 0f
         running = true
@@ -104,8 +105,10 @@ class TabPageMotion(private val count: Int, first: Int) {
         pages.forEachIndexed { i, page -> page.floatValue = if (i == target) 1f else 0f }
     }
 
-    internal fun grab() {
+    /** 接管时记下已经露出的另一页。点底栏可以跨页，不能假设它紧挨着选中页。 */
+    internal fun grab(from: Int): Int {
         job?.cancel()
+        return pages.indices.filter { it != from && shown(it) > 0f }.maxByOrNull { shown(it) } ?: from
     }
 
     internal fun letGo(pagesPerSecond: Float) {
@@ -113,12 +116,12 @@ class TabPageMotion(private val count: Int, first: Int) {
     }
 
     /** 从 [from] 往旁边拖了 [moved] 页（向右为正）。没有下一页时只让一点点。 */
-    internal fun drag(from: Int, moved: Float) {
-        val next = from - moved.sign.toInt()
+    internal fun drag(from: Int, next: Int, moved: Float) {
         val far = abs(moved).coerceAtMost(1f)
         val real = next in 0 until count && next != from
         val away = if (real) far else 0.12f * (1f - 1f / (far * 0.55f / 0.12f + 1f))
-        if (real) top = next
+        // 壁纸上只有顶层淡入淡出。接管或松手时翻转层次也会让画面突变。
+        if (real && shown(next) == 0f) top = next
         pages.forEachIndexed { i, page ->
             page.floatValue = when { i == from -> 1f - away; real && i == next -> away; else -> 0f }
         }
@@ -196,29 +199,35 @@ fun Modifier.tabPageSwipe(
             if (from !in 0 until pageCount) return@awaitEachGesture
             val at = place[0]?.takeIf { it.isAttached }?.localToWindow(down.position) ?: return@awaitEachGesture
             val marks = here()
-            if (marks?.hit(at, prefersTabs = false) == true) return@awaitEachGesture
-            val first = marks?.hit(at, prefersTabs = true) == true ||
+            val takingOver = motion.moving
+            if (!takingOver && marks?.hit(at, prefersTabs = false) == true) return@awaitEachGesture
+            val first = takingOver || marks?.hit(at, prefersTabs = true) == true ||
                 down.position.x < EdgeBand.toPx() || down.position.x > size.width - EdgeBand.toPx()
-            var claimed: Float? = null
-            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                claimed = if (first) awaitClaim(down.id, viewConfiguration.touchSlop)
-                else awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }?.position?.x
-            }
-            val origin = claimed ?: return@awaitEachGesture
+            val slop = viewConfiguration.touchSlop
+            val claim = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                if (first) awaitClaim(down.id, slop)
+                else awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+            } ?: return@awaitEachGesture
             val tracker = VelocityTracker()
+            tracker.addPosition(down.uptimeMillis, down.position)
             val width = size.width.toFloat().coerceAtLeast(1f)
-            motion.grab()
-            var moved = 0f
+            val other = motion.grab(from)
+            val start = motion.shown(other) * (from - other).toFloat().sign
+            var moved = start
+            var next = other
+            var change = claim
             while (true) {
-                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                 tracker.addPosition(change.uptimeMillis, change.position)
                 change.consume()
                 if (!change.pressed) break
-                moved = (change.position.x - origin) / width
-                motion.drag(from, moved)
+                // 回拉到按下位置附近就归零。只扣触摸阈值，不能把跨过阈值的整帧都丢掉。
+                val dx = change.position.x - down.position.x
+                moved = start + dx.sign * (abs(dx) - slop).coerceAtLeast(0f) / width
+                next = if (start != 0f && moved.sign == start.sign) other else from - moved.sign.toInt()
+                motion.drag(from, next, moved)
+                change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
             }
             val speed = tracker.calculateVelocity().x / width
-            val next = from - moved.sign.toInt()
             val go = next in 0 until pageCount && moved != 0f &&
                 (abs(moved) > 0.5f || abs(speed) > FLING_PAGES_PER_SECOND && speed.sign == moved.sign)
             motion.letGo(if (go) abs(speed) else 0f)
@@ -304,11 +313,12 @@ fun TabPageHost(
                     .excludeFromPageText(!active)
                     .zIndex(if (if (animated) index == motion.top else active) 1f else 0f)
                     .graphicsLayer { if (animated) motion.draw(this, index, overWallpaper) else alpha = if (activeNow) 1f else 0f }
-                    .pointerInput(Unit) {
+                    .pointerInput(motion, animated) {
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (!activeNow) event.changes.forEach { it.consume() }
+                                // 横滑由外层先接。换页期间两页都不接内容点击，避免点到透明按钮。
+                                if (!activeNow || animated && motion.moving) event.changes.forEach { it.consume() }
                             }
                         }
                     },
@@ -348,8 +358,8 @@ private fun Modifier.swipeRegion(prefersTabs: Boolean): Modifier = composed {
     onGloballyPositioned { place.coordinates = it }
 }
 
-/** 抢在页面内容前面等一次横向拖动：横着走过起步距离就占住，返回那一刻的 x；竖着走、抬手、多指都放弃。 */
-private suspend fun AwaitPointerEventScope.awaitClaim(id: PointerId, slop: Float): Float? {
+/** 抢在页面内容前面等一次横向拖动：横着走过起步距离就占住，返回越过阈值的那次采样；竖着走、抬手、多指都放弃。 */
+private suspend fun AwaitPointerEventScope.awaitClaim(id: PointerId, slop: Float): PointerInputChange? {
     var travelled = Offset.Zero
     while (true) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -359,7 +369,7 @@ private suspend fun AwaitPointerEventScope.awaitClaim(id: PointerId, slop: Float
         if (abs(travelled.y) > slop && abs(travelled.y) >= abs(travelled.x)) return null
         if (abs(travelled.x) > slop) {
             change.consume()
-            return change.position.x
+            return change
         }
     }
 }

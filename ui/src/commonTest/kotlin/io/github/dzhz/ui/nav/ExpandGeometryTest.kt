@@ -139,6 +139,54 @@ class ExpandGeometryTest {
     }
 
     @Test
+    fun wideCardKeepsItsProgressWhenOpeningIsInterrupted() {
+        val page = Rect(0f, 0f, 400f, 800f)
+        val card = Rect(16f, 280f, 384f, 366f)
+        val pressed = Rect(22f, 282f, 378f, 364f)
+        for (held in listOf(false, true)) {
+            val motion = CardMotion(pressed)
+            val at = 32_000_000L
+            repeat(3) { motion.advance(it * 16_000_000L, page, CardMotion.Mode.Open) }
+            // 按下时缩掉的宽度还没长回来，高度已经开始向全屏展开。
+            val before = motion.rect
+            assertTrue(before.width < card.width && before.height > card.height)
+            val progress = motion.grown(card.size, page.size)
+            if (held) {
+                motion.advance(at, Rect(10f, 20f, 390f, 780f), CardMotion.Mode.Held)
+                assertEquals(progress, motion.grown(card.size, page.size), 0.0001f)
+            }
+            motion.advance(at, card, CardMotion.Mode.Pop)
+            assertNear(before, motion.rect)
+            assertEquals(progress, motion.grown(card.size, page.size), 0.0001f)
+            assertEquals((before.height - card.height) / (page.height - card.height), progress, 0.0001f)
+        }
+    }
+
+    @Test
+    fun reversingALongArcKeepsItsPositionAndVerticalVelocity() {
+        val card = Rect(144f, 230f, 324f, 410f)
+        val landscape = Rect(0f, 0f, 1280f, 800f)
+        for (hz in listOf(60, 90, 120)) {
+            val motion = CardMotion(card)
+            repeat(5) { motion.advance(it * 16_000_000L, landscape, CardMotion.Mode.Open) }
+            val at = 64_000_000L
+            val before = motion.rect
+            motion.advance(at, card, CardMotion.Mode.Pop)
+            assertNear(before, motion.rect)
+            assertEquals(before.center.y, motion.rect.center.y, 0.001f)
+            // 换向前已越过弧线顶点，仍在向下走。不能先重新向上抛一次。
+            var y = before.center.y
+            for (i in 1..8) {
+                motion.advance(at + i * 1_000_000_000L / hz, card, CardMotion.Mode.Pop)
+                val delta = motion.rect.center.y - y
+                if (i == 1) assertTrue(delta > 0f, "换向后第一帧 $delta")
+                assertTrue(kotlin.math.abs(delta) < 1300f / hz, "第 $i 帧跳了 $delta")
+                y += delta
+            }
+        }
+    }
+
+    @Test
     fun aStalledFrameDoesNotSkipTheAnimation() {
         // 卡了 300 毫秒的一帧只按一小步算
         val source = sources.first()

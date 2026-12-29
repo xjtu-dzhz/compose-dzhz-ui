@@ -235,6 +235,7 @@ object ExpandOrigins {
         internal val contentState = mutableStateOf<ContentTransition?>(null)
         internal val coveredFromOriginState = mutableStateOf(false)
         internal var armed: Pair<String, Origin>? = null
+        internal var pending by mutableStateOf<Origin?>(null)
 
         /**
          * 按页面类型记。转场是按类型注册的（`entry<T>(transition = …)`），拿不到具体的路由值；
@@ -325,6 +326,7 @@ object ExpandOrigins {
 
     /** 这一页停稳在栈顶（d = 0）：它的转场到此结束。 */
     internal fun atRest(origin: Origin): Frame {
+        if (scope.pending === origin) scope.pending = null
         if (origin.gone) return Frame.Hide
         val current = contentState.value?.takeIf { it.origin === origin } ?: return Frame.Draw
         clearContent()
@@ -345,6 +347,7 @@ object ExpandOrigins {
 
     /** 正在进出的那一页每帧上报（绘制阶段）。 */
     internal fun report(origin: Origin, progress: Float, full: Size, popping: Boolean, running: Boolean, held: Boolean, pull: Offset? = null): Frame {
+        if (scope.pending === origin) scope.pending = null
         if (origin.gone) return Frame.Hide
         val current = contentState.value
         if (!running) {
@@ -465,8 +468,10 @@ object ExpandOrigins {
         val a = armed
         armed = null
         val fromOrigin = a != null && a.first == route.id
-        if (fromOrigin) byType[route::class] = a.second
-        else byType.remove(route::class)
+        if (fromOrigin) {
+            byType[route::class] = a.second
+            scope.pending = a.second
+        } else byType.remove(route::class)
         if (aboveRoot) coveredFromOriginState.value = fromOrigin
     }
 
@@ -476,6 +481,7 @@ object ExpandOrigins {
      * 不标的话会被 [report] 当成新转场从全屏再缩一遍。
      */
     internal fun interrupt() {
+        scope.pending = null
         val current = contentState.value ?: return
         if (current.returningToCard) current.origin.gone = true
         contentState.value = null
@@ -498,6 +504,12 @@ object ExpandOrigins {
         armed = null
         byType.clear()
         coveredFromOriginState.value = false
+    }
+
+    /** 从压栈到叠加层第一次绘制之间，只有被点的卡片沿用松手时的缩放。 */
+    internal fun pendingPress(source: ZoomOrigin): Origin? {
+        val opening = scope.pending ?: contentState.value?.takeIf { !it.popping && !it.overlayReady && !it.ending }?.origin
+        return opening?.takeIf { it.source === source }
     }
 
     /** 本次进栈有没有起点。 */

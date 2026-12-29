@@ -19,6 +19,28 @@ DzhzTheme {
 
 The first argument decides whether pages use a glass top bar. With `false` the bar is solid.
 
+## Glass lighting
+
+Provide `LocalGlassLightIntensity` outside `GlassWindow` to adjust highlights and glow on the bottom bar, floating toolbars and menus together. Blur, shadows, press feedback and page transitions stay the same.
+
+```kotlin
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.dzhz.ui.glass.live.GlassLightIntensity
+import io.github.dzhz.ui.glass.live.LocalGlassLightIntensity
+
+CompositionLocalProvider(LocalGlassLightIntensity provides GlassLightIntensity.Weak) {
+    GlassWindow(glassEffectsSupported) { App() }
+}
+```
+
+| Intensity | Edge highlights | Inner glow and caustics |
+| --- | ---: | ---: |
+| `Weak` | 25% | 10% |
+| `Balanced` | 60% | 45% |
+| `Strong` | 100% | 100% |
+
+Each percentage scales the control's original intensity in the current theme. The library defaults to `Strong`. The demo starts at `Weak` and lets you change it under **Me → Appearance → Glass lighting**. Turning off `LocalGlassContourGlowEnabled` or turning on `LocalReducedEffects` disables the highlights and glow while preserving the selected intensity.
+
 ## Where the source comes from
 
 | Where | Source |

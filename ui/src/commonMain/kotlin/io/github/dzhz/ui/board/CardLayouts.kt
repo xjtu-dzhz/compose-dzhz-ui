@@ -27,7 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -40,12 +46,56 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.LocalUiWords
+import io.github.dzhz.ui.glass.LocalWallpaperGlass
 import io.github.dzhz.ui.input.appSinkFeedback
+import io.github.dzhz.ui.skin.LocalSkinTone
+import io.github.dzhz.ui.theme.contrast
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.CompactTypography
 import io.github.dzhz.ui.theme.Corners
 import io.github.dzhz.ui.theme.Editorial
+
+/**
+ * 整张壁纸的遮罩照顾不到恰好压在字下的小块亮斑或暗斑。只在正文背后给已合成的玻璃、
+ * 着色和水印逐通道限亮（浅色字）或提亮（深色字），卡片其余位置不改，也不用逐帧读回壁纸。
+ */
+@Composable
+private fun Modifier.cardTextBacking(ink: Color): Modifier {
+    if (LocalWallpaperGlass.current == null || LocalSkinTone.current != null || ink.alpha == 0f) return this
+    return then(remember(ink) {
+        fun ratio(gray: Int): Float {
+            val backing = Color(gray, gray, gray)
+            return contrast(ink.compositeOver(backing), backing)
+        }
+        val onBlack = ratio(0)
+        val onWhite = ratio(255)
+        val mode: BlendMode
+        val gray: Int
+        if (maxOf(onBlack, onWhite) < 4.5f) {
+            // 半透明字的最佳底色可能在黑白之间。两端都不够时直接铺对比最高的灰，
+            // 只限亮或提亮仍可能透出对比更差的底色。
+            mode = BlendMode.SrcOver
+            gray = (0..255).maxBy { ratio(it) }
+        } else {
+            val lightInk = onBlack > onWhite
+            mode = if (lightInk) BlendMode.Darken else BlendMode.Lighten
+            var safe = if (lightInk) 0 else 255
+            var other = 255 - safe
+            repeat(8) {
+                val mid = (safe + other) / 2
+                if (ratio(mid) >= 4.5f) safe = mid else other = mid
+            }
+            gray = safe
+        }
+        val limit = Color(gray, gray, gray)
+        Modifier.drawBehind {
+            val pad = 3.dp.toPx()
+            drawRoundRect(limit, Offset(-pad, -pad), Size(size.width + 2 * pad, size.height + 2 * pad),
+                CornerRadius(pad), blendMode = mode)
+        }
+    })
+}
 
 /** 各形态排版共用的输入：状态文案、明细、配色（由 [BoardCard] 按当前卡面算好）。 */
 internal class TileFaceInput(
@@ -91,6 +141,7 @@ private fun TileFaceInput.IconFace(face: CardFace) {
             lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold,
             color = ink,
+            modifier = Modifier.cardTextBacking(ink),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -148,6 +199,7 @@ private fun TileFaceInput.WideFace(face: CardFace) {
                     DzhzTheme.type.small.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
                 },
                 color = statColor,
+                modifier = Modifier.cardTextBacking(statColor),
                 maxLines = if (useFigure) 1 else sentenceLines,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -184,6 +236,7 @@ private fun TileFaceInput.TallFace(face: CardFace) {
                         DzhzTheme.type.small.copy(fontSize = 12.sp, lineHeight = 16.sp)
                     },
                     color = statColor,
+                    modifier = Modifier.cardTextBacking(statColor),
                     maxLines = if (figure) 1 else 3,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -218,6 +271,7 @@ private fun TileFaceInput.LargeFace(face: CardFace) {
                             DzhzTheme.type.small.copy(fontSize = 13.sp, lineHeight = 17.sp)
                         },
                         color = statColor,
+                        modifier = Modifier.cardTextBacking(statColor),
                         maxLines = if (figure || lines.isNotEmpty()) 1 else 3,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -249,6 +303,7 @@ private fun TileFaceInput.WideXLFace(face: CardFace) {
                 lineHeight = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = ink,
+                modifier = Modifier.cardTextBacking(ink),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -414,7 +469,7 @@ private fun TileLineRow(
             color = ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).cardTextBacking(ink),
         )
         val detail = if (brief) line.badge ?: line.detail else line.detail
         if (!compact && !detail.isNullOrBlank()) {
@@ -486,6 +541,7 @@ private fun TileHeader(face: CardFace, iconColor: Color, ink: Color) {
             lineHeight = 17.sp,
             fontWeight = FontWeight.SemiBold,
             color = ink,
+            modifier = Modifier.cardTextBacking(ink),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -520,6 +576,7 @@ private fun TileHero(
                 },
                 fontWeight = if (figure) null else FontWeight.Medium,
                 color = statColor,
+                modifier = Modifier.cardTextBacking(statColor),
                 maxLines = if (figure || face.isTitled) 1 else bodyLines,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -585,7 +642,7 @@ private fun TileLinesRich(
                         Box(Modifier.size(5.dp).background(muted.copy(alpha = 0.55f), CircleShape))
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(line.text, fontSize = 12.5.sp, lineHeight = 16.sp, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(line.text, Modifier.cardTextBacking(ink), fontSize = 12.5.sp, lineHeight = 16.sp, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!line.detail.isNullOrBlank()) {
                                 Text(line.detail, fontSize = 10.5.sp, lineHeight = 14.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -631,6 +688,7 @@ private fun CardCentered(
             lineHeight = 20.sp,
             fontWeight = FontWeight.SemiBold,
             color = ink,
+            modifier = Modifier.cardTextBacking(ink),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -663,6 +721,7 @@ private fun CardEntry(face: CardFace, iconColor: Color, ink: Color, muted: Color
             lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold,
             color = ink,
+            modifier = Modifier.cardTextBacking(ink),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )

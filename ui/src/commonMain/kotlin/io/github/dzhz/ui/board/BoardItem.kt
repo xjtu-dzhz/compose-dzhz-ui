@@ -80,6 +80,7 @@ import io.github.dzhz.ui.motion.SystemMotion
 import io.github.dzhz.ui.motion.rememberRevealProgress
 import io.github.dzhz.ui.motion.smooth
 import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.ZoomOrigin
 import io.github.dzhz.ui.nav.ZoomPress
 import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.nav.zoomOrigin
@@ -134,18 +135,15 @@ private fun TilePressDepth(
 @Composable
 private fun Modifier.tileOpen(
     face: CardFace,
-    radius: Dp,
+    origin: ZoomOrigin,
     press: MutableInteractionSource,
     /** 此刻按下去的进度（0–1）：打开的转场从这个样子接手。 */
     pressDepth: () -> Float,
-    /** 转场里画的那张卡：实时画一张真的，内容一定在。 */
-    snapshot: @Composable (Modifier) -> Unit,
     /** 编辑态为 false：不接点击与长按（手势归手势层），但修饰链常驻，进出编辑态不拆建。 */
     enabled: Boolean,
     onOpen: () -> Unit,
     onStartEdit: () -> Unit,
 ): Modifier {
-    val origin = rememberZoomOrigin(radius, face = snapshot)
     val openWhilePressed = rememberOpenWhilePressed(press)
     // 编辑态不挂点击：哪怕 enabled = false，点击节点仍在命中链上，编辑态拖拽层的长按拾起会被它搅掉
     if (!enabled) return this.zoomOrigin(origin)
@@ -342,21 +340,21 @@ internal fun BoardItem(
     val interactiveNow = remember { { !editingNow.value } }
     // 叠加层在别处组合，拿不到卡片区的玻璃快照，这里带过去
     val glass = LocalWallpaperGlass.current
+    val origin = rememberZoomOrigin(radius, face = { m ->
+        // 和原卡完全同一种材质，连背景采样也带上：采样按这张卡在屏幕上的实际位置取，
+        // 落回原位时取到的就是原卡那一块，换手那一帧两张逐像素一致（少了采样会透出没糊的壁纸、亮度一跳）
+        CompositionLocalProvider(LocalWallpaperGlass provides glass) {
+            BoardCard(
+                face = face, w = tile.w, h = tile.h, look = look, cornerRadius = radius, modifier = m,
+                contentSize = IntSize(target.widthPx.roundToInt(), target.heightPx.roundToInt()),
+            )
+        }
+    })
     val tap = Modifier.tileOpen(
         face = face,
-        radius = radius,
+        origin = origin,
         press = press,
         pressDepth = { pressDepth.value },
-        snapshot = { m ->
-            // 和原卡完全同一种材质，连背景采样也带上：采样按这张卡在屏幕上的实际位置取，
-            // 落回原位时取到的就是原卡那一块，换手那一帧两张逐像素一致（少了采样会透出没糊的壁纸、亮度一跳）
-            CompositionLocalProvider(LocalWallpaperGlass provides glass) {
-                BoardCard(
-                    face = face, w = tile.w, h = tile.h, look = look, cornerRadius = radius, modifier = m,
-                    contentSize = IntSize(target.widthPx.roundToInt(), target.heightPx.roundToInt()),
-                )
-            }
-        },
         enabled = !editing,
         onOpen = onOpen,
         onStartEdit = onStartEdit,
@@ -364,6 +362,7 @@ internal fun BoardItem(
 
     // 动效全在绘制阶段读：按下下沉、编辑态整体收一圈
     TilePressDepth(press, editing, pressDepth)
+    val pageVisible = LocalPageVisible.current
     // 从上到下、从左到右依次起跳；下方未露面的行不入场，编辑中新建 / 拖回的卡片直接就位。
     val entrance = rememberRevealProgress(
         key = tile.id,
@@ -392,6 +391,7 @@ internal fun BoardItem(
             .then(tap)
             .graphicsLayer {
                 val entry = entrance.value
+                val held = if (!pageVisible.value) ExpandOrigins.pendingPress(origin) else null
                 val depth = pressDepth.value
                 // 每张卡自己那一点收缩按位置错开：左上的先动、右下的后动，整板像被一道波扫过
                 val wave = stage(editProgress(), ((tile.x + tile.y) * 0.05f).coerceAtMost(0.3f), 1f)
@@ -407,8 +407,10 @@ internal fun BoardItem(
                 val pushed = (push.getDistance() / AVOID_PUSH_CELLS).coerceAtMost(1f)
                 val s = (0.86f + 0.14f * entry) * (1f - (1f - EDIT_TILE_SCALE) * settle) * (1f - squeeze) *
                     (1f - AVOID_PUSH_SHRINK * pushed)
-                scaleX = s * (1f - TILE_PRESS_SHRINK * depth * (1f - TILE_JELLY_SQUASH))
-                scaleY = s * (1f - TILE_PRESS_SHRINK * depth * (1f + TILE_JELLY_SQUASH))
+                val shrinkX = held?.pressShrink ?: (TILE_PRESS_SHRINK * depth * (1f - TILE_JELLY_SQUASH))
+                val shrinkY = held?.pressShrinkY ?: (TILE_PRESS_SHRINK * depth * (1f + TILE_JELLY_SQUASH))
+                scaleX = s * (1f - shrinkX)
+                scaleY = s * (1f - shrinkY)
                 translationY = 16.dp.toPx() * (1f - entry) + push.y * rowUnit
                 alpha = entry.coerceIn(0f, 1f)
             }

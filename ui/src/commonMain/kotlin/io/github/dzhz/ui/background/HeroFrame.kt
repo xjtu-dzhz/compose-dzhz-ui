@@ -50,9 +50,11 @@ data class HeroFrame(
 private val HeroFadeStops = listOf(0f to 1f, 0.3f to 0.82f, 0.65f to 0.32f, 1f to 0f)
 
 /** 擦淡头图底部用的蒙版（配 `BlendMode.DstIn`）。 */
-fun heroFadeMask(startY: Float, endY: Float): Brush = Brush.verticalGradient(
+fun heroFadeMask(startY: Float, endY: Float): Brush = heroFadeMask(Offset(0f, startY), Offset(0f, endY))
+
+internal fun heroFadeMask(start: Offset, end: Offset): Brush = Brush.linearGradient(
     *HeroFadeStops.map { (at, keep) -> at to Color.Black.copy(alpha = keep) }.toTypedArray(),
-    startY = startY, endY = endY,
+    start = start, end = end,
 )
 
 /** 裁剪时盖在图上的示意：底部照主页的样子淡进 [page]，大卡的位置框出来。 */

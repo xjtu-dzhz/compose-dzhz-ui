@@ -135,7 +135,8 @@ fun SegmentedControl(
     val press = rememberGlassPressMotion()
     val indicatorPress = rememberGlassPressMotion()
     val labelPresses = labels.indices.map { key(it) { rememberGlassPressMotion() } }
-    val contourEnabled = backdrop != null && LocalGlassContourGlowEnabled.current
+    val edgeScale = if (backdrop != null) currentGlassLight()?.edgeScale ?: 0f else 0f
+    val contourEnabled = edgeScale > 0f
     val contour = remember(contourEnabled) { if (contourEnabled && glassEffectsSupported) GlassContour(style = GlassContourStyle.Button) else null }
     val indicatorShape = remember { GlassShape(999.dp, 2f) }
     val indicatorDrawing = remember(density, rtl) { SegmentIndicatorDrawing() }
@@ -227,7 +228,7 @@ fun SegmentedControl(
                     }) {
                         clipPath(clip) {
                             drawSegmentIndicator(motion.rect(geometry, indicatorPress.scale.value), geometry.height,
-                                indicatorShape, indicatorDrawing, contour, dark, indicatorColor)
+                                indicatorShape, indicatorDrawing, contour, dark, indicatorColor, edgeScale)
                             // 直接混合已绘制材质，不能先写进透明内容层。
                             light?.invoke(this)
                         }
@@ -411,7 +412,7 @@ private class SegmentIndicatorDrawing {
 
 /** 原厂指示器的专属径向投影；轮廓仍复用公共 Drawable 后端。 */
 private fun DrawScope.drawSegmentIndicator(rect: Rect, containerHeight: Float, shape: GlassShape,
-    drawing: SegmentIndicatorDrawing, contour: GlassContour?, dark: Boolean, color: Color) {
+    drawing: SegmentIndicatorDrawing, contour: GlassContour?, dark: Boolean, color: Color, edgeScale: Float = 0f) {
     if (rect.width <= 0f || rect.height <= 0f) return
     drawing.update(rect.size, shape, this)
     translate(rect.left, rect.top) {
@@ -424,7 +425,7 @@ private fun DrawScope.drawSegmentIndicator(rect: Rect, containerHeight: Float, s
         clipPath(drawing.path) {
             drawRect(color, size = rect.size)
             contour?.let {
-                it.draw(this, rect.height / 2f, Color.Transparent, lineAlpha = if (dark) .15f else .8f,
+                it.draw(this, rect.height / 2f, Color.Transparent, lineAlpha = (if (dark) .15f else .8f) * edgeScale,
                     innerGlowAlpha = 0f, lineWidthPx = 1.8f * density, size = rect.size)
             }
         }
