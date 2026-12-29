@@ -120,11 +120,10 @@ class CardMotion(start: Rect) {
             return Rect(x - width / 2f, y - height / 2f, x + width / 2f, y + height / 2f)
         }
 
-    /** 返回取宽高两者的较大进度。通栏卡片所差的宽度很小，追随缩放中的落点时宽度会提前到位。 */
+    /** 通栏卡片的宽度可能提前到位。展开、手势接管和返回都取宽高的较大进度，同一矩形换向时进度不跳。 */
     fun grown(anchor: Size, full: Size): Float {
         val now = rect
-        val wide = part(now.width, anchor.width, full.width)
-        return if (mode != Mode.Open) maxOf(wide, part(now.height, anchor.height, full.height)) else wide
+        return maxOf(part(now.width, anchor.width, full.width), part(now.height, anchor.height, full.height))
     }
 
     private fun part(size: Float, from: Float, to: Float): Float =

@@ -139,6 +139,30 @@ class ExpandGeometryTest {
     }
 
     @Test
+    fun wideCardKeepsItsProgressWhenOpeningIsInterrupted() {
+        val page = Rect(0f, 0f, 400f, 800f)
+        val card = Rect(16f, 280f, 384f, 366f)
+        val pressed = Rect(22f, 282f, 378f, 364f)
+        for (held in listOf(false, true)) {
+            val motion = CardMotion(pressed)
+            val at = 32_000_000L
+            repeat(3) { motion.advance(it * 16_000_000L, page, CardMotion.Mode.Open) }
+            // 按下时缩掉的宽度还没长回来，高度已经开始向全屏展开。
+            val before = motion.rect
+            assertTrue(before.width < card.width && before.height > card.height)
+            val progress = motion.grown(card.size, page.size)
+            if (held) {
+                motion.advance(at, Rect(10f, 20f, 390f, 780f), CardMotion.Mode.Held)
+                assertEquals(progress, motion.grown(card.size, page.size), 0.0001f)
+            }
+            motion.advance(at, card, CardMotion.Mode.Pop)
+            assertNear(before, motion.rect)
+            assertEquals(progress, motion.grown(card.size, page.size), 0.0001f)
+            assertEquals((before.height - card.height) / (page.height - card.height), progress, 0.0001f)
+        }
+    }
+
+    @Test
     fun reversingALongArcKeepsItsPositionAndVerticalVelocity() {
         val card = Rect(144f, 230f, 324f, 410f)
         val landscape = Rect(0f, 0f, 1280f, 800f)
