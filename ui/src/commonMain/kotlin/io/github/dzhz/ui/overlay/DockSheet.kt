@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,11 +50,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -174,8 +178,7 @@ class DockSheetState {
     internal var now by mutableStateOf(Rect.Zero)
 
     /** 长成以后在哪儿、长出来之前在哪儿，窗口像素。布局时算。 */
-    // 悬浮条达到宽度上限后，窗口变窄只会改变两侧留白，内容仍要重新检查遮挡。
-    var settled by mutableStateOf(Rect.Zero)
+    var settled = Rect.Zero
         internal set
     var origin = Rect.Zero
         internal set
@@ -423,27 +426,25 @@ fun DockSheet(
                     val r = state.settled
                     // 贴底后外框可能不变，内容自己观察导航栏和键盘。悬浮时外框已让开底边。
                     val bottom = (nav.getBottom(this) - ime.getBottom(this)).coerceAtLeast(0) * state.level.value.coerceIn(0f, 1f)
-                    // 外框水平居中。只扣掉侵入外框的部分，避免悬浮条已有的两侧空隙被重复计算。
-                    val width = r.width.roundToInt().coerceAtLeast(0)
-                    val leftMargin = r.left.roundToInt()
-                    val rightMargin = (r.left + r.right).roundToInt() - leftMargin - width
-                    val left = (bars.getLeft(this, layoutDirection) - leftMargin).coerceAtLeast(0)
-                    val right = (bars.getRight(this, layoutDirection) - rightMargin).coerceAtLeast(0)
                     val placed = measurable.measure(Constraints.fixed(
-                        (width - left - right).coerceAtLeast(0),
+                        r.width.roundToInt().coerceAtLeast(0),
                         (r.height - bottom).roundToInt().coerceAtLeast(0),
                     ))
                     layout(constraints.maxWidth, constraints.maxHeight) {
-                        placed.place((constraints.maxWidth - width) / 2 + left, constraints.maxHeight - bottom.roundToInt() - placed.height)
+                        placed.place((constraints.maxWidth - placed.width) / 2, constraints.maxHeight - bottom.roundToInt() - placed.height)
                     }
-                }.graphicsLayer {
-                    // 底栏的字走完了才来，两行字不叠在一起
-                    val t = ((state.open.value - 0.42f) / 0.45f).coerceIn(0f, 1f)
-                    alpha = t
-                    scaleX = 0.94f + 0.06f * t
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0.5f, 1f)
                 }
+                    // 以内容框在窗口中的实际位置重算，只让开侵入框内的部分，悬浮边距和宿主留白都不再扣一次。
+                    .recalculateWindowInsets()
+                    .windowInsetsPadding(bars.only(WindowInsetsSides.Horizontal))
+                    .graphicsLayer {
+                        // 底栏的字走完了才来，两行字不叠在一起
+                        val t = ((state.open.value - 0.42f) / 0.45f).coerceIn(0f, 1f)
+                        alpha = t
+                        scaleX = 0.94f + 0.06f * t
+                        scaleY = scaleX
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
                     // 系统栏和键盘由面板整张让开了，里面不再让一次
                     .consumeWindowInsets(bars.union(ime)),
             ) { CompositionLocalProvider(LocalContainerTopInset provides if (bar) 0.dp else HANDLE) { content(bar) } }

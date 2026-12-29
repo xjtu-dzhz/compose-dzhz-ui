@@ -26,15 +26,18 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class DockSheetInsetsTest {
-    private var bottom by mutableIntStateOf(0)
-    private var right by mutableIntStateOf(0)
-    private var cutout by mutableIntStateOf(0)
-    private var keyboard by mutableIntStateOf(0)
+    private class Insets : PlatformInsets {
+        override var bottom by mutableIntStateOf(0)
+        override var right by mutableIntStateOf(0)
+        override var left by mutableIntStateOf(0)
+        override val top = 0
+    }
+
     private val insets = object : PlatformWindowInsets {
-        override val navigationBars = PlatformInsets(right = { right }, bottom = { bottom })
+        override val navigationBars = Insets()
         override val systemBars = navigationBars
-        override val ime = PlatformInsets(bottom = { keyboard })
-        override val displayCutout = PlatformInsets(left = { cutout })
+        override val ime = Insets()
+        override val displayCutout = Insets()
     }
     private var bounds = Rect.Zero
 
@@ -58,25 +61,25 @@ class DockSheetInsetsTest {
     @Test fun expandedContentTracksLateNavigationBarAndKeyboard() {
         for (floor in listOf(DockDetent.Half, DockDetent.Full)) scene(floor) {
             assertEquals(800f, bounds.bottom)
-            bottom = 48
+            insets.navigationBars.bottom = 48
             advance(64)
             assertEquals(752f, bounds.bottom)
-            keyboard = 260
+            insets.ime.bottom = 260
             advance(64)
             assertEquals(540f, bounds.bottom)
-            keyboard = 0
+            insets.ime.bottom = 0
             advance(64)
             assertEquals(752f, bounds.bottom)
-            bottom = 0
+            insets.navigationBars.bottom = 0
             advance(64)
             assertEquals(800f, bounds.bottom)
         }
     }
 
-    @Test fun cappedBarRechecksItsMarginsWhenTheWindowNarrows() {
+    @Test fun cappedBarUsesWindowCoordinatesInsideANarrowHost() {
         val state = DockSheetState()
         var width by mutableIntStateOf(800)
-        right = 24 // 密度 0.5，右侧导航栏占 48dp
+        insets.navigationBars.right = 24 // 密度 0.5，右侧导航栏占 48dp
         InputScene.run(InputProfile.Touch, {
             CompositionLocalProvider(LocalPlatformWindowInsets provides insets, LocalDensity provides Density(0.5f)) {
                 Box(Modifier.fillMaxSize()) {
@@ -90,19 +93,23 @@ class DockSheetInsetsTest {
             assertEquals(360f, bounds.right)
             width = 680
             advance(64)
-            assertEquals(316f, bounds.right)
+            // 宿主只占窗口左侧 340px，悬浮条右边 330px，还没碰到系统栏。
+            assertEquals(330f, bounds.right)
+            insets.navigationBars.right = 80
+            advance(64)
+            assertEquals(320f, bounds.right)
         }
     }
 
     @Test fun sidesOnlyReserveThePartInsideTheSheet() {
         for (floor in DockDetent.entries) {
-            right = 48
-            cutout = 32
+            insets.navigationBars.right = 48
+            insets.displayCutout.left = 32
             scene(floor) {
                 assertEquals(32f, bounds.left)
                 assertEquals(352f, bounds.right)
-                right = 0
-                cutout = 0
+                insets.navigationBars.right = 0
+                insets.displayCutout.left = 0
                 advance(64)
                 val margin = if (floor == DockDetent.Bar) 12f else 0f
                 assertEquals(margin, bounds.left)
