@@ -90,6 +90,23 @@ class CardTimingTest {
         assertTrue(motion.rect.height > afterStall.height && motion.rect.height < screen.height / 2f)
     }
 
+    @Test fun sustainedSlowFramesTrackTheClockInBothDirections() {
+        for (mode in listOf(CardMotion.Mode.Open, CardMotion.Mode.Pop)) {
+            val from = if (mode == CardMotion.Mode.Open) card else screen
+            val to = if (mode == CardMotion.Mode.Open) screen else card
+            val motion = CardMotion(from)
+            motion.advance(0L, to, mode)
+            var now = 0L
+            for (ms in listOf(60, 55, 70, 65, 60)) {
+                now += ms * 1_000_000L
+                motion.advance(now, to, mode)
+            }
+            val rect = motion.rect
+            assertTrue(abs(rect.height - to.height) <= 0.03f * (screen.height - card.height))
+            assertTrue(abs(rect.width - to.width) <= 0.03f * (screen.width - card.width))
+        }
+    }
+
     @Test fun faceFollowsPressButStopsGrowingAt118Percent() {
         assertEquals(0.95f, CardZoom.faceScale(0.95f))
         assertEquals(1f, CardZoom.faceScale(1f))

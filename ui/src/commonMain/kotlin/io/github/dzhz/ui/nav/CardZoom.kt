@@ -90,6 +90,7 @@ class CardMotion(start: Rect) {
     private var target = start
     private var launchTime = 0f
     private var lastNanos = Long.MIN_VALUE
+    private var slowFrame = false
 
     // 这一程出发时离目标多远（带方向）：算弧线抬多高、哪一侧算冲过头
     private var spanX = 0f
@@ -157,6 +158,7 @@ class CardMotion(start: Rect) {
                 cy = frameRect.center.y
             }
             val startArc = first || mode == Mode.Held && next == Mode.Pop
+            slowFrame = false
             mode = next
             spanX = cx - to.center.x
             spanY = cy - to.center.y
@@ -191,8 +193,12 @@ class CardMotion(start: Rect) {
             }
         }
         target = to
-        // 卡住的帧只算一小步；再按系统动画时长缩放折算
-        var left = SystemMotion.scaled(((nowNanos - lastNanos) / 1e9f).coerceIn(0f, MAX_FRAME_SECONDS))
+        // 单次卡顿仍只走一小步。连续慢帧则按实际节奏推进，避免导航已结束、弹簧还停在半途。
+        val elapsed = (nowNanos - lastNanos) / 1e9f
+        val slow = mode != Mode.Held && elapsed > MAX_FRAME_SECONDS && elapsed <= 0.100f
+        val limit = if (slow && slowFrame) 1f / 15f else MAX_FRAME_SECONDS
+        slowFrame = slow
+        var left = SystemMotion.scaled(elapsed.coerceIn(0f, limit))
         lastNanos = nowNanos
         val spec = when (mode) {
             Mode.Open -> OPEN

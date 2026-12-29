@@ -635,10 +635,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
                 // 各乘一遍再叠，贴片边界就是一圈矩形断层，打开、返回二级页时底栏阴影被截成方块。
                 alpha = 1f - 0.1f * cover
             } else {
-                // 可重绘卡面已由外框、底页缩放和压暗区分层次。避免每帧再对整屏做一次模糊。
-                // 头图、圆钮和录制的来源保留原有的模糊交接。
-                val card = origin.snapshot != null && !origin.recorded && !origin.round && origin.source?.headerHeight == null
-                blurBehind(if (card) 0f else Recede.behind(d))
+                // 底页保留原来的模糊、缩放和压暗。被完全遮住时无需计算模糊。
+                if (d < 1f) blurBehind(Recede.behind(d))
             }
             // 完全被盖住：这一页不用画了
             if (d >= 1f) alpha = 0f
@@ -791,7 +789,7 @@ private val ExpandMotion = NavMotion(
     ),
 )
 
-private const val EXPAND_DURATION_MS = 400
+private const val EXPAND_DURATION_MS = 460
 
 /**
  * 没有起点的整屏平移：安卓标准的 360ms、(0.4, 0, 0.2, 1)（[AppPageMotion]），曲线直接放在时钟里，

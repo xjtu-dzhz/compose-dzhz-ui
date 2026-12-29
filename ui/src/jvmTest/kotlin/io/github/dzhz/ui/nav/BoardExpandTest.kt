@@ -113,6 +113,26 @@ class BoardExpandTest {
         assertTrue(abs(open - close) <= 32, "打开 $open ms，返回 $close ms")
     }
 
+    @Test fun slowFramesDoNotLeaveALargeJumpAtTheEndOfOpening() = board(1f, 1f) {
+        val at = Offset(50f, 50f)
+        touchDown(at)
+        advance(96)
+        touchUp(at)
+        var lastHeight = 0f
+        var lastStep = 0f
+        repeat(20) {
+            frame(64)
+            val t = ExpandOrigins.contentTransition.value
+            if (t != null && t.overlayReady && !t.ending && !t.endRequested) {
+                lastStep = t.window.height - lastHeight
+                lastHeight = t.window.height
+            }
+        }
+        assertEquals(null, ExpandOrigins.contentTransition.value)
+        // 64 ms 一帧时，最后一段不应比前一步还大，也不应突然补齐超过一成屏高。
+        assertTrue(800f - lastHeight <= lastStep && lastHeight >= 800f * 0.90f, "切到全屏前最后一帧高度 $lastHeight")
+    }
+
     @Test fun reversingAtQuarterHalfAndThreeQuartersReturnsToOneRoot() = board(2f, 2f) {
         val at = Offset(100f, 90f)
         for (progress in listOf(0.25f, 0.5f, 0.75f)) {
