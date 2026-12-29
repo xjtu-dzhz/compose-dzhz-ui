@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.nav
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +12,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import io.github.dzhz.ui.motion.LocalReducedEffects
@@ -111,6 +118,56 @@ class PageHostTest {
             advance(100)
             origin.open(TestPage.Library) { open(TestPage.Library) }
             assertNotNull(ExpandOrigins.originOf(TestPage.Library::class))
+        }
+    }
+
+    @Test fun pushingDuringCancelledBackKeepsTheCardPageVisibleAndInteractive() {
+        val dispatcher = NavigationEventDispatcher()
+        val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }
+        val input = DirectNavigationEventInput().also(dispatcher::addInput)
+        lateinit var card: ZoomOrigin
+        try {
+            InputScene.run(InputProfile.Touch, {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                    PageHost(stack, { stack.removeAt(stack.lastIndex) }) { expand ->
+                        rootPage<TestPage.Main>(stack) {
+                            card = rememberZoomOrigin(24.dp)
+                            Box(Modifier.offset(16.dp, 120.dp).size(174.dp).then(card.modifier).background(Color.Blue))
+                        }
+                        page<TestPage.Library>(expand(TestPage.Library::class)) {
+                            Box(Modifier.fillMaxSize().background(Color.Green).clickable { pressed++ })
+                        }
+                        page<TestPage.Settings>(expand(TestPage.Settings::class)) {
+                            Box(Modifier.fillMaxSize().background(Color.Red))
+                        }
+                    }
+                }
+            }) {
+                card.open(TestPage.Library) { open(TestPage.Library) }
+                advance(1200)
+                input.backStarted(NavigationEvent(touchY = 400f))
+                for (step in 1..12) {
+                    input.backProgressed(NavigationEvent(progress = 0.82f * step / 12, touchY = 400f))
+                    frame()
+                }
+                repeat(3) { frame() }
+                assertEquals(true, ExpandOrigins.contentTransition.value?.held)
+                input.backCancelled()
+                repeat(12) { frame() }
+                open(TestPage.Settings)
+                advance(950)
+                stack.removeAt(stack.lastIndex)
+                advance(1200)
+                assertEquals(TestPage.Library, stack.last())
+                // 栈顶没变也可能一片空白，核对屏幕中心的实际像素（BGRA）和点击。
+                val center = (400 * 400 + 200) * 4
+                val pixels = framePixels()
+                assertEquals(listOf(0, 255, 0, 255), List(4) { pixels[center + it].toInt() and 255 })
+                tap()
+                assertEquals(1, pressed)
+            }
+        } finally {
+            dispatcher.dispose()
         }
     }
 
