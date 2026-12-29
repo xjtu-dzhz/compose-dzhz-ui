@@ -54,8 +54,6 @@ kotlin {
             dependencies {
                 implementation(project(":ui"))
                 implementation("io.github.huarangmeng:latex-renderer:$latex")
-                implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.0-0.1.0")
-                implementation("org.jetbrains:markdown:0.7.7-0.1.0")
                 implementation("dev.snipme:highlights:1.1.0-0.1.0-01")
                 implementation("org.jetbrains.compose.material3:material3:$cmp") // 只有公式库用
                 implementation("org.jetbrains.compose.components:components-resources:$cmp")

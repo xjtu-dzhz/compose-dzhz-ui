@@ -13,7 +13,7 @@
 | [suqi8/coui](https://github.com/suqi8/coui) | Apache 2.0 | 按钮边缘和菜单的数值参考、卡片输入框的结构、字母索引的规则、单选圆点的尺寸与动效、浮动工具栏的弹簧 |
 | [huarangmeng/latex](https://github.com/huarangmeng/latex) | MIT | `markdown` 模块的公式排版，作为依赖使用 |
 | [SnipMeDev/Highlights](https://github.com/SnipMeDev/Highlights) | Apache 2.0 | `markdown` 模块的代码高亮，作为依赖使用 |
-| [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) | Apache 2.0、MIT | 鸿蒙工程使用社区发布的 graphics-shapes、Markdown、kotlinx-collections-immutable、LaTeX 和 Highlights。公式字体的许可见鸿蒙组件声明 |
+| [CPF-KMP-CMP](https://gitcode.com/CPF-KMP-CMP) | Apache 2.0、MIT | 鸿蒙工程使用社区发布的 graphics-shapes、LaTeX 和 Highlights。公式字体的许可见鸿蒙组件声明 |
 | [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC) | OFL 1.1 | 网页演示里的中文字体，只留用到的字 |
 | [xjtu-dzhz/dzhz#1318](https://github.com/xjtu-dzhz/dzhz/pull/1318)，guoqiang-sourse | GPL-3.0 | 宽屏竖向玻璃导航 `GlassSideBar`、`SideDock` 避开折痕的规则 |
 | [JimmyWang0417/dzhz](https://github.com/JimmyWang0417/dzhz/tree/feat/harmonyos) | GPL-3.0 | 鸿蒙工程 `demo-ohos`：依赖的移植办法、外壳和打包脚本改自它的 `harmony` 目录 |

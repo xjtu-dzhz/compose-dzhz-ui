@@ -33,19 +33,16 @@ MarkdownText(note, color = DzhzTheme.colors.ink, onLink = { uriHandler.openUri(i
 
 ## 图片
 
-独占一行的 `https` 图片会显示出来，由 `MarkdownImageLoader` 负责下载和缓存。
+独占一行的 `https` 图片可以交给内置加载器。传入目标像素宽度和返回图片字节的挂起函数。宿主负责校验地址和重定向、限制响应大小并异步取图。同一账号和数据源复用稳定的取图函数。
 
 ```kotlin
-class NoteImages(private val http: ImageClient) : MarkdownImageLoader {
-    private val memory = mutableMapOf<String, ImageBitmap>()
-    private val failed = mutableSetOf<String>()
-
-    override fun cached(url: String) = memory[url]
-    override fun hasFailed(url: String) = url in failed
-    override suspend fun load(url: String): ImageBitmap? =
-        http.fetch(url)?.also { memory[url] = it } ?: null.also { failed += url }
-}
+val images = rememberMarkdownImageLoader(widthPx, fetchBytes)
+MarkdownText(text, color, images = images, onLink = onLink)
 ```
+
+加载器在后台解码。鸿蒙上符合条件的大尺寸 JPEG 由 Image Kit 降采样。已有图片管线的应用也可以自行实现 `MarkdownImageLoader`。
+
+内置加载器根据 `LocalMemoryPressure` 清空并暂停位图缓存。它默认为 `false`，需要宿主转发系统内存警告。鸿蒙端将加载器放在 `ProvideOhosWindow` 内，收到警告时在 UI 线程调用 `setOhosLowMemory(true)`，压力解除后调用 `setOhosLowMemory(false)`。其他平台在加载器外层使用 `CompositionLocalProvider(LocalMemoryPressure provides lowMemory)`。状态恢复为 `false` 后，新加载的图片会重新进入缓存。
 
 `cached` 里没有的图不会自动下载，先显示说明和网站名，点一下才调用 `load`。这样内容里的图片地址不会在用户不知情时发出请求。`load` 失败时返回 `null`。图片显示以后再点，会把地址交给 `onLink`。
 
@@ -58,6 +55,8 @@ class NoteImages(private val http: ImageClient) : MarkdownImageLoader {
 ```kotlin
 MarkdownText(answer.text, color, reveal = answer.generating)
 ```
+
+鸿蒙端从 4096 个 UTF-16 代码单元起在后台解析块结构。追加时可继续显示已完成的前缀，替换内容后会丢弃不相关的旧结果。公式测量和代码高亮使用文档内的有界缓存。
 
 开着公式时，文字停止变化 0.6 秒后才开始排版公式，之前显示源码。
 

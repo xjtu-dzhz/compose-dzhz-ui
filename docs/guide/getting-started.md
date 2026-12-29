@@ -231,12 +231,10 @@ kotlin.sourceSets {
 
 | 鸿蒙依赖 | 用途 |
 | --- | --- |
-| `org.jetbrains:markdown:0.7.7-0.1.0` | 按 GFM 识别标题、代码围栏、表格等块结构 |
-| `org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.0-0.1.0` | 保存解析后的不可变块列表 |
 | `io.github.huarangmeng:latex-renderer:1.4.7-0.1.0` | 公式解析、测量和排版，同时引入 parser 和 base |
 | `dev.snipme:highlights:1.1.0-0.1.0-01` | 代码块的语法高亮 |
 
-引入 `markdown/src/commonMain/kotlin` 时排除 `DefaultMarkdownBackend.kt`，在同一源码集中加入 `markdown/src/ohosMain/kotlin`。现有 Compose 组件继续负责行内样式、链接、图片和流式显示。CPF 的 LaTeX 1.4 没有 1.6 的行内公式接口，鸿蒙适配层用测量结果和窗口密度构建 Compose 占位符。
+引入 `markdown/src/commonMain/kotlin` 时排除 `DefaultMarkdownBackend.kt`，在同一源码集中加入 `markdown/src/ohosMain/kotlin`。鸿蒙与其他平台共用本库的 Markdown 解析器和流式处理逻辑。CPF 的 LaTeX 1.4 没有 1.6 的行内公式接口，鸿蒙适配层用测量结果和窗口密度构建 Compose 占位符。
 
 链接时 `copyLatexFonts` 从同版本、同架构的渲染器资源包提取字体。`tools/package.py` 将 `composeResources` 目录原样放入 HAP 的 `resources/rawfile`，`tools/verify.py` 核对全部 21 个字体文件的路径和内容。升级渲染器时需要同步检查资源目录和校验值。
 

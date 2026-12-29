@@ -36,7 +36,17 @@ fun CodeBlock(
     style: TextStyle = DzhzTheme.type.note.copy(fontFamily = FontFamily.Monospace),
 ) = Column(modifier.fillMaxWidth()) {
     val dark = LocalIsDarkTheme.current
-    val painted = remember(code, language, dark) { highlightCode(code, fenceLanguage(language), codeTheme(dark)) }
+    val cache = LocalMarkdownCache.current
+    val painted = remember(code, language, dark) {
+        val syntax = fenceLanguage(language)
+        if (syntax == null || cache == null || code.length > 4096) {
+            highlightCode(code, syntax, codeTheme(dark))
+        } else {
+            checkNotNull(cache.code.getOrCompute(CodeKey(code, syntax, dark)) {
+                highlightCode(code, syntax, codeTheme(dark))
+            })
+        }
+    }
     val scroll = rememberScrollState()
     Box(
         Modifier.fillMaxWidth()

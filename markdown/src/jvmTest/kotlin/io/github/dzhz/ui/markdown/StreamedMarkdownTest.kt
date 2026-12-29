@@ -15,6 +15,10 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.live.DesktopGraphics
 import io.github.dzhz.ui.theme.DzhzTheme
 import java.io.File
+import java.util.concurrent.Executor
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -42,6 +46,43 @@ class StreamedMarkdownTest {
             plain.frame().close()
             streamed.frame().use { a -> plain.frame().use { b -> assertContentEquals(b.pixels(), a.pixels()) } }
         } finally { streamed.close(); plain.close() }
+    }
+
+    @Test fun replacedDocumentNeverShowsAnUnrelatedBackgroundResult() {
+        // 主动推进后台队列，让旧请求在替换文档以后才完成。
+        val pending = ArrayDeque<Runnable>()
+        val dispatcher = Executor { pending.addLast(it) }.asCoroutineDispatcher()
+        val text = mutableStateOf("开头")
+        var shown: List<MdBlock>? = null
+        val page = scene {
+            val blocks = rememberMarkdownBlocks(text.value, true, dispatcher)
+            androidx.compose.runtime.SideEffect { shown = blocks }
+        }
+        try {
+            var frame = 0L
+            fun render() = page.render(frame++ * 16_000_000L).close()
+            fun awaitWork() {
+                repeat(10) {
+                    render()
+                    if (pending.isNotEmpty()) return
+                }
+                kotlin.test.fail("未调度后台解析")
+            }
+            render()
+            text.value = "开头" + "旧".repeat(5000)
+            awaitWork()
+            assertEquals(parseBlocks("开头"), shown)
+            val replacement = "新文档".repeat(2000)
+            text.value = replacement
+            render()
+            assertNull(shown)
+            pending.removeFirst().run()
+            awaitWork()
+            assertNull(shown)
+            pending.removeFirst().run()
+            repeat(5) { render() }
+            assertEquals(parseBlocks(replacement), shown)
+        } finally { page.close() }
     }
 
     private fun scene(content: @androidx.compose.runtime.Composable () -> Unit) = ImageComposeScene(360, 420, Density(1f)) {
