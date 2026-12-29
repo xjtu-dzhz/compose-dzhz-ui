@@ -32,6 +32,7 @@ import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.demo.tr
 import io.github.dzhz.ui.effect.head
 import io.github.dzhz.ui.glass.PageScaffold
+import io.github.dzhz.ui.glass.live.GlassLightIntensity
 import io.github.dzhz.ui.glass.rememberGlassTopAppBarScrollBehavior
 import io.github.dzhz.ui.glass.rememberReportedLazyListState
 import io.github.dzhz.ui.glass.tabContentPadding
@@ -77,6 +78,12 @@ internal fun MePage(look: ShowLook, push: (ShowRoute) -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 SettingsCard {
                     AppDropdownPreference(tr("首页头图", "Home picture"), listOf(tr("傍晚", "Dusk"), tr("山里", "Hills"), tr("纯色", "Solid"), tr("不要图", "None")), look.head, { look.head = it }, startAction = { SettingsIcon(SoftIcons.Photo.duo, Brights.Rose) })
+                    AppDropdownPreference(
+                        tr("玻璃光效", "Glass lighting"),
+                        listOf(tr("弱", "Weak"), tr("均衡", "Balanced"), tr("强", "Strong")),
+                        look.glassLight.ordinal, { look.glassLight = GlassLightIntensity.entries[it] },
+                        startAction = { SettingsIcon(SoftIcons.Sun.duo, Brights.Amber) },
+                    )
                     SwitchPreference(tr("减弱动效", "Reduce motion"), look.calm, { look.calm = it }, summary = tr("去掉模糊和大幅移动", "Less blur and movement"), startAction = { SettingsIcon(SoftIcons.Spark.duo, Brights.Violet) })
                     AppDropdownPreference(tr("语言", "Language"), listOf("简体中文", "English"), if (look.english) 1 else 0, { look.english = it == 1 }, startAction = { SettingsIcon(SoftIcons.Settings.duo, Brights.Blue) })
                 }

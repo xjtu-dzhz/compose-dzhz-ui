@@ -237,7 +237,9 @@ private fun Modifier.floatingSurfaces(
     val density = recordingDensity.density
     // 简化光效：材质与模糊照旧，光晕、焦散、投影不画
     val reduced = LocalReducedEffects.current
-    val glowOn = contourGlowEnabled && !reduced
+    val light = if (contourGlowEnabled) currentGlassLight() else null
+    val edgeScale = light?.edgeScale ?: 0f
+    val glowScale = light?.glowScale ?: 0f
     // 低版本底色。多数页面不提供 LocalGlassDarkTheme，要退回 App 的深浅色，否则夜间模式下也是浅底
     val fallbackColor = if (LocalGlassDarkTheme.current ?: LocalIsDarkTheme.current) Color(0xFF2B2B2B) else Color(0xFFF5F5F5)
     val shadowLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
@@ -247,10 +249,10 @@ private fun Modifier.floatingSurfaces(
     val outlineCache = remember(renderer, recordingDensity) { arrayOfNulls<CachedOutline>(renderer.surfaceCount) }
     // 着色器参数只跟主体的尺寸与形变有关：主体只是换了位置（跟着页面滚、跟着顶栏折叠）时，
     // 上一次建好的效果原样复用，不重设 uniform、不新建 RenderEffect，图层也不会被标脏
-    val materialEffects = remember(renderer, materials, glowOn, density, foregroundComposition, useMenuLightEdge) {
+    val materialEffects = remember(renderer, materials, shadows, light, density, foregroundComposition, useMenuLightEdge) {
         Array(renderer.surfaceCount) { EffectMemo() }
     }
-    val causticEffects = remember(renderer, shadows, density, foregroundComposition) {
+    val causticEffects = remember(renderer, shadows, light, density, foregroundComposition) {
         Array(renderer.surfaceCount) { EffectMemo() }
     }
     val displayShortSide = rememberDisplayShortSideDp()
@@ -380,7 +382,7 @@ private fun Modifier.floatingSurfaces(
                     setFloatUniform("u_commonArray", floatArrayOf(0f, 0f, 0f, 0f, node.bounds.width,
                         node.bounds.height, node.resolvedCornerRadius, 0f, 0f, 0f, 0f, 0f))
                     setFloatUniform("u_pyrolysisArray", floatArrayOf(shadow.causticColor.red, shadow.causticColor.green,
-                        shadow.causticColor.blue, shadow.causticColor.alpha * node.alpha, shadow.layout.left, shadow.layout.top,
+                        shadow.causticColor.blue, shadow.causticColor.alpha * glowScale * node.alpha, shadow.layout.left, shadow.layout.top,
                         shadow.layout.right, shadow.layout.bottom, shadow.sdf, shadow.power, shadow.powerMix,
                         shadow.speed, 0.45f, 0.6f))
                 }.let { RuntimeShaderEffect(it, "u_originShader") }
@@ -430,8 +432,8 @@ private fun Modifier.floatingSurfaces(
                     shader.setFloatUniform("u_preCmpArray23", floatingPair(balls[1], balls[2], 4f * density))
                 }
                 val edge = floatingEdge(ball, material.edgeWidthDp * density,
-                    if (glowOn) material.edgeAlpha else 0f, material.strokeType)
-                val glow = floatingInnerGlow(ball, if (glowOn) material.innerGlowAlpha else 0f,
+                    material.edgeAlpha * edgeScale, material.strokeType)
+                val glow = floatingInnerGlow(ball, material.innerGlowAlpha * glowScale,
                     material.strokeType, material.innerGlowScale)
                 for (parameters in listOf(edge, glow)) {
                     parameters[0] = material.lightColor.red
@@ -462,8 +464,8 @@ private fun Modifier.floatingSurfaces(
                 val group = if (drawOrder == null) drawn else drawn.sortedBy { drawOrder.indexOf(it) }
                 // 前景模式下, 原 Shader 在此阈值内严格输出透明, 无需录制背景或创建光晕图层。
                 // 完整 destination 模式仍需回填, 不能套用这一短路。
-                fun hasCaustic(index: Int) = glowOn && (!foregroundComposition ||
-                    shadows[index].causticColor.alpha * nodes[index].alpha > 0.001f)
+                fun hasCaustic(index: Int) = light != null && (!foregroundComposition ||
+                    shadows[index].causticColor.alpha * glowScale * nodes[index].alpha > 0.001f)
                 // 这一层只有一个主体：叠放次序不涉及别的主体，光晕和材质合进同一块 patch、同一份采样里算。
                 // 每多一块 patch 就多引用一遍整棵背景源，渲染线程同步阶段要把那棵树再完整走一遍；
                 // 底栏这种要回填背景的，材质那块还得把光晕那块整个重放，光晕着色器一帧跑两遍

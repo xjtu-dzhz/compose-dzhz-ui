@@ -109,9 +109,12 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
     var stop by rememberSaveable { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(refreshing) { if (refreshing) { delay(1200); refreshing = false } }
-    val faces = lifeFaces(done, cups, onToggle = { done = if (it in done) done - it else done + it }, onDrink = { cups = cups % 8 + 1 }, onOpen = {}).mapValues { (key, face) ->
-        if (key == "water") face else face.copy(onClick = { push(ShowRoute.Face(key)) }, onOpenFrom = { origin -> val to = ShowRoute.Face(key); origin.open(to) { push(to) } })
-    }
+    val faces = lifeFaces(
+        done, cups,
+        onToggle = { done = if (it in done) done - it else done + it },
+        onDrink = { cups = cups % 8 + 1 },
+        onOpen = { push(ShowRoute.Face(it)) },
+    )
     val keepOne = tr("每样至少留一张", "Keep at least one of each card")
     BoardScaffold(
         board, faces, cards, topInset = status + BOARD_BAR_HEIGHT, sideInsets = side, page = page,
