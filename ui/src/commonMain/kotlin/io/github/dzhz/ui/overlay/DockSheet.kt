@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,11 +50,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +76,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -180,7 +183,6 @@ class DockSheetState {
     var origin = Rect.Zero
         internal set
     internal var heights = DockHeights(0f, 0f, 0f)
-    internal var inset = 0f
 
     /** 是不是还只是一条。 */
     val isBar: Boolean get() = level.value < 0.04f
@@ -287,6 +289,7 @@ fun DockSheet(
     val ime = WindowInsets.ime
     val nav = WindowInsets.navigationBars
     val status = WindowInsets.statusBars
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
     val gap = 8f * dp
     val side = 12f * dp
     val maxWide = 640f * dp
@@ -301,7 +304,6 @@ fun DockSheet(
         val floating = height - maxOf(keys, pill) - gap
         val bottom = lerp(floating, height - keys, k)
         val top = status.getTop(density) + gap
-        state.inset = (pill - keys).coerceAtLeast(0f) * k
         state.heights = DockHeights(maxOf(barHeight(), minBar).coerceAtMost((floating - top).coerceAtLeast(1f)), height, height - keys - top)
         val h = state.heights.at(state.level.value)
         val w = lerp(minOf(width - 2 * side, maxWide), width, k)
@@ -422,18 +424,29 @@ fun DockSheet(
                 // 内容一直按长成后的大小排版，长的过程只是露出更多，不逐帧重排
                 Modifier.layout { measurable, constraints ->
                     val r = state.settled
-                    val placed = measurable.measure(Constraints.fixed(r.width.roundToInt().coerceAtLeast(0), (r.height - state.inset).roundToInt().coerceAtLeast(0)))
-                    layout(constraints.maxWidth, constraints.maxHeight) { placed.place((constraints.maxWidth - placed.width) / 2, constraints.maxHeight - state.inset.roundToInt() - placed.height) }
-                }.graphicsLayer {
-                    // 底栏的字走完了才来，两行字不叠在一起
-                    val t = ((state.open.value - 0.42f) / 0.45f).coerceIn(0f, 1f)
-                    alpha = t
-                    scaleX = 0.94f + 0.06f * t
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    // 贴底后外框可能不变，内容自己观察导航栏和键盘。悬浮时外框已让开底边。
+                    val bottom = (nav.getBottom(this) - ime.getBottom(this)).coerceAtLeast(0) * state.level.value.coerceIn(0f, 1f)
+                    val placed = measurable.measure(Constraints.fixed(
+                        r.width.roundToInt().coerceAtLeast(0),
+                        (r.height - bottom).roundToInt().coerceAtLeast(0),
+                    ))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placed.place((constraints.maxWidth - placed.width) / 2, constraints.maxHeight - bottom.roundToInt() - placed.height)
+                    }
                 }
+                    // 以内容框在窗口中的实际位置重算，只让开侵入框内的部分，悬浮边距和宿主留白都不再扣一次。
+                    .recalculateWindowInsets()
+                    .windowInsetsPadding(bars.only(WindowInsetsSides.Horizontal))
+                    .graphicsLayer {
+                        // 底栏的字走完了才来，两行字不叠在一起
+                        val t = ((state.open.value - 0.42f) / 0.45f).coerceIn(0f, 1f)
+                        alpha = t
+                        scaleX = 0.94f + 0.06f * t
+                        scaleY = scaleX
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
                     // 系统栏和键盘由面板整张让开了，里面不再让一次
-                    .consumeWindowInsets(WindowInsets.systemBars.union(WindowInsets.ime).union(WindowInsets.displayCutout)),
+                    .consumeWindowInsets(bars.union(ime)),
             ) { CompositionLocalProvider(LocalContainerTopInset provides if (bar) 0.dp else HANDLE) { content(bar) } }
             if (!bar) Box(
                 // 横条：整条顶边都能抓，往下拖收起、往上拖铺满，点一下在大半屏和铺满之间换

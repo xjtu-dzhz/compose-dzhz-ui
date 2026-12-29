@@ -29,10 +29,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -49,6 +49,7 @@ import io.github.dzhz.ui.motion.SoftSwap
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
 
 /** 圆环上的一段。 */
@@ -59,7 +60,7 @@ data class RingPart(val value: Float, val color: Color, val label: String = "")
  * 圆环图，手感和 [TouchChart] 一样：按着环划，一团光和一颗白点贴着手指走，走到的那段亮、其余退淡，中间的数字滚过去，松手回到总数。
  * 点一下停在那一段，再点它或点中间放开。只有一段时就是进度环。
  *
- * @param total 一整圈是多少；不给就按各段之和铺满，给了，剩下的露出底环
+ * @param total 一整圈是多少；不给就按各段之和铺满，给了，剩下的露出底环。中间的数字始终是各段之和，不是它
  * @param title 没看哪一段时，数字下面写的字
  * @param format 数字怎么写；不给就不写数，中间放 [center]
  * @param picked 点中了第几段，-1 是没有；给了 [onPick] 才能点
@@ -84,9 +85,10 @@ fun RingChart(
     val scheme = DzhzTheme.colors
     val haptics = LocalHapticFeedback.current
     val calm = LocalReducedEffects.current
-    val whole = (total ?: parts.sumOf { it.value.toDouble() }.toFloat()).coerceAtLeast(0.0001f)
-    // 各段从几度到几度，从正上方起
-    val spans = remember(parts, whole) { var at = 0f; parts.map { p -> val from = at; at += p.value / whole * 360f; from to at } }
+    val sum = parts.sumOf { it.value.toDouble() }.toFloat()
+    // 各段加起来超过一整圈时按铺满算，不会绕回去压住开头
+    val whole = maxOf(total ?: sum, sum, 0.0001f)
+    val spans = remember(parts, whole) { ringSpans(parts.map { it.value }, whole) }
     var looking by remember { mutableIntStateOf(-1) }
     val now = if (looking in parts.indices) looking else picked.takeIf { it in parts.indices } ?: -1
     val finger = remember { mutableFloatStateOf(0f) }
@@ -159,23 +161,30 @@ fun RingChart(
         ) {
             val wide = stroke.toPx()
             val r = this.size.minDimension / 2f - wide / 2f - 2.dp.toPx()
-            val cap = wide / 2f / r * 180f / PI.toFloat()
-            val gap = if (parts.count { it.value > 0f } > 1) 2.6f else 0f
+            val several = parts.count { it.value > 0f } > 1
             if (total != null) drawCircle(scheme.ink, r, alpha = 0.07f, style = Stroke(wide))
             parts.forEachIndexed { i, part ->
                 if (part.value <= 0f) return@forEachIndexed
                 val grown = ((open.value * 1.5f - i * 0.16f).coerceIn(0f, 1f)).let { 1f - (1f - it) * (1f - it) * (1f - it) }
                 if (grown <= 0f) return@forEachIndexed
                 val (from, to) = spans[i]
-                // 再小的一段也得看得见
-                val sweep = ((to - from - cap * 2f - gap).coerceAtLeast(0.5f)) * grown
+                val gap = if (several) ringGap(to - from) else 0f
+                val sweep = (to - from - gap) * grown
                 val seen = dims[i].value
                 val thick = wide + 3.dp.toPx() * focus.value * (if (i == now) 1f else 0f)
-                rotate(from - 90f + cap + gap / 2f) {
-                    val end = ((sweep + cap) / 360f).coerceIn(0.01f, 0.98f)
-                    val brush = Brush.sweepGradient(0f to part.color.copy(alpha = 0.62f), end to part.color, 0.99f to part.color.copy(alpha = 0.6f), 1f to part.color.copy(alpha = 0.6f))
-                    drawArc(brush, 0f, sweep, false, Offset(this.center.x - r, this.center.y - r), Size(r * 2, r * 2), seen, Stroke(thick, cap = StrokeCap.Round))
-                    if (parts.size == 1) { val a = sweep * PI.toFloat() / 180f; drawCircle(Color.White, wide * 0.2f, this.center + Offset(kotlin.math.cos(a), kotlin.math.sin(a)) * r) }
+                val inner = (r - thick / 2f).coerceAtLeast(0f)
+                val outer = r + thick / 2f
+                val corner = ringCorner(inner, outer, sweep)
+                val shape = Path().apply { addRingPart(this@Canvas.center, inner, outer, sweep, corner) }
+                rotate(from - 90f + gap / 2f) {
+                    // 只有一段时是进度，从淡到深看得出往哪边走；好几段时是平的，和图例同一个颜色
+                    val brush = if (parts.size > 1) SolidColor(part.color)
+                    else Brush.sweepGradient(0f to part.color.copy(alpha = part.color.alpha * 0.62f), (sweep / 360f).coerceIn(0.01f, 1f) to part.color)
+                    drawPath(shape, brush, seen)
+                    if (parts.size == 1) {
+                        val a = sweep * PI.toFloat() / 180f - asin((corner / r).coerceIn(0f, 1f))
+                        drawCircle(Color.White, corner * 0.4f, this.center + Offset(kotlin.math.cos(a), kotlin.math.sin(a)) * r)
+                    }
                 }
             }
             val lit = focus.value
@@ -189,7 +198,7 @@ fun RingChart(
             }
         }
         if (format == null) center() else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            RollingNumberText((if (now < 0) whole else parts[now].value).toDouble(), { format(it.toFloat()) }, style = DzhzTheme.type.large, color = scheme.ink, fontWeight = FontWeight.Medium, durationMillis = 260)
+            RollingNumberText((if (now < 0) sum else parts[now].value).toDouble(), { format(it.toFloat()) }, style = DzhzTheme.type.large, color = scheme.ink, fontWeight = FontWeight.Medium, durationMillis = 260)
             SoftSwap(if (now < 0) title else parts[now].label, blur = 5.dp) { if (it.isNotBlank()) Text(it, style = DzhzTheme.type.note, color = scheme.muted) }
         }
     }
