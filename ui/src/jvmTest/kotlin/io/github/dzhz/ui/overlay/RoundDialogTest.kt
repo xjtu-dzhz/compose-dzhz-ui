@@ -1,14 +1,20 @@
 package io.github.dzhz.ui.overlay
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -83,6 +89,35 @@ class RoundDialogTest {
             assertFalse(assertNotNull(confirm).hasVisualOverflow)
             tap(assertNotNull(find(label)))
             assertEquals(1, deleted)
+        }
+    }
+
+    @Test fun stackedActionsStayReachableInShortWindows() {
+        val label = "同意并切换到新的检测模式"
+        for (outerScroll in listOf(false, true)) {
+            var confirmed = 0
+            var cancelled = 0
+            InputScene.run(InputProfile.Touch, {
+                CompositionLocalProvider(LocalDensity provides Density(1f, 1.5f)) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        val viewport = Modifier.size(180.dp, 80.dp)
+                        Column(if (outerScroll) viewport.verticalScroll(rememberScrollState()) else viewport) {
+                            DialogButtons(label, { confirmed++ }, cancel = "取消", onCancel = { cancelled++ })
+                        }
+                    }
+                }
+            }) {
+                tap(assertNotNull(find("取消")))
+                assertEquals(1, cancelled)
+                drag(Offset(200f, 410f), Offset(200f, 250f), PointerType.Touch)
+                assertEquals(0, confirmed)
+                val target = assertNotNull(find(label))
+                // 按钮区位于 y = 360..440，确认文字应已滚入可见范围。
+                assertTrue(target.y in 360f..440f, "确认按钮中心在 ${target.y}")
+                tap(target)
+                assertEquals(1, confirmed)
+                assertEquals(1, cancelled)
+            }
         }
     }
 

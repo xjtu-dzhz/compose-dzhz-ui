@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -244,18 +245,22 @@ fun DialogButtons(
     onCancel: () -> Unit = {},
     danger: Boolean = false,
     enabled: Boolean = true,
-) {
-    Layout(
-        modifier = modifier.fillMaxWidth(),
-        content = {
-            if (cancel != null) PillButton(onCancel) {
-                Text(cancel, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-            }
-            PillButton(onConfirm, primary = true, danger = danger, enabled = enabled) {
-                Text(confirm, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-            }
-        },
-    ) { buttons, constraints ->
+) = BoxWithConstraints(modifier.fillMaxWidth(), propagateMinConstraints = true) {
+    // 高度有限时按完整内容测量，放不下就滚动。外层已经纵向滚动时，由外层负责。
+    val scroll = if (constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
+    DialogButtonLayout(scroll) {
+        if (cancel != null) PillButton(onCancel) {
+            Text(cancel, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        }
+        PillButton(onConfirm, primary = true, danger = danger, enabled = enabled) {
+            Text(confirm, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun DialogButtonLayout(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { buttons, constraints ->
         if (buttons.size == 1) {
             val only = buttons.single().measure(constraints)
             return@Layout layout(only.width, only.height) { only.placeRelative(0, 0) }
