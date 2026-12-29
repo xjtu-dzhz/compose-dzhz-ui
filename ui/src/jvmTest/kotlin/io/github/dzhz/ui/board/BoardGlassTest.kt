@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
@@ -42,11 +43,15 @@ class BoardGlassTest {
         refraction: Boolean,
         dark: Boolean = false,
         stat: String? = null,
+        accent: Color? = null,
         background: DrawScope.() -> Unit,
         check: (frame: () -> Bitmap) -> Unit,
     ) {
         val clock = StandardTestDispatcher()
-        val face = CardFace("a", SoftIcons.Add.outline, "A", colors = CardColors.of(Color(0xFF1976D2)), stat = stat, onClick = {})
+        val face = CardFace(
+            "a", SoftIcons.Add.outline, "A", colors = CardColors.of(accent ?: Color(0xFF1976D2)),
+            tone = if (accent == null) CardTone.NORMAL else CardTone.ACCENT, stat = stat, onClick = {},
+        )
         val scene = ImageComposeScene(400, 300, Density(1f), coroutineContext = clock) {
             DzhzTheme(dark = dark) {
                 ink = DzhzTheme.colors.ink
@@ -142,6 +147,37 @@ class BoardGlassTest {
                     val outside = Color(it.getColor(240, 113))
                     assertTrue(contrast(ink, behind) >= 4.5f, "dark=$dark 折射=$refraction 正文 $ink 底色 $behind")
                     assertTrue(contrast(ink, outside) < 4.5f, "文字之外的壁纸也被盖住了 $outside")
+                }
+            }
+        }
+    }
+
+    @Test fun translucentAccentUsesItsCompositedContrast() {
+        for (accent in listOf(Color(0x80FFFFFF), Color(0xA0000000))) {
+            scene(true, stat = "H   H", accent = accent, background = { drawRect(accent.copy(alpha = 1f)) }) { frame ->
+                repeat(40) { frame().close() }
+                frame().use {
+                    val behind = Color(it.getColor(165, 113))
+                    val ratio = contrast(accent.compositeOver(behind), behind)
+                    assertTrue(ratio >= 4.5f, "半透明强调色 $accent 底色 $behind 对比度 $ratio")
+                }
+            }
+        }
+    }
+
+    @Test fun faintAccentGetsTheBestAvailableBacking() {
+        for (accent in listOf(Color(0x40FFFFFF), Color(0x80767676))) {
+            val best = (0..255).maxOf { gray ->
+                val base = Color(gray, gray, gray)
+                contrast(accent.compositeOver(base), base)
+            }
+            assertTrue(best < 4.5f)
+            scene(false, stat = "H   H", accent = accent, background = { drawRect(Color.Black) }) { frame ->
+                repeat(40) { frame().close() }
+                frame().use {
+                    val behind = Color(it.getColor(165, 113))
+                    val ratio = contrast(accent.compositeOver(behind), behind)
+                    assertTrue(abs(ratio - best) < 0.001f, "强调色 $accent 底色 $behind 对比度 $ratio，最佳 $best")
                 }
             }
         }

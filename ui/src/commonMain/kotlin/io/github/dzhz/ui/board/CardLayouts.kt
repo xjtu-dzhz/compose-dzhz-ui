@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -61,18 +62,33 @@ import io.github.dzhz.ui.theme.Editorial
  */
 @Composable
 private fun Modifier.cardTextBacking(ink: Color): Modifier {
-    if (LocalWallpaperGlass.current == null || LocalSkinTone.current != null) return this
+    if (LocalWallpaperGlass.current == null || LocalSkinTone.current != null || ink.alpha == 0f) return this
     return then(remember(ink) {
-        val lightInk = contrast(ink, Color.Black) > contrast(ink, Color.White)
-        val mode = if (lightInk) BlendMode.Darken else BlendMode.Lighten
-        // 中性灰各通道相等，限制每个通道后，相对亮度就不会越过这条界限。
-        var safe = if (lightInk) 0 else 255
-        var other = 255 - safe
-        repeat(8) {
-            val mid = (safe + other) / 2
-            if (contrast(ink, Color(mid, mid, mid)) >= 4.5f) safe = mid else other = mid
+        fun ratio(gray: Int): Float {
+            val backing = Color(gray, gray, gray)
+            return contrast(ink.compositeOver(backing), backing)
         }
-        val limit = Color(safe, safe, safe)
+        val onBlack = ratio(0)
+        val onWhite = ratio(255)
+        val mode: BlendMode
+        val gray: Int
+        if (maxOf(onBlack, onWhite) < 4.5f) {
+            // 半透明字的最佳底色可能在黑白之间。两端都不够时直接铺对比最高的灰，
+            // 只限亮或提亮仍可能透出对比更差的底色。
+            mode = BlendMode.SrcOver
+            gray = (0..255).maxBy { ratio(it) }
+        } else {
+            val lightInk = onBlack > onWhite
+            mode = if (lightInk) BlendMode.Darken else BlendMode.Lighten
+            var safe = if (lightInk) 0 else 255
+            var other = 255 - safe
+            repeat(8) {
+                val mid = (safe + other) / 2
+                if (ratio(mid) >= 4.5f) safe = mid else other = mid
+            }
+            gray = safe
+        }
+        val limit = Color(gray, gray, gray)
         Modifier.drawBehind {
             val pad = 3.dp.toPx()
             drawRoundRect(limit, Offset(-pad, -pad), Size(size.width + 2 * pad, size.height + 2 * pad),
