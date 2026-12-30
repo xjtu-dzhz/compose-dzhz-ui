@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.dzhz.ui.motion.AppPageMotion
+import io.github.dzhz.ui.motion.SystemMotion
 import io.github.dzhz.ui.motion.HELD_PAGE_SCALE
 import io.github.dzhz.ui.motion.smooth
 import io.github.dzhz.ui.overlay.ElementAnchor
@@ -170,13 +171,13 @@ object ExpandOrigins {
          * 弹簧走到这一帧的时间 [frameNanos]。由叠加层在每帧开头（绘制之前）调一次，导航库收尾之后也接着走（返回的落位和回弹常常比它晚停）。
          * 叠加层能画之前不走：开头组合新页面、叠加层那一两帧里卡片原地不动，画面恢复后从头演起。
          */
-        internal fun advance(frameNanos: Long) {
+        internal fun advance(frameNanos: Long, scale: Float = SystemMotion.scale) {
             val m = motion
             if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
             when {
-                !popping -> m.advance(frameNanos, Rect(Offset.Zero, full), CardMotion.Mode.Open)
+                !popping -> m.advance(frameNanos, Rect(Offset.Zero, full), CardMotion.Mode.Open, scale)
                 // 返回手势按着（或反悔后正弹回去）：整页带着阻尼缩小一截，松手才收成卡片
-                held -> m.advance(frameNanos, heldWindow(full, progress, pull), CardMotion.Mode.Held)
+                held -> m.advance(frameNanos, heldWindow(full, progress, pull), CardMotion.Mode.Held, scale)
                 else -> {
                     // 确认返回后才追原卡。每帧只做一次根坐标换算，落点和弹簧目标用同一份位置。
                     val live = origin.source?.liveBounds()
@@ -187,7 +188,7 @@ object ExpandOrigins {
                         lost = true
                         return
                     }
-                    m.advance(frameNanos, live ?: origin.fallbackBounds, CardMotion.Mode.Pop)
+                    m.advance(frameNanos, live ?: origin.fallbackBounds, CardMotion.Mode.Pop, scale)
                 }
             }
             tick = ++ticks

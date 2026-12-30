@@ -23,12 +23,15 @@ internal class SteppedSpring(var value: Float, var speed: Float = 0f) {
     }
 
     /** 走到 [target] 停下。每帧把值交给 [onFrame]，它返回 false 就半路放手。 */
-    suspend fun runTo(target: Float, response: Float, damping: Float, onFrame: suspend (Float) -> Boolean) {
+    suspend fun runTo(target: Float, response: Float, damping: Float, scale: () -> Float, onFrame: suspend (Float) -> Boolean) {
         // 第一帧就要动：还没有上一帧的时间可比，先按半帧算
         var last = -1L
         while (abs(value - target) > 0.001f || abs(speed) > 0.02f) {
+            if (scale() <= 0f) break
             val now = withFrameNanos { it }
-            step(SystemMotion.scaled(if (last < 0L) 0.008f else ((now - last) / 1e9f).coerceIn(0f, FRAME_CAP)), target, response, damping)
+            val factor = scale()
+            if (factor <= 0f) break
+            step(SystemMotion.scaled(if (last < 0L) 0.008f else ((now - last) / 1e9f).coerceIn(0f, FRAME_CAP), factor), target, response, damping)
             last = now
             if (!onFrame(value)) return
         }

@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.Glyphs
 import io.github.dzhz.ui.feedback.overScrollVertical
+import io.github.dzhz.ui.motion.windowMotionScale
 import io.github.dzhz.ui.glass.GlassPageBackdrop
 import io.github.dzhz.ui.glass.LocalWallpaperGlass
 import io.github.dzhz.ui.glass.SampleForGlassBar
@@ -130,7 +131,8 @@ fun rememberBoard(
     visible: (BoardGroup) -> Boolean = { true },
 ): BoardState {
     val editing = remember { BoardEditState() }
-    val motion = remember { EditMotion(editing.on) }
+    val scale = rememberUpdatedState(windowMotionScale())
+    val motion = remember { EditMotion(editing.on) { scale.value } }
     val draft = editing.draft
     val shownKeys = shown ?: remember(layout, draft) { (draft ?: layout).groups.flatMapTo(HashSet()) { g -> g.tiles.map { it.faceKey } } }
     val display = remember(draft, layout, shownKeys) { (draft ?: layout).onlyFaces(shownKeys) }
