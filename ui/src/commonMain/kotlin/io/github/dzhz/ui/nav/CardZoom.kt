@@ -147,7 +147,27 @@ class CardMotion(start: Rect) {
      * 走到 [nowNanos]。[to] 是此刻的目标，[next] 是这一帧的走法；走法一换（打开改返回、松手）就重新记这一程的起点，
      * 位置和速度原样接着用。
      */
-    fun advance(nowNanos: Long, to: Rect, next: Mode) {
+    fun advance(nowNanos: Long, to: Rect, next: Mode) = advance(nowNanos, to, next, SystemMotion.scale)
+
+    internal fun advance(nowNanos: Long, to: Rect, next: Mode, scale: Float) {
+        if (scale <= 0f) {
+            // 即使是首帧或中途反向，也不用积分几百个子步去近似停稳。
+            cx = to.center.x
+            cy = to.center.y
+            w = to.width
+            h = to.height
+            vx = 0f
+            vy = 0f
+            vw = 0f
+            vh = 0f
+            lift = 0f
+            target = to
+            frameRect = to
+            mode = next
+            lastNanos = Long.MIN_VALUE
+            launchTime = 0f
+            return
+        }
         if (lastNanos == Long.MIN_VALUE || next != mode) {
             val first = lastNanos == Long.MIN_VALUE
             if (!first && lift > 0f) {
@@ -198,7 +218,7 @@ class CardMotion(start: Rect) {
         val slow = mode != Mode.Held && elapsed > MAX_FRAME_SECONDS
         val limit = if (slow && slowFrame) SLOW_FRAME_SECONDS else MAX_FRAME_SECONDS
         slowFrame = slow
-        var left = SystemMotion.scaled(elapsed.coerceIn(0f, limit))
+        var left = SystemMotion.scaled(elapsed.coerceIn(0f, limit), scale)
         lastNanos = nowNanos
         val spec = when (mode) {
             Mode.Open -> OPEN

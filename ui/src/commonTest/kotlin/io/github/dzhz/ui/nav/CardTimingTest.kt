@@ -14,6 +14,35 @@ class CardTimingTest {
     private val screen = Rect(0f, 0f, 400f, 800f)
     private val rates = listOf(60, 90, 120)
 
+    @Test fun disablingAnimationsSettlesImmediatelyEvenOnTheFirstFrameOrDuringAReversal() {
+        val motion = CardMotion(card)
+        motion.advance(0L, screen, CardMotion.Mode.Open)
+        motion.advance(80_000_000L, screen, CardMotion.Mode.Open)
+        try {
+            SystemMotion.attach(object : MotionDurationScale { override val scaleFactor = 0f })
+            motion.advance(80_000_000L, card, CardMotion.Mode.Pop)
+            assertEquals(card, motion.rect)
+            assertTrue(motion.settled)
+            motion.advance(81_000_000L, screen, CardMotion.Mode.Open)
+            assertEquals(screen, motion.rect)
+            assertTrue(motion.settled)
+        } finally {
+            SystemMotion.attach(null)
+        }
+    }
+
+    @Test fun twoWindowsCanAdvanceIndependently() {
+        val animated = CardMotion(card)
+        val still = CardMotion(card)
+        for (t in listOf(0L, 16_000_000L, 32_000_000L)) {
+            animated.advance(t, screen, CardMotion.Mode.Open, scale = 1f)
+            still.advance(t, screen, CardMotion.Mode.Open, scale = 0f)
+        }
+        assertTrue(animated.rect.width > card.width && animated.rect.width < screen.width)
+        assertEquals(screen, still.rect)
+        assertTrue(still.settled)
+    }
+
     @Test fun smallCardStartsGentlyAcrossRefreshRates() {
         for (hz in rates) {
             val motion = CardMotion(card)
