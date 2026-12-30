@@ -112,9 +112,12 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             },
     ) {
         if (headerHeight != null) {
+            // 透明后保留组合，停掉窗口逐帧驱动的测量。反向时按同一帧的透明度恢复布局。
+            val visible = remember(transition) { derivedStateOf { CardZoom.headerAlpha(transition.grown) > 0f } }
             // 与详情页共用左上角和缩放。交接时两边用同样的像素尺寸排版，避免文字跳动。
             snapshot(
-                Modifier.layout { measurable, _ ->
+                Modifier.layout { measurable, constraints ->
+                    if (!visible.value) return@layout layout(constraints.minWidth, constraints.minHeight) {}
                     val window = transition.window
                     val progress = CardZoom.headerProgress(transition.grown)
                     val scale = lerp(1f, CardZoom.pageScale(window, transition.full), progress)
