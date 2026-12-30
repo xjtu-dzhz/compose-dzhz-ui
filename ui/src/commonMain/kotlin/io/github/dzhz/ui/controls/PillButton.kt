@@ -21,9 +21,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +38,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,12 +54,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -84,9 +74,6 @@ import io.github.dzhz.ui.surface.softRim
 import io.github.dzhz.ui.surface.solidSurface
 import io.github.dzhz.ui.surface.touchable
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -174,10 +161,10 @@ fun PillButton(
         else -> colors.ink
     }
     val words = LocalUiWords.current
-    val touch = rememberTouch(enabled)
-    val origin = rememberTapOrigin(if (small) 18.dp else 26.dp, enabled)
     val shown = rememberShownPhase(phase)
     val usable = enabled && shown == ButtonPhase.Idle && phase == ButtonPhase.Idle
+    val touch = rememberTouch(usable, letGoOnScroll = true)
+    val origin = rememberTapOrigin(if (small) 18.dp else 26.dp, enabled)
     val hold = remember { Animatable(0f) }
     val sweep = rememberSweep(shown == ButtonPhase.Busy)
     val bloom = remember { Animatable(1f) }
@@ -228,17 +215,21 @@ enum class ButtonPhase { Idle, Busy, Done }
 /** 真正画出来的状态：加载不到 0.2 秒就完成的不显示；显示了至少留半秒，不闪一下就没。 */
 @Composable
 private fun rememberShownPhase(phase: ButtonPhase): ButtonPhase {
-    var shown by remember { mutableStateOf(phase) }
-    var since by remember { mutableStateOf<TimeMark?>(null) }
-    LaunchedEffect(phase) {
-        if (phase == ButtonPhase.Busy) {
+    var shown by remember { mutableStateOf(if (phase == ButtonPhase.Busy) ButtonPhase.Idle else phase) }
+    var minimum by remember { mutableStateOf(false) }
+    LaunchedEffect(phase, minimum) {
+        if (minimum) return@LaunchedEffect
+        if (phase == ButtonPhase.Busy && shown != ButtonPhase.Busy) {
             delay(200)
-            since = TimeSource.Monotonic.markNow()
-        } else {
-            since?.let { delay(500L - it.elapsedNow().inWholeMilliseconds) }
-            since = null
+            minimum = true
         }
         shown = phase
+    }
+    LaunchedEffect(minimum) {
+        if (minimum) {
+            delay(500)
+            minimum = false
+        }
     }
     return shown
 }
@@ -294,46 +285,26 @@ private fun DrawScope.drawBloom(t: Float, color: Color, alpha: Float) {
 private fun Modifier.holdToConfirm(fill: Animatable<Float, *>, enabled: Boolean, confirm: () -> Unit): Modifier {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val act by rememberUpdatedState(confirm)
-    var job by remember { mutableStateOf<Job?>(null) }
-    fun press() {
-        job?.cancel()
-        job = scope.launch {
-            fill.animateTo(1f, tween((HOLD_MS * (1f - fill.value)).toInt(), easing = LinearEasing))
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            act()
-            fill.animateTo(0f, tween(260))
-        }
-    }
-    fun back() {
-        if (fill.value >= 1f) return
-        job?.cancel()
-        job = scope.launch { fill.animateTo(0f, spring(1f, 300f)) }
-    }
-    // 按到一半被禁用：退回去，不执行
-    LaunchedEffect(enabled) { if (!enabled) back() }
     return semantics {
         role = Role.Button
-        if (enabled) onClick { act(); true } else disabled()
-    }.onKeyEvent {
-        if (!enabled || it.key != Key.Enter && it.key != Key.Spacebar) return@onKeyEvent false
-        if (it.type == KeyEventType.KeyUp) back() else if (job?.isActive != true) press()
-        true
-    }.focusable(enabled).pointerInput(enabled) {
-        if (!enabled) return@pointerInput
-        awaitEachGesture {
-            val down = awaitFirstDown()
-            press()
-            val slack = 40.dp.toPx()
-            while (true) {
-                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                val out = change.position.x < -slack || change.position.y < -slack ||
-                    change.position.x > size.width + slack || change.position.y > size.height + slack
-                if (!change.pressed || change.isConsumed || out) break
+        if (enabled) onClick { confirm(); true } else disabled()
+    }.holdPress(
+        enabled, HOLD_MS.toLong(), slack = 40.dp,
+        onPress = {
+            scope.launch {
+                fill.snapTo(0f)
+                fill.animateTo(1f, tween(HOLD_MS, easing = LinearEasing))
             }
-            back()
-        }
-    }
+        },
+        onHold = {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            confirm()
+            scope.launch { fill.animateTo(0f, tween(260)) }
+        },
+        onRelease = { held, _ ->
+            if (!held) scope.launch { fill.animateTo(0f, spring(1f, 300f)) }
+        },
+    )
 }
 
 private const val HOLD_MS = 800

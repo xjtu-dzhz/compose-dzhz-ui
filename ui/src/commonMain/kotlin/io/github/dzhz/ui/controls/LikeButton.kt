@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -50,8 +53,16 @@ fun LikeButton(liked: Boolean, count: Int, onToggle: () -> Unit, modifier: Modif
     val usable = enabled || liked
     val ink by animateColorAsState(if (liked) scheme.accent else scheme.muted, tween(240))
     val source = remember { MutableInteractionSource() }
+    // 只认本次点击后宿主立即接受的切换。拒绝后丢弃意图，后续数据刷新不补振。
+    var requested by remember { mutableStateOf<Boolean?>(null) }
+    requested?.let { target ->
+        SideEffect {
+            requested = null
+            if (target == liked) haptics.performHapticFeedback(if (liked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+        }
+    }
     val tap = Modifier.appCombinedClickable(source, null, usable, role = Role.Button, onLongClick = onLongClick) {
-        haptics.performHapticFeedback(if (liked) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+        requested = !liked
         onToggle()
     }.semantics {
         contentDescription = if (count > 0) "${words.like} $count" else words.like
