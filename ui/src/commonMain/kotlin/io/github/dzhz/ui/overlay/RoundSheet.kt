@@ -82,7 +82,6 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.dzhz.ui.LocalUiWords
-import io.github.dzhz.ui.input.watchHeld
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.surface.LayerColors
@@ -310,11 +309,25 @@ private fun RoundSheetPanel(
                                 val up = currentEvent.changes.firstOrNull()?.uptimeMillis ?: moved
                                 state.release(if (up - moved > STILL_MS) 0f else -tracker.calculateVelocity().y)
                             } else {
-                                state.release(0f)
+                                state.cancelDrag()
                             }
                         }
                     }
-                    .watchHeld { state.held = it }
+                    .pointerInput(state) {
+                        try {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                                    // 列表可能把系统取消当作零速度 fling，先撤销这一轮拖动。
+                                    if (state.held && changes.any { it.isConsumed }) state.cancelDrag()
+                                    state.held = changes.any { it.pressed }
+                                }
+                            }
+                        } finally {
+                            if (state.held) state.cancelDrag()
+                            state.held = false
+                        }
+                    }
                     .nestedScroll(connection)
                     // 键盘升起来时面板停在键盘上沿，不用再给导航条留
                     .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime).only(WindowInsetsSides.Bottom))
@@ -458,6 +471,8 @@ internal class RoundSheetState {
 
     /** 这次拖动前停着的那一档。 */
     private var from = 0f
+    // 取消时按档位恢复，拖动中内容或窗口高度可能已经改变。
+    private var draggedFromLarge = false
     private var backFrom = 0f
 
     private data class Place(
@@ -558,6 +573,7 @@ internal class RoundSheetState {
         // 回落途中又抓住：从此刻看得见的位置接着拖
         raw = pull?.unresist(rise) ?: rise
         from = target
+        draggedFromLarge = place?.detents?.let { it.medium != null && from == it.large } == true
         velocity = 0f
     }
 
@@ -572,6 +588,15 @@ internal class RoundSheetState {
 
     private val pull: RoundSheetPull?
         get() = place?.detents?.let { RoundSheetPull(it, allowDismiss, MAX_PULL_DP * density) }
+
+    /** 被外层或系统接走时回到拖动前的档位，即使已越过关闭线。 */
+    fun cancelDrag() {
+        if (!dragging) return
+        dragging = false
+        if (!opened) return
+        val detents = place?.detents ?: return
+        animate(if (draggedFromLarge) detents.large else detents.lowest, 0f)
+    }
 
     /** 收不收起、停哪一档看手指（拖了多远、甩多快）；接下来那一程从面板自己的速度走起，不会往外再窜一截。 */
     fun release(speed: Float) {
@@ -666,12 +691,16 @@ internal class RoundSheetState {
                 if (opened && target < detents.large - 0.5f) animate(detents.large, 0f)
                 return Offset.Zero
             }
-            dragBy(-available.y)
-            return Offset(0f, available.y)
+            // 合并的触摸采样可能一次就跨过顶点。只取到顶所需的原始位移，其余留给列表。
+            if (!dragging) beginDrag()
+            if (!dragging) return Offset.Zero
+            val taken = minOf(-available.y, (detents.large - raw).coerceAtLeast(0f))
+            dragBy(taken)
+            return Offset(0f, -taken)
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (!held || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+            if (!held || !opened || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
             dragBy(-available.y)
             return Offset(0f, available.y)
         }
@@ -685,7 +714,7 @@ internal class RoundSheetState {
                 return Velocity.Zero
             }
             release(-available.y)
-            return available
+            return Velocity(0f, available.y)
         }
     }
 

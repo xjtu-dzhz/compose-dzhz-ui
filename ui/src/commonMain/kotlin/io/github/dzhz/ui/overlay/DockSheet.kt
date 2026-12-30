@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.geometry.CornerRadius
@@ -79,6 +81,12 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -135,6 +143,89 @@ internal class DockHeights(bar: Float, window: Float, room: Float) {
     fun settle(level: Float, velocity: Float, floor: DockDetent): DockDetent {
         val aim = at(level) - velocity * 0.2f
         return DockDetent.entries.filter { it >= floor }.minBy { abs(at(it.ordinal.toFloat()) - aim) }
+    }
+}
+
+/** draggable 取消和慢速松手都可能回调零速度。同步记录终止事件，避免异步收集赶不上 onDragStopped。 */
+private class DockDragSource(
+    private val source: MutableInteractionSource = MutableInteractionSource(),
+) : MutableInteractionSource by source {
+    var cancelled = false
+        private set
+
+    override suspend fun emit(interaction: Interaction) {
+        if (interaction is DragInteraction) cancelled = interaction is DragInteraction.Cancel
+        source.emit(interaction)
+    }
+
+    override fun tryEmit(interaction: Interaction): Boolean {
+        if (interaction is DragInteraction) cancelled = interaction is DragInteraction.Cancel
+        return source.tryEmit(interaction)
+    }
+}
+
+/** 只接列表滑到边界后的余量。反向先还掉面板借走的距离，剩下的仍交给列表。 */
+private class DockScroll(
+    val state: DockSheetState,
+    val move: (Float) -> Unit,
+    val settle: (Float) -> Unit,
+    val restore: () -> Unit,
+) : NestedScrollConnection {
+    var held = false
+    // 起点按档位和下拉距离保存。键盘或窗口改变可用高度后，旧的像素高度可能已不可达。
+    private var startLevel: Float? = null
+    private var startPull = 0f
+    // 反向还清位移后仍可能需要接回被 snapTo 中断的弹簧。
+    var active = false
+        private set
+    private val height get() = state.heights.at(state.level.value) - state.pull.value
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        val initial = startLevel ?: return Offset.Zero
+        if (!held || source != NestedScrollSource.UserInput) return Offset.Zero
+        val back = height - (state.heights.at(initial) - startPull)
+        if (back == 0f) {
+            startLevel = null
+            return Offset.Zero
+        }
+        if (back * available.y <= 0f) return Offset.Zero
+        val delta = available.y.coerceIn(minOf(0f, back), maxOf(0f, back))
+        move(delta)
+        if (delta == back) startLevel = null
+        return Offset(0f, delta)
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (!held || !state.landed || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+        val before = height
+        val delta = available.y.coerceAtLeast(before - state.heights.at(2f))
+        if (delta == 0f) return Offset.Zero
+        if (startLevel == null) {
+            startLevel = state.level.value
+            startPull = state.pull.value
+        }
+        active = true
+        move(delta)
+        return Offset(0f, delta)
+    }
+
+    fun release(velocity: Float?) {
+        if (!active) return
+        active = false
+        val returned = startLevel == null
+        startLevel = null
+        if (velocity == null || returned) restore() else settle(velocity)
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (startLevel == null) {
+            release(null)
+            return Velocity.Zero
+        }
+        // 已铺满，向上的惯性留给内容。横向速度始终不归面板。
+        val velocity = if (height >= state.heights.at(2f) && available.y < 0f) 0f else available.y
+        release(velocity)
+        return Velocity(0f, velocity)
     }
 }
 
@@ -357,14 +448,17 @@ fun DockSheet(
                 }
             }
         }
+        val settle: suspend CoroutineScope.(DockDetent) -> Unit = { to ->
+            launch { state.pull.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)) }
+            state.moveTo(to)
+        }
         val released: suspend CoroutineScope.(Float) -> Unit = { velocity ->
             val far = (if (lowest == DockDetent.Bar) 24f else 96f) * dp
             if (state.pull.value > far || state.pull.value > 0f && velocity > 900f) dismiss()
             else {
-                launch { state.pull.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)) }
                 val to = state.heights.settle(state.level.value, velocity, lowest)
                 if (to > DockDetent.Bar) keyboard?.hide()
-                state.moveTo(to)
+                settle(to)
             }
         }
 
@@ -386,7 +480,20 @@ fun DockSheet(
             val p = state.open.value
             if (!state.holdsDock || own() >= 1f) null else SurfaceFrame(state.now.translate(surface.transform().translation * (1f - p).coerceIn(0f, 1f)), 1f, round())
         }
-        val edge = remember(state) { MutableInteractionSource() }
+        val releaseNested by rememberUpdatedState(released)
+        val scroll = remember(state, drag) {
+            DockScroll(
+                state, { drag.dispatchRawDelta(it) },
+                settle = { speed -> scope.launch { releaseNested(speed) } },
+                restore = { scope.launch { settle(state.target) } },
+            )
+        }
+        val body = remember(state) { DockDragSource() }
+        val edge = remember(state) { DockDragSource() }
+        fun Modifier.sheetDrag(source: DockDragSource) =
+            draggable(drag, Orientation.Vertical, interactionSource = source, onDragStopped = { velocity ->
+                if (source.cancelled) settle(state.target) else released(velocity)
+            })
         val gripped by edge.collectIsPressedAsState()
         val pulled by edge.collectIsDraggedAsState()
         val grip = animateFloatAsState(if (gripped || pulled) 1f else 0f, spring(0.6f, 460f))
@@ -418,7 +525,7 @@ fun DockSheet(
                 .semantics { if (bar) customActions = listOf(CustomAccessibilityAction(words.expandSheet) { scope.launch { state.moveTo(DockDetent.Half) }; true }) }
                 // 面板上没被里面吃掉的点按别漏到后面的遮罩上
                 .pointerInput(Unit) { detectTapGestures { } }
-                .draggable(drag, Orientation.Vertical, onDragStopped = released),
+                .sheetDrag(body),
         ) {
             Box(
                 // 内容一直按长成后的大小排版，长的过程只是露出更多，不逐帧重排
@@ -446,13 +553,39 @@ fun DockSheet(
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
                     // 系统栏和键盘由面板整张让开了，里面不再让一次
-                    .consumeWindowInsets(bars.union(ime)),
+                    .consumeWindowInsets(bars.union(ime))
+                    .pointerInput(scroll) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            scroll.held = true
+                            var lifted = false
+                            try {
+                                while (true) {
+                                    val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                                    if (changes.any { it.isConsumed }) break
+                                    if (changes.none { it.pressed }) {
+                                        lifted = true
+                                        break
+                                    }
+                                }
+                            } finally {
+                                scroll.held = false
+                                // 取消不能按零速度松手结算，否则过了关闭线仍会收起。
+                                if (!lifted) scroll.release(null)
+                                else if (scroll.active) scope.launch {
+                                    withFrameNanos { }
+                                    if (!scroll.held) scroll.release(0f)
+                                }
+                            }
+                        }
+                    }
+                    .nestedScroll(scroll),
             ) { CompositionLocalProvider(LocalContainerTopInset provides if (bar) 0.dp else HANDLE) { content(bar) } }
             if (!bar) Box(
                 // 横条：整条顶边都能抓，往下拖收起、往上拖铺满，点一下在大半屏和铺满之间换
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().height(HANDLE)
                     .graphicsLayer { alpha = minOf((state.level.value / 0.4f).coerceIn(0f, 1f), ((state.open.value - 0.3f) / 0.6f).coerceIn(0f, 1f)) }
-                    .draggable(drag, Orientation.Vertical, interactionSource = edge, onDragStopped = released)
+                    .sheetDrag(edge)
                     .clickable(edge, null, onClickLabel = words.expandSheet) { keyboard?.hide(); scope.launch { state.moveTo(if (state.target == DockDetent.Full) DockDetent.Half else DockDetent.Full) } },
                 Alignment.Center,
             ) { val ink = DzhzTheme.colors.muted

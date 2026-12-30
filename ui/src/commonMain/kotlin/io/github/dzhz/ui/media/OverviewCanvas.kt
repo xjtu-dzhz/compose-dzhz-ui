@@ -134,7 +134,8 @@ fun OverviewCanvas(
                                 val event = awaitPointerEvent()
                                 if (event.changes.any { it.isConsumed } || event.changes.none { it.pressed }) break
                                 // 全貌时保留外层的单指滚动。
-                                if (view.isHome && event.changes.count { it.pressed } < 2) continue
+                                val multi = event.changes.count { it.pressed } >= 2
+                                if (view.isHome && !multi) continue
                                 val zoom = event.calculateZoom()
                                 val rotation = event.calculateRotation()
                                 val pan = event.calculatePan()
@@ -144,7 +145,11 @@ fun OverviewCanvas(
                                     panned += pan
                                     val radius = event.calculateCentroidSize(useCurrent = false)
                                     val motion = maxOf(abs(zoomed - 1f) * radius, abs(rotated.radians()) * radius, panned.getDistance())
-                                    if (motion <= viewConfiguration.touchSlop) continue
+                                    if (motion <= viewConfiguration.touchSlop) {
+                                        // 一指移动可能先越过列表的滚动阈值，两指中心和指距尚未越过。保留双指手势。
+                                        if (multi) event.changes.forEach { it.consume() }
+                                        continue
+                                    }
                                     dragging = true
                                 }
                                 val focus = event.calculateCentroid(useCurrent = false)

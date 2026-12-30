@@ -2,7 +2,6 @@ package io.github.dzhz.ui.nav
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -10,6 +9,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -18,6 +20,7 @@ import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import kotlin.math.abs
 
 /**
  * 在页面任何地方往右滑都是返回，和从屏幕边缘拉出来的系统返回手势走同一条路：发给系统的返回分发器，
@@ -39,16 +42,9 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             if (down.type == PointerType.Mouse || !allowed()) return@awaitEachGesture
-            var origin = Offset.Unspecified
-            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                    if (over > 0f) {
-                        change.consume()
-                        origin = change.position
-                    }
-                }
-            }
-            if (origin == Offset.Unspecified) return@awaitEachGesture
+            val origin = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                awaitBackStart(down)
+            } ?: return@awaitEachGesture
             val width = size.width.toFloat().coerceAtLeast(1f)
             fun event(at: Offset) = NavigationEvent(
                 swipeEdge = NavigationEvent.EDGE_LEFT, progress = ((at.x - origin.x) / width).coerceIn(0f, 1f), touchX = at.x, touchY = at.y,
@@ -59,7 +55,9 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
             input.backStarted(event(at))
             try {
                 while (true) {
-                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    // 已经接管后在页面防误触层之前读取，祖先或系统接走的抬手只能取消。
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                    if (change.id != down.id || change.isConsumed) break
                     tracker.addPosition(change.uptimeMillis, change.position)
                     at = change.position
                     change.consume()
@@ -77,6 +75,22 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
                 if (lifted && (speed > fling || far && speed > -fling)) input.backCompleted() else input.backCancelled()
             }
         }
+    }
+}
+
+/** 首次越过阈值就定方向。先竖滑、向左翻页或加入第二指后，不在同一次操作中改判为返回。 */
+private suspend fun AwaitPointerEventScope.awaitBackStart(down: PointerInputChange): Offset? {
+    val slop = viewConfiguration.touchSlop
+    while (true) {
+        val change = awaitPointerEvent().changes.singleOrNull() ?: return null
+        if (change.id != down.id || !change.pressed || change.isConsumed) return null
+        val delta = change.position - down.position
+        if (maxOf(abs(delta.x), abs(delta.y)) > slop) {
+            if (delta.x <= abs(delta.y)) return null
+            change.consume()
+            return change.position
+        }
+        if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) return null
     }
 }
 

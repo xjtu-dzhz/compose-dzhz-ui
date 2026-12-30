@@ -17,6 +17,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.glass.GlassWindow
@@ -34,6 +38,53 @@ import kotlinx.coroutines.test.runTest
 /** 用手指真拖圆角面板（场景 400×800，密度 1）：拖够就收起，没拖够弹回，列表里也能拖走。 */
 class RoundSheetDragTest {
     private var show by mutableStateOf(true)
+
+    @Test fun largeMoveCrossingTheTopLeavesItsRemainderAndFlingForTheList() = runTest(BroadcastFrameClock()) {
+        val state = RoundSheetState().apply { density = 1f; scope = backgroundScope }
+        settled(state) { state.place(760f, 760f, 800f, 0f, 400f, 0f) }
+        val connection = state.nestedScrollConnection()
+        state.held = true
+        val gap = 760f - state.rise
+        assertTrue(gap > 0f)
+        val taken = connection.onPreScroll(Offset(12f, -gap - 90f), NestedScrollSource.UserInput)
+        assertEquals(Offset(0f, -gap), taken)
+        assertEquals(760f, state.rise, 0.1f)
+        assertEquals(Velocity.Zero, connection.onPreFling(Velocity(100f, -820f)))
+    }
+
+    @Test fun cancellingAfterResizeRestoresTheOriginalDetentAtItsNewHeight() = runTest(BroadcastFrameClock()) {
+        val clock = coroutineContext[MonotonicFrameClock] as BroadcastFrameClock
+        var now = 0L
+        fun finishSpring() {
+            testScheduler.runCurrent()
+            repeat(80) {
+                now += 16_000_000
+                clock.sendFrame(now)
+                testScheduler.runCurrent()
+            }
+        }
+        suspend fun checkResize(content: Float, expanded: Boolean, newContent: Float, available: Float, expected: Float) {
+            val state = RoundSheetState().apply { density = 1f; scope = backgroundScope }
+            settled(state) { state.place(content, 1000f, 1000f, 0f, 400f, 0f) }
+            if (expanded) {
+                state.dragBy(1000f - state.rise)
+                state.release(0f)
+                finishSpring()
+                assertEquals(1000f, state.rise, 0.5f)
+            }
+            state.dragBy(-20f)
+            state.place(newContent, available, available, 0f, 400f, 0f)
+            state.cancelDrag()
+            finishSpring()
+            assertEquals(expected, state.rise, 0.5f)
+            assertEquals(0, state.asked)
+        }
+        checkResize(1000f, true, 900f, 1000f, 900f)
+        // 旧中档或单档像素值碰巧等于新大档，也不能自动升档。
+        checkResize(1000f, false, 560f, 700f, 392f)
+        checkResize(600f, false, 600f, 760f, 425.6f)
+        checkResize(1000f, true, 600f, 1000f, 600f)
+    }
 
     @Test
     fun draggingShortPanelDownClosesIt() = scene(long = false) {
@@ -60,6 +111,38 @@ class RoundSheetDragTest {
     fun listAtTopDragsThePanelAway() = scene(long = true) {
         slowDrag(assertNotNull(find("第 2 行")), 200f)
         assertEquals(false, show)
+    }
+
+    @Test fun cancelledDirectAndNestedDragsRestoreThePanelWithoutDismissing() {
+        for (long in listOf(false, true)) {
+            show = true
+            var taken = false
+            scene(long, hostModifier = Modifier.pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                        if (change.previousPressed && !change.pressed) {
+                            change.consume()
+                            taken = true
+                            break
+                        }
+                    }
+                }
+            }) {
+                val label = if (long) "第 2 行" else "内容"
+                val before = assertNotNull(find(label))
+                touchDown(before)
+                for (i in 1..20) touchMove(before + Offset(0f, 10f * i))
+                assertTrue(assertNotNull(find(label)).y > before.y + 80f, "未拖动 $label")
+                touchUp(before + Offset(0f, 200f))
+                advance(900)
+                assertTrue(taken, "宿主未接走 $label 的抬手")
+                assertTrue(show, "$label 取消后误关")
+                assertEquals(before.y, assertNotNull(find(label)).y, 1f)
+                slowDrag(before, 200f)
+                assertEquals(false, show)
+            }
+        }
     }
 
     @Test
@@ -347,9 +430,9 @@ class RoundSheetDragTest {
         advance(900)
     }
 
-    private fun scene(long: Boolean, locked: Boolean = false, test: InputScene.() -> Unit) {
+    private fun scene(long: Boolean, locked: Boolean = false, hostModifier: Modifier = Modifier, test: InputScene.() -> Unit) {
         InputScene.run(InputProfile.Touch, {
-            OverlayHost {
+            OverlayHost(hostModifier) {
                 Box(Modifier.fillMaxSize())
                 RoundSheet(show, { show = false }, title = "标题", allowDismiss = !locked) {
                     if (long) {
