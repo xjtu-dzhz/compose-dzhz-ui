@@ -79,6 +79,12 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -135,6 +141,62 @@ internal class DockHeights(bar: Float, window: Float, room: Float) {
     fun settle(level: Float, velocity: Float, floor: DockDetent): DockDetent {
         val aim = at(level) - velocity * 0.2f
         return DockDetent.entries.filter { it >= floor }.minBy { abs(at(it.ordinal.toFloat()) - aim) }
+    }
+}
+
+/** 只接列表滑到边界后的余量。反向先还掉面板借走的距离，剩下的仍交给列表。 */
+private class DockScroll(
+    val state: DockSheetState,
+    val move: (Float) -> Unit,
+    val settle: (Float) -> Unit,
+    val restore: () -> Unit,
+) : NestedScrollConnection {
+    var held = false
+    private var start: Float? = null
+    // 反向还清位移后仍可能需要接回被 snapTo 中断的弹簧。
+    var active = false
+        private set
+    private val height get() = state.heights.at(state.level.value) - state.pull.value
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        val initial = start ?: return Offset.Zero
+        if (!held || source != NestedScrollSource.UserInput) return Offset.Zero
+        val back = height - initial
+        if (back * available.y <= 0f) return Offset.Zero
+        val delta = available.y.coerceIn(minOf(0f, back), maxOf(0f, back))
+        move(delta)
+        if (delta == back) start = null
+        return Offset(0f, delta)
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (!held || !state.landed || source != NestedScrollSource.UserInput || available.y == 0f) return Offset.Zero
+        val before = height
+        val delta = available.y.coerceAtLeast(before - state.heights.at(2f))
+        if (delta == 0f) return Offset.Zero
+        if (start == null) start = before
+        active = true
+        move(delta)
+        return Offset(0f, delta)
+    }
+
+    fun release(velocity: Float?) {
+        if (!active) return
+        active = false
+        val returned = start == null
+        start = null
+        if (velocity == null || returned) restore() else settle(velocity)
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (start == null) {
+            release(null)
+            return Velocity.Zero
+        }
+        // 已铺满，向上的惯性留给内容。横向速度始终不归面板。
+        val velocity = if (height >= state.heights.at(2f) && available.y < 0f) 0f else available.y
+        release(velocity)
+        return Velocity(0f, velocity)
     }
 }
 
@@ -357,14 +419,17 @@ fun DockSheet(
                 }
             }
         }
+        val settle: suspend CoroutineScope.(DockDetent) -> Unit = { to ->
+            launch { state.pull.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)) }
+            state.moveTo(to)
+        }
         val released: suspend CoroutineScope.(Float) -> Unit = { velocity ->
             val far = (if (lowest == DockDetent.Bar) 24f else 96f) * dp
             if (state.pull.value > far || state.pull.value > 0f && velocity > 900f) dismiss()
             else {
-                launch { state.pull.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)) }
                 val to = state.heights.settle(state.level.value, velocity, lowest)
                 if (to > DockDetent.Bar) keyboard?.hide()
-                state.moveTo(to)
+                settle(to)
             }
         }
 
@@ -385,6 +450,14 @@ fun DockSheet(
             // 底栏自己那块玻璃跟着外框长大，上面的实底盖满以后就不画了
             val p = state.open.value
             if (!state.holdsDock || own() >= 1f) null else SurfaceFrame(state.now.translate(surface.transform().translation * (1f - p).coerceIn(0f, 1f)), 1f, round())
+        }
+        val releaseNested by rememberUpdatedState(released)
+        val scroll = remember(state, drag) {
+            DockScroll(
+                state, { drag.dispatchRawDelta(it) },
+                settle = { speed -> scope.launch { releaseNested(speed) } },
+                restore = { scope.launch { settle(state.target) } },
+            )
         }
         val edge = remember(state) { MutableInteractionSource() }
         val gripped by edge.collectIsPressedAsState()
@@ -446,7 +519,33 @@ fun DockSheet(
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
                     // 系统栏和键盘由面板整张让开了，里面不再让一次
-                    .consumeWindowInsets(bars.union(ime)),
+                    .consumeWindowInsets(bars.union(ime))
+                    .pointerInput(scroll) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            scroll.held = true
+                            var lifted = false
+                            try {
+                                while (true) {
+                                    val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                                    if (changes.any { it.isConsumed }) break
+                                    if (changes.none { it.pressed }) {
+                                        lifted = true
+                                        break
+                                    }
+                                }
+                            } finally {
+                                scroll.held = false
+                                // 取消不能按零速度松手结算，否则过了关闭线仍会收起。
+                                if (!lifted) scroll.release(null)
+                                else if (scroll.active) scope.launch {
+                                    withFrameNanos { }
+                                    if (!scroll.held) scroll.release(0f)
+                                }
+                            }
+                        }
+                    }
+                    .nestedScroll(scroll),
             ) { CompositionLocalProvider(LocalContainerTopInset provides if (bar) 0.dp else HANDLE) { content(bar) } }
             if (!bar) Box(
                 // 横条：整条顶边都能抓，往下拖收起、往上拖铺满，点一下在大半屏和铺满之间换

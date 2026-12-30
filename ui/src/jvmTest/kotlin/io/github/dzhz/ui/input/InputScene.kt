@@ -14,8 +14,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.scene.ComposeScenePointer
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -105,6 +107,15 @@ internal class InputScene private constructor(
     fun touchDown(at: Offset) = touch(PointerEventType.Press, at, pressed = true)
     fun touchMove(at: Offset, frameMs: Long = 16) = touch(PointerEventType.Move, at, pressed = true, frameMs = frameMs)
     fun touchUp(at: Offset) = touch(PointerEventType.Release, at, pressed = false)
+
+    /** 数组下标是稳定的触点编号；抬手那一帧仍传该触点的最后位置。 */
+    fun fingers(type: PointerEventType, vararg points: Pair<Offset, Boolean>) {
+        val pointers = points.mapIndexed { index, (at, pressed) ->
+            ComposeScenePointer(PointerId(index.toLong()), at, pressed, PointerType.Touch)
+        }
+        scene.sendPointerEvent(type, pointers, timeMillis = now)
+        frame()
+    }
 
     /**
      * 一帧之内挪好几下，[lift] 时松手再马上按下：真机上手指快就是这样，界面还没来得及重新组合，下一下已经到了。
