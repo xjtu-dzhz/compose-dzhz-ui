@@ -72,6 +72,7 @@ import io.github.dzhz.ui.controls.SeatColors
 import io.github.dzhz.ui.controls.SeatState
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.TagStyle
 import io.github.dzhz.ui.controls.VersusBar
 import io.github.dzhz.ui.controls.VersusFigure
 import io.github.dzhz.ui.controls.VersusSide
@@ -200,7 +201,7 @@ private fun BylineDemo() = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(
     var said by remember { mutableStateOf("") }
     SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(16.dp)) {
         val reply = tr("正在回复这一条", "Replying")
-        Byline(tr("名字特别特别长的一位旅行爱好者和她的小狗", "A traveller with a really long name and her little dog"), meta = tr("3 分钟前", "3 min ago"), tags = { Tag(tr("楼主", "Author")); Tag(tr("管理员", "Admin"), color = Brights.Blue) }, action = tr("回复", "Reply"), onAction = { said = reply })
+        Byline(tr("名字特别特别长的一位旅行爱好者和她的小狗", "A traveller with a really long name and her little dog"), meta = tr("3 分钟前", "3 min ago"), tags = { Tag(tr("楼主", "Author"), color = Brights.Teal, style = TagStyle.Tint); Tag(tr("管理员", "Admin"), color = Brights.Blue, style = TagStyle.Tint) }, action = tr("回复", "Reply"), onAction = { said = reply })
         Text(tr("只有字的一种，正文和名字左对齐。", "Text only. The body lines up with the name."), Modifier.padding(top = 8.dp), fontSize = TextSizes.Small)
     }
     if (said.isNotBlank()) Hint(said)

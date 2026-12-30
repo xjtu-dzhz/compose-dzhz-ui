@@ -59,8 +59,8 @@ internal fun lightCardGround(page: Color, tint: Color): Color {
     return tint.copy(alpha = spec.watermarkAlpha).compositeOver(bottom)
 }
 
-/** 明细、徽章用字色自身铺底。每次调整字色时一起更新底色，确保两处都能读清。 */
-internal fun readableCardText(color: Color, ground: Color, fillAlpha: Float = 0f): Color {
+/** 明细、徽章、标签用字色自身铺底。每次调整字色时一起更新底色，确保两处都能读清；深色底上 [toward] 给白。 */
+internal fun readableCardText(color: Color, ground: Color, fillAlpha: Float = 0f, toward: Color = Color.Black): Color {
     fun passes(candidate: Color, base: Color): Boolean {
         val text = if (candidate.alpha == 1f) candidate else candidate.compositeOver(base)
         return contrast(text, base) >= 4.55f
@@ -70,14 +70,14 @@ internal fun readableCardText(color: Color, ground: Color, fillAlpha: Float = 0f
         return fillAlpha == 0f || passes(candidate, candidate.copy(alpha = fillAlpha).compositeOver(ground))
     }
     if (readable(color)) return color
-    // 向黑色收敛，尽量保留原来的分类色。
+    // 向黑（白）收敛，尽量保留原来的分类色。
     var low = 0f
     var high = 1f
     repeat(7) {
         val mid = (low + high) / 2f
-        if (readable(lerp(color, Color.Black, mid))) high = mid else low = mid
+        if (readable(lerp(color, toward, mid))) high = mid else low = mid
     }
-    return lerp(color, Color.Black, high)
+    return lerp(color, toward, high)
 }
 
 /** 实底卡片的描边：统一中性色，不随功能变色。 */

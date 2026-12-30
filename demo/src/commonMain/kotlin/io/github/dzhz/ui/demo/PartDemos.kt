@@ -59,6 +59,7 @@ import io.github.dzhz.ui.controls.SlotPicker
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.SwatchRow
 import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.TagStyle
 import io.github.dzhz.ui.controls.TextLink
 import io.github.dzhz.ui.feedback.NoticeBar
 import io.github.dzhz.ui.feedback.NoticeTone
@@ -204,9 +205,10 @@ private fun TagDemo() = DemoColumn {
     val good = Brights.Green
     val (word, hue) = listOf(tr("排队中", "Queued") to Brights.Amber, tr("打印中", "Printing") to DzhzTheme.colors.accent, tr("可以取了", "Ready") to good, tr("打印失败", "Failed") to DzhzTheme.colors.danger)[step]
     SettingsCard {
-        PreferenceItem(tr("周末音乐会", "Weekend concert"), trailing = { Tag(tr("直播中", "Live"), color = DzhzTheme.colors.danger, solid = true) })
+        PreferenceItem(tr("周末音乐会", "Weekend concert"), trailing = { Tag(tr("直播中", "Live"), color = DzhzTheme.colors.danger, style = TagStyle.Solid) })
         PreferenceItem(tr("海报打印", "Poster printing"), trailing = { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Tag(tr("3 份", "3 copies")); Tag(word, color = hue) } })
         PreferenceItem(tr("借阅的书", "Borrowed books"), trailing = { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { Tag(tr("5 本", "5 books")); Tag(tr("已还", "Returned"), color = good) } })
+        PreferenceItem(tr("周日聚餐", "Sunday dinner"), trailing = { Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Tag(tr("家人", "Family"), color = Brights.Teal, style = TagStyle.Tint); Tag(tr("发起人", "Host"), color = Brights.Amber, style = TagStyle.Tint) } })
     }
     PillButton(tr("海报打印走到下一步", "Next printing step"), { step = (step + 1) % 4 }, small = true)
 }

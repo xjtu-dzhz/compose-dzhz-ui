@@ -90,6 +90,7 @@ import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.TagStyle
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.glass.live.SpotlightPreset
@@ -199,7 +200,7 @@ fun VideoControls(
                             }
                             if (!live) TimeLine(state, position, duration, buffered, playable, onSeek)
                             if (live || rows.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                                if (live) Tag(words.live, color = DzhzTheme.colors.danger, solid = true)
+                                if (live) Tag(words.live, color = DzhzTheme.colors.danger, style = TagStyle.Solid)
                                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState(), reverseScrolling = true), Arrangement.spacedBy(8.dp, Alignment.End)) {
                                     rows.forEachIndexed { i, row ->
                                         val now = row.options.getOrNull(row.picked) ?: row.label

@@ -2,6 +2,7 @@ package io.github.dzhz.ui.lists
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Tag
+import io.github.dzhz.ui.controls.TagStyle
 import io.github.dzhz.ui.controls.IconTile
 import io.github.dzhz.ui.surface.SolidCard
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,6 @@ fun EntryCard(
 ) = SolidCard(modifier.fillMaxWidth(), onClick = onClick) {
     ListRow(
         title, note = summary, noteLines = 1, titleLines = 1, chevron = true, leading = { IconTile(icon, color) },
-        trailing = status?.let { text -> { Tag(text, solid = highlight) } },
+        trailing = status?.let { text -> { Tag(text, style = if (highlight) TagStyle.Solid else TagStyle.Dot) } },
     )
 }
