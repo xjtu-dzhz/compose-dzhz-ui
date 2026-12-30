@@ -962,19 +962,30 @@ class BoardState internal constructor(
      * ③只在手指探出某一组最后一格时给它加行（见 [syncExtraRows]）。
      */
     internal suspend fun maintainWhileActive(edgePx: Float, maxStepPx: Float) {
+        var previous: Long? = null
         while (true) {
-            withFrameNanos { }
+            val now = withFrameNanos { it }
+            if (!session.active) break
             session.refreshBoardFromCoordinates()
             syncExtraRows()
-            val y = session.pointer.y
-            val step = when {
-                y < edgePx -> -(1f - (y / edgePx).coerceIn(0f, 1f)) * maxStepPx
-                y > pageSize.y - edgePx -> ((y - (pageSize.y - edgePx)) / edgePx).coerceIn(0f, 1f) * maxStepPx
-                else -> 0f
-            }
+            val elapsed = previous?.let { now - it } ?: 1_000_000_000L / 60
+            val step = boardEdgeScroll(session.pointer.y, pageSize.y, edgePx, maxStepPx, elapsed)
+            previous = now
             if (step != 0f) scroll.scrollBy(step)
         }
     }
+}
+
+/** 保留 60 Hz 的边缘速度，按实际帧间隔推进；卡帧最多补两步，离开边缘立即停止。 */
+internal fun boardEdgeScroll(y: Float, height: Float, edge: Float, maxStep: Float, elapsedNanos: Long): Float {
+    val band = minOf(edge, height / 2f)
+    if (band <= 0f) return 0f
+    val distance = when {
+        y < band -> y - band
+        y > height - band -> y - (height - band)
+        else -> return 0f
+    }
+    return (distance / band).coerceIn(-1f, 1f) * maxStep * (elapsedNanos / 1e9f * 60f).coerceIn(0f, 2f)
 }
 
 // 手势层作为**页面根 Box 的修饰符**挂载，而不是盖在上面的兄弟覆盖层。
