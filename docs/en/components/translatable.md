@@ -4,7 +4,7 @@ group: controls
 order: 33
 ---
 
-# TranslatableText and TranslatableBlock
+# Translatable content <span class="api">TranslatableText and TranslatableBlock</span>
 
 Let readers translate messages and notices on demand. Use `TranslatableText` for plain text and `TranslatableBlock` for headings, links or longer layouts.
 

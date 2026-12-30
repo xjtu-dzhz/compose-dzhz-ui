@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.UiWords
@@ -174,6 +175,28 @@ class TranslatableTest {
             advance(100)
             click(at)
             assertEquals(2, requests)
+        }
+    }
+
+    @Test
+    fun idleAcceptsAnotherRequestEveryFrame() = verifyRepeatedRequests(TranslationState.Idle, "翻译")
+
+    @Test
+    fun unchangedErrorAcceptsAnotherRetryEveryFrame() = verifyRepeatedRequests(TranslationState.Error(), "重试")
+
+    private fun verifyRepeatedRequests(state: TranslationState<String>, label: String) {
+        var requests = 0
+        InputScene.run(InputProfile.Touch, {
+            TranslatableText("Good evening", state, onTranslate = { requests++ })
+        }) {
+            // 读屏可以连续触发同一动作，期间没有按下、抬起之间的渲染帧。
+            repeat(5) { round ->
+                val action = assertNotNull(findNode(label)).config[SemanticsActions.OnClick]
+                val activate = assertNotNull(action.action)
+                repeat(3) { activate() }
+                assertEquals(round + 1, requests, "第 ${round + 1} 帧的$label")
+                frame()
+            }
         }
     }
 }

@@ -4,7 +4,7 @@ group: controls
 order: 33
 ---
 
-# 内容翻译 TranslatableText · TranslatableBlock
+# 内容翻译 TranslatableText、TranslatableBlock
 
 给消息、公告等动态内容加上翻译入口。纯文本用 `TranslatableText`，有标题、链接或多段排版时用 `TranslatableBlock`。
 

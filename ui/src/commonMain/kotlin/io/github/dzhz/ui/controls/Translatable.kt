@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -32,6 +32,7 @@ import io.github.dzhz.ui.input.LocalInputProfile
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.motion.SystemMotion
 import io.github.dzhz.ui.theme.DzhzTheme
+import kotlinx.coroutines.launch
 
 /** 一条内容在目标语言下的翻译进度。请求、缓存和结果归调用方管理。 */
 sealed interface TranslationState<out T> {
@@ -121,17 +122,15 @@ fun <T> TranslatableBlock(
                         style = DzhzTheme.type.small,
                     )
                 }
-                // 同一帧里第二次抬手可能早于宿主状态的重组。未启动请求时下一帧恢复入口。
+                // 每次接受点击时直接安排下一帧复位，宿主保持原状态时也无需等待重组。
+                val scope = rememberCoroutineScope()
                 var requested by remember(state) { mutableStateOf(false) }
-                if (requested) LaunchedEffect(state) {
-                    withFrameNanos { }
-                    requested = false
-                }
                 TextLink(
                     text = if (state is TranslationState.Error) words.retry else labels.translate,
                     onClick = {
                         if (!requested) {
                             requested = true
+                            scope.launch { withFrameNanos { requested = false } }
                             onTranslate()
                         }
                     },
