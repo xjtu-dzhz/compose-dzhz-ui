@@ -360,6 +360,17 @@ private fun BoardGroups(env: BoardEnv) {
     }
 }
 
+/** 位置回调偶尔缺帧时补查。按绝对位置分档，跳滚、反向跨档都立即检查，不等定时器。 */
+@Composable
+internal fun ObserveBoardScrollBands(scroll: ScrollState, windowHeight: Int, recheck: () -> Unit) {
+    val currentRecheck by rememberUpdatedState(recheck)
+    LaunchedEffect(scroll, windowHeight) {
+        // 一档重画距离 1/4 屏，加上补查间距 1/16 屏，仍小于绘制时两端各 35% 的余量。
+        val step = (windowHeight / 16).coerceAtLeast(1)
+        snapshotFlow { scroll.value / step }.collect { currentRecheck() }
+    }
+}
+
 /** 一组的外框：量出自己的顶边、离屏太远就不画，真内容由 [StagedGroup] 分帧组合。 */
 @Composable
 private fun GroupItem(env: BoardEnv, index: Int, group: BoardGroup, first: Boolean) {
@@ -375,8 +386,7 @@ private fun GroupItem(env: BoardEnv, index: Int, group: BoardGroup, first: Boole
         val now = floor(c.positionInRoot().y / (window * 0.25f).coerceAtLeast(1f)).toInt()
         if (now != band.intValue) band.intValue = now
     }
-    // 滚动时位置回调不保证每帧都到，这里按滚动量再补一次
-    LaunchedEffect(Unit) { snapshotFlow { board.scroll.value }.collect { noteBand() } }
+    ObserveBoardScrollBands(board.scroll, window) { noteBand() }
     val gap = if (first) FIRST_GROUP_GAP else GROUP_GAP
     Column(
         board.place.block(group.id, with(LocalDensity.current) { gap.roundToPx() })
