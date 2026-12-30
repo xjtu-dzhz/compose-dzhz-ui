@@ -17,9 +17,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -50,8 +46,9 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -76,7 +73,7 @@ enum class HoldPhase { Idle, Listening, Working }
 /**
  * 按住说话的圆钮，和 [io.github.dzhz.ui.fields.SendKey] 一样大。按住开始，往上滑到够远是「松手取消」，滑回来又算数；松手结束。
  *
- * @param onArm 滑进、滑出取消区时叫一次
+ * @param onArm 滑进、滑出取消区时叫一次。录音中断时也会先标为取消，再回调 [onEnd]
  * @param onEnd 松手或被打断，都会叫，只叫一次
  * @param onTap 只点了一下，没按住
  */
@@ -90,7 +87,6 @@ fun HoldKey(
     val words = LocalUiWords.current
     var armed by remember { mutableStateOf(false) }
     val live = phase == HoldPhase.Listening
-    val listening by rememberUpdatedState(live)
     val usable = enabled && phase != HoldPhase.Working
     // 一碰就开始往上涌，涌满那一刻正好开始录；提前松手退回去
     val rise = remember { Animatable(if (live) 1f else 0f) }
@@ -99,44 +95,40 @@ fun HoldKey(
     val touch = rememberTouch(usable, SpotlightPreset.OpaqueSmall1)
     val grown = animateFloatAsState(if (live) 1.2f else 1f, spring(0.5f, 420f))
     val hue by animateColorAsState(if (armed && live) scheme.danger else scheme.accent, tween(180))
-    val start by rememberUpdatedState(onStart)
-    val end by rememberUpdatedState(onEnd)
-    val arm by rememberUpdatedState(onArm)
-    val tap by rememberUpdatedState(onTap)
+    val timeout = LocalViewConfiguration.current.longPressTimeoutMillis
+    val far = with(LocalDensity.current) { 60.dp.toPx() }
     Box(
         modifier.size(42.dp).semantics(mergeDescendants = true) {
             role = Role.Button
             contentDescription = if (phase == HoldPhase.Working) words.transcribing else label
-            if (usable) onClick { tap(); true } else disabled()
-        }.pointerInput(usable) {
-            if (!usable) return@pointerInput
-            val far = 60.dp.toPx()
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                scope.launch { rise.snapTo(0f); rise.animateTo(1f, tween(viewConfiguration.longPressTimeoutMillis.toInt(), easing = LinearEasing)) }
-                fun fall() { scope.launch { rise.animateTo(0f, tween(220)) } }
-                val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation()?.also { it.consume() } ?: PointerCancelled }
-                if (up === PointerCancelled) { fall(); return@awaitEachGesture }
-                if (up != null) { fall(); tap(); return@awaitEachGesture }
+            if (usable) onClick { onTap(); true } else disabled()
+        }.holdPress(
+            usable, timeout,
+            onPress = {
+                scope.launch { rise.snapTo(0f); rise.animateTo(1f, tween(timeout.toInt(), easing = LinearEasing)) }
+            },
+            onHold = {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 armed = false
-                start()
-                try {
-                    while (true) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        change.consume()
-                        if (!change.pressed) break
-                        val now = down.position.y - change.position.y > far
-                        if (now != armed) { armed = now; haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); arm(now) }
-                    }
-                } finally {
-                    // 没真的录起来（在要权限）：没人会换状态，自己退回去
-                    if (!listening) fall()
-                    end()
-                    armed = false
+                onStart()
+            },
+            onDragAfterHold = { distance ->
+                val now = distance > far
+                if (now != armed) {
+                    armed = now
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onArm(now)
                 }
-            }
-        },
+            },
+            onRelease = { held, cancelled ->
+                if (!live || cancelled) scope.launch { rise.animateTo(0f, tween(220)) }
+                if (held) {
+                    if (cancelled && !armed) onArm(true)
+                    onEnd()
+                    armed = false
+                } else if (!cancelled) onTap()
+            },
+        ),
         Alignment.Center,
     ) {
         Box(
@@ -157,8 +149,6 @@ fun HoldKey(
         }
     }
 }
-
-private val PointerCancelled = Any()
 
 /** 按住说话时浮出来的胶囊：在听时是跟着音量走的波，滑进取消区变红，识别时换成三个点。[level] 是此刻音量，0 到 1，每帧来问。 */
 @Composable

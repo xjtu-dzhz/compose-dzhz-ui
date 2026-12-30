@@ -95,6 +95,44 @@ class BannerUndoTest {
         }
     }
 
+    @Test fun replacingAnOfferWhilePressedRequiresANewTap() {
+        val state = BannerState()
+        run({ BannerHost(state) }) {
+            state.offer("打开甲", "打开") { done += "甲" }
+            advance(700)
+            val at = assertNotNull(find("打开"))
+            touchDown(at)
+            state.offer("打开乙", "打开") { done += "乙" }
+            advance(100)
+            touchUp(at)
+            advance(700)
+            assertEquals(emptyList(), done)
+            val next = assertNotNull(find("打开"))
+            touchDown(next)
+            touchBurst(listOf(next), lift = true)
+            advance(500)
+            assertEquals(listOf("乙"), done)
+        }
+    }
+
+    @Test fun latestOfferReplacesTheOneWaitingWhenUndoCloses() {
+        val state = BannerState()
+        run({ BannerHost(state) }) {
+            state.undoable("已删除") { done += "撤" }
+            state.offer("过期邀请", "打开") { done += "旧" }
+            advance(700)
+            val undo = assertNotNull(find("撤销"))
+            touchDown(undo); touchUp(undo)
+            state.offer("新邀请", "打开") { done += "新" }
+            advance(700)
+            val open = assertNotNull(find("打开"))
+            touchDown(open); touchUp(open)
+            advance(700)
+            assertNull(find("过期邀请"))
+            assertEquals(listOf("撤", "新"), done)
+        }
+    }
+
     /** 很快地横着一划，没划多远也算甩走；同样远慢慢划，松手弹回来。 */
     @Test fun quickSidewaysFlickDismisses() {
         val state = BannerState()
