@@ -13,7 +13,18 @@
 
 在鸿蒙独立 Gradle 工程中把 `:rive` 指向本仓库的 `rive/ohos`，并按 `demo-ohos/settings.gradle.kts` 配置 `:ui`。只有使用 Rive 的宿主模块才添加 `implementation(project(":rive"))`。采用源码集合的宿主应同时引入 `rive/src/commonMain/kotlin` 和 `rive/src/ohosMain/kotlin`，并避免编译两份适配器。
 
-纹理在 Compose 内容下方，保持弹窗和滚动遮挡关系。纯色卡片可传 `host.source(path, background = cardColor)`，让纹理下方匹配真实卡面。透明模式透出的是 ArkUI 窗口底色，无法还原已被裁去的渐变和图片。
+默认的 `host.source(path, background = cardColor)` 把纹理放在 Compose 下方，适合纯色卡面、弹窗内部、需要其他控件局部盖住动画的场景。在 Skia 后端，透明底色会透出 ArkUI 窗口，无法显示该区域原来的 Compose 背景。
+
+页面最上层的装饰动画可选用 `transparentSource`。它用 CPF 的 `ForeArkUIView` 显示透明纹理，保留下面的渐变、位图等 Compose 内容。点击和滚动仍由 Compose 处理。它不截屏、不复制背景像素，也不要求再绘制一份背景。
+
+```kotlin
+val customPanel = rememberUpdatedState(showCustomPanel)
+val source = remember(riveHost) {
+    riveHost.transparentSource("rive/sample.riv") { customPanel.value }
+}
+```
+
+页面不可见、正在转场或同一窗口的 `OverlayLayer` 仍在绘制时，前景纹理隐藏，业务会话和渲染器暂停。浮层退场结束后恢复。手动暂停仍显示最后一帧。只有自定义遮挡、独立面板或 `AboveOverlays` 提示等不经 `OverlayLayer` 的内容才需要通过上述 `covered` 回调报告遮挡。回调应只读取状态。遮挡隐藏整块纹理，不支持任意同层控件的局部遮盖。弹窗内部请用默认来源。
 
 以下示例复用 `dzhz` 的 `Host` 消息通道，其他宿主可注入相同签名的函数。将 `riveHost` 保存在窗口的控制器上，在原生回调中按宿主分发事件。
 
@@ -64,7 +75,7 @@ registerRiveSurface(surfaces)
 | `riveTrigger` | 一次性触发的 JSON 对象，如 `{"name":"blink"}` |
 | `riveDispose` | 无 |
 
-在 `onPageHide` 和 `onPageShow` 分别调用 `surfaces.visibility(false)` 和 `surfaces.visibility(true)`。新页面默认可见，预加载隐藏页面时应先传入 `false`。页面可见且 Compose 允许播放时才开始加载。首次绘制成功后发送事件 80，携带属性表。加载、绑定或渲染失败时发送事件 81。重建纹理时保留最后一批有效数值，一次性事件不会重播。
+在 `onPageHide` 和 `onPageShow` 分别调用 `surfaces.visibility(false)` 和 `surfaces.visibility(true)`。新页面默认可见，预加载隐藏页面时应先传入 `false`。页面可见且 Compose 允许播放时才开始加载。每次绑定的首帧成功后发送事件 80，携带属性表。普通暂停和恢复不重复发送。加载、绑定或渲染失败时发送事件 81。连续可见并允许播放 5 秒后仍未取得纹理、绘出首帧或恢复绘制，也按失败处理。隐藏或暂停会取消计时。重建纹理时保留最后一批有效数值，暂停期间的瞬时事件和迟到的旧回调会被丢弃。
 
 控制器退出时，在断开消息通道之前调用 Kotlin 的 `riveHost.detach()` 和 ArkTS 的 `unregisterRiveSurface(surfaces)`。重新创建页面时使用新的实例。
 

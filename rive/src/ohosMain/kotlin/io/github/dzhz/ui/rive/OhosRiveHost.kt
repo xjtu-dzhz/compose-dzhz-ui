@@ -10,7 +10,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.interop.ArkUIView2
+import androidx.compose.ui.interop.ForeArkUIView
 import androidx.compose.ui.napi.js
+import io.github.dzhz.ui.overlay.rememberOverlayHost
+import io.github.dzhz.ui.page.LocalPageSettling
+import io.github.dzhz.ui.page.LocalPageVisible
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -31,7 +35,28 @@ public class OhosRiveHost(
     private var detached = false
 
     /** [assetPath] is a local .riv path relative to the entry module's rawfile directory. */
-    public fun source(assetPath: String, background: Color = Color.Transparent): RiveSource = object : RiveSource {
+    public fun source(assetPath: String, background: Color = Color.Transparent): RiveSource =
+        createSource(assetPath, background, covered = null)
+
+    /**
+     * Draw over a Compose image or gradient without punching a hole in it on Skia.
+     * For non-interactive artwork at the top of a page's content only. The texture hides
+     * during navigation and same-window OverlayLayer transitions. Supply [covered] for
+     * other content drawn above it, such as a custom sheet. Use [source] inside dialogs.
+     */
+    public fun transparentSource(assetPath: String, covered: () -> Boolean = { false }): RiveSource =
+        createSource(assetPath, Color.Transparent, covered)
+
+    private fun createSource(
+        assetPath: String,
+        background: Color,
+        covered: (() -> Boolean)?,
+    ): RiveSource = object : RiveSource, RiveVisibility {
+        @Composable
+        override fun isExposed(): Boolean = covered == null ||
+            (LocalPageVisible.current.value && !LocalPageSettling.current.value &&
+                rememberOverlayHost()?.hasVisibleOverlayLayer != true && !covered())
+
         @Composable
         override fun Render(
             binding: RiveBinding,
@@ -52,25 +77,31 @@ public class OhosRiveHost(
                 sessions[token] = session
                 onDispose { session.close() }
             }
+            // Manual pause keeps the last frame. Occlusion also hides the front texture.
+            val exposed = playing || isExposed()
             LaunchedEffect(session, playing) {
                 session.send("rivePlaying", if (playing) "1" else "0")
             }
-            val parameters = remember {
+            val parameters = remember(exposed) {
                 js {
                     "hostId"(hostId)
                     "token"(token)
                     "assetPath"(assetPath)
                     "viewModelName"(binding.viewModelName)
+                    "exposed"(exposed)
                 }
             }
-            ArkUIView2(
-                name = "DzhzRiveSurface",
-                modifier = modifier,
-                parameter = parameters,
-                background = background,
-                interactive = false,
-                stopPropagation = false,
-            )
+            if (covered == null) {
+                ArkUIView2(
+                    name = "DzhzRiveSurface", modifier = modifier, parameter = parameters,
+                    background = background, interactive = false, stopPropagation = false,
+                )
+            } else {
+                ForeArkUIView(
+                    name = "DzhzRiveSurface", modifier = modifier, parameter = parameters,
+                    background = Color.Transparent, interactive = false, stopPropagation = false,
+                )
+            }
         }
     }
 

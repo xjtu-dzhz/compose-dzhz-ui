@@ -64,6 +64,13 @@ fun interface RiveSource {
     )
 }
 
+// A native front layer can be hidden independently of its Compose layout. Gate
+// the caller's session as well as the renderer so drivers also sleep while covered.
+internal interface RiveVisibility {
+    @Composable
+    fun isExposed(): Boolean
+}
+
 /**
  * 播放一个带数据绑定的动画。请用 [modifier] 指定大小。加载时在播放器上方显示 [fallback]，
  * 没有运行时、减少动态效果、缺少必需属性或运行失败时只显示 [fallback]。
@@ -90,7 +97,8 @@ fun RiveAnimation(
     var visible by remember { mutableStateOf(false) }
     Box(modifier.onVisibilityChanged(minFractionVisible = 0f) { visible = it }, propagateMinConstraints = true) {
         val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-        val active = playing && visible && lifecycle.isAtLeast(Lifecycle.State.RESUMED) &&
+        val exposed = if (source is RiveVisibility) source.isExposed() else true
+        val active = exposed && playing && visible && lifecycle.isAtLeast(Lifecycle.State.RESUMED) &&
             LocalPageVisible.current.value && !LocalPageSettling.current.value
         key(source, binding) {
             val ready by rememberUpdatedState(onReady)

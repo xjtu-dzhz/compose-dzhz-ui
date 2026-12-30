@@ -53,19 +53,109 @@ class RiveAnimationTest {
         }
     }
 
-    private inner class Player : PixelPlayer {
+    private inner class Player(private val moving: Boolean = false) : PixelPlayer {
         override val schema = binding.required
         val messages = mutableListOf<String>()
+        val steps = mutableListOf<Float>()
         var frames = 0
         var closed = 0
         override fun number(name: String, value: Float) { messages += "$name=$value" }
         override fun fire(name: String) { messages += name }
-        override fun advance(seconds: Float) = false
+        override fun advance(seconds: Float): Boolean {
+            steps += seconds
+            return moving
+        }
         override fun draw(size: IntSize): ImageBitmap {
             frames++
             return ImageBitmap(size.width, size.height)
         }
         override fun close() { closed++ }
+    }
+
+    @Test
+    fun movingPixelsFollowDisplayChangesAndSkipSuspendedTime() {
+        val player = Player(moving = true)
+        val source = pixelRiveSource { player }
+        val playing = mutableStateOf(true)
+        val scene = scene { RiveAnimation(source, binding, Modifier.size(32.dp), playing.value) }
+        try {
+            scene.advance()
+            var time = clock.scheduler.currentTime * 1_000_000L
+            fun tick(nanos: Long) {
+                time += nanos
+                Snapshot.sendApplyNotifications()
+                clock.scheduler.advanceTimeBy(time / 1_000_000 - clock.scheduler.currentTime)
+                scene.render(time).close()
+                clock.scheduler.runCurrent()
+            }
+            for (hz in listOf(60, 90, 120, 144, 60)) {
+                val frames = player.frames
+                val period = 1_000_000_000L / hz
+                repeat(12) { tick(period) }
+                assertEquals(frames + 12, player.frames, "Display rate: $hz Hz")
+                player.steps.takeLast(12).forEach { assertEquals(1f / hz, it, 0.000001f) }
+            }
+            // 浏览器在后台可能直接停止帧时钟，没有来得及送出可见性变化。
+            tick(3_000_000_000L)
+            assertEquals(0f, player.steps.last())
+            tick(8_000_000L)
+            assertEquals(0.008f, player.steps.last(), 0.000001f)
+
+            playing.value = false
+            repeat(3) { tick(8_000_000L) }
+            val paused = player.frames
+            tick(2_000_000_000L)
+            assertEquals(paused, player.frames)
+            playing.value = true
+            repeat(4) { tick(8_000_000L) }
+            assertTrue(player.frames > paused)
+            assertEquals(0f, player.steps[paused])
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun coveredFrontLayerSleepsWithoutReopeningOrReplayingTriggers() {
+        var opens = 0
+        val player = Player(moving = true)
+        val covered = mutableStateOf(true)
+        val source = object : RiveSource by pixelRiveSource({ opens++; player }), RiveVisibility {
+            @Composable
+            override fun isExposed() = !covered.value
+        }
+        val sessions = mutableListOf<RiveSession>()
+        val scene = scene {
+            RiveAnimation(source, binding, Modifier.size(48.dp), onReady = { sessions += it })
+        }
+        try {
+            scene.advance()
+            assertEquals(0, opens)
+            covered.value = false
+            scene.advance()
+            val inputs = sessions.single()
+            assertTrue(inputs.isPlaying)
+            covered.value = true
+            scene.advance()
+            assertFalse(inputs.isPlaying)
+            val paused = player.frames
+            inputs.number("value", 1f)
+            inputs.fire("reset")
+            inputs.number("value", 2f)
+            scene.advance()
+            assertEquals(paused, player.frames)
+            assertTrue(player.messages.isEmpty())
+            covered.value = false
+            scene.advance()
+            assertTrue(inputs.isPlaying)
+            assertEquals(listOf("value=2.0"), player.messages)
+            assertEquals(1, opens)
+            assertEquals(1, sessions.size)
+        } finally {
+            scene.close()
+            clock.scheduler.runCurrent()
+        }
+        assertEquals(1, player.closed)
     }
 
     @Test

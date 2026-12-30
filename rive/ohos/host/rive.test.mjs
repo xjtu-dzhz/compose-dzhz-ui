@@ -132,12 +132,16 @@ function harness(options = {}) {
       this.everStarted = false
       calls.push('renderer:new')
     }
-    make() { this.hasCppObject = true; calls.push('renderer:make') }
+    make() {
+      if (options.makeThrows) throw new Error('no native renderer')
+      this.hasCppObject = true
+      calls.push('renderer:make')
+    }
     setSurface(id) { calls.push(`renderer:setSurface:${id}`); this.start() }
     start() {
       if (options.startThrows) throw new Error('failed to start')
       this.everStarted = true
-      this.isPlaying = true
+      this.isPlaying = !options.silentStartFailure
       calls.push('renderer:start')
     }
     stop() { this.isPlaying = false; calls.push('renderer:stop') }
@@ -154,7 +158,15 @@ function harness(options = {}) {
     }
   }
 
+  const timers = new Map()
+  let timerId = 0
   const ctx = createContext({
+    setTimeout(callback, ms) {
+      assert.equal(ms, 5000)
+      timers.set(++timerId, callback)
+      return timerId
+    },
+    clearTimeout(id) { timers.delete(id) },
     initializeRive: () => {
       initCalls++
       if (options.initThrows) throw new Error('init failed')
@@ -201,7 +213,7 @@ function harness(options = {}) {
     }
     return { surfaces, slot, play, attach, events }
   }
-  return { mod, host, renderers, calls, registrations, getInitCalls: () => initCalls }
+  return { mod, host, renderers, calls, registrations, timers, getInitCalls: () => initCalls }
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve))
@@ -350,6 +362,157 @@ test('a hide during the read defers allocation until the next show', async () =>
   assert.equal(h.renderers.length, 1)
 })
 
+test('first frame timeout covers a stalled worker but never counts hidden or paused time', async () => {
+  const h = harness()
+  const { attach, surfaces, play, events } = h.host()
+  const slot = attach()
+  await flush()
+  const [initial] = h.timers.values()
+  surfaces.visibility(false)
+  assert.equal(h.timers.size, 0)
+  surfaces.visibility(true)
+  const [resumed] = h.timers.values()
+  surfaces.command('rivePlaying', '-7', '0')
+  assert.equal(h.timers.size, 0)
+  play()
+  const [restarted] = h.timers.values()
+  slot.onSurfaceCreated('replacement')
+  await flush()
+  assert.equal(h.timers.size, 1)
+  for (const stale of [initial, resumed, restarted]) stale()
+  assert.deepEqual(events, [])
+  const [timeout] = h.timers.values()
+  play()
+  assert.equal([...h.timers.values()][0], timeout)
+  timeout()
+  h.renderers[1].draw()
+  await flush()
+  assert.equal(h.timers.size, 0)
+  assert.deepEqual(events, [{ token: -7, event: 81, value: '' }])
+  assert.equal(h.calls.filter(c => c === 'release:FakeFile').length, 2)
+})
+
+test('a slow rawfile read completing after timeout cannot start the renderer', async () => {
+  let complete
+  const h = harness({ load: () => new Promise(resolve => { complete = resolve }) })
+  const { attach, events } = h.host()
+  attach()
+  const [timeout] = h.timers.values()
+  timeout()
+  complete(new Uint8Array([1, 2]))
+  await flush()
+  assert.deepEqual(events, [{ token: -7, event: 81, value: '' }])
+  assert.equal(h.getInitCalls(), 0)
+})
+
+test('SDK swallowing a start or resume error still signals once and releases the renderer', async () => {
+  for (const resume of [false, true]) {
+    const options = { silentStartFailure: !resume }
+    const h = harness(options)
+    const { attach, surfaces, events } = h.host()
+    attach()
+    await flush()
+    if (resume) {
+      h.renderers[0].draw()
+      await flush()
+      surfaces.visibility(false)
+      options.silentStartFailure = true
+      surfaces.visibility(true)
+    }
+    await flush()
+    assert.deepEqual(events.map(e => e.event), resume ? [80, 81] : [81])
+    assert.equal(h.timers.size, 0)
+    assert.equal(h.calls.filter(c => c === 'renderer:release').length, 1)
+  }
+})
+
+test('missing texture fails once and a late attach cannot resurrect a failed player', async () => {
+  const h = harness()
+  const { play, events, slot, surfaces } = h.host()
+  play()
+  const [initial] = h.timers.values()
+  surfaces.visibility(false)
+  initial()
+  assert.deepEqual(events, [])
+  surfaces.visibility(true)
+  const [timeout] = h.timers.values()
+  timeout()
+  slot().onSurfaceCreated('late')
+  play()
+  await flush()
+  assert.deepEqual(events.map(e => e.event), [81])
+  assert.equal(h.renderers.length, 0)
+  assert.equal(h.timers.size, 0)
+})
+
+test('a resumed worker must draw again but must not announce a second session', async () => {
+  const h = harness()
+  const { attach, events, surfaces } = h.host()
+  attach()
+  await flush()
+  h.renderers[0].draw()
+  await flush()
+  surfaces.visibility(false)
+  surfaces.visibility(true)
+  assert.equal(h.timers.size, 1)
+  h.renderers[0].draw()
+  await flush()
+  assert.deepEqual(events.map(e => e.event), [80])
+  assert.equal(h.timers.size, 0)
+  surfaces.visibility(false)
+  surfaces.visibility(true)
+  const [timeout] = h.timers.values()
+  timeout()
+  await flush()
+  assert.deepEqual(events.map(e => e.event), [80, 81])
+  assert.equal(h.calls.filter(c => c === 'renderer:release').length, 1)
+})
+
+test('in-flight triggers are dropped while hidden or paused, numbers remain current', async () => {
+  const h = harness()
+  const { attach, surfaces, play, events } = h.host()
+  attach()
+  await flush()
+  const [timeout] = h.timers.values()
+  h.renderers[0].draw()
+  await flush()
+  assert.equal(h.timers.size, 0)
+  timeout()
+  surfaces.visibility(false)
+  surfaces.command('riveTrigger', '-7', '{"name":"poke"}')
+  surfaces.visibility(true)
+  surfaces.command('rivePlaying', '-7', '0')
+  surfaces.command('riveNumber', '-7', '{"beat":4}')
+  surfaces.command('riveTrigger', '-7', '{"name":"kick"}')
+  play()
+  surfaces.command('riveTrigger', '-7', '{"name":"blink"}')
+  assert.deepEqual(h.calls.filter(c => /^(number:|trigger:)/.test(c)), ['number:beat=4', 'trigger:blink'])
+  h.renderers[0].draw()
+  await flush()
+  assert.deepEqual(events.map(e => e.event), [80])
+  assert.equal(h.timers.size, 0)
+})
+
+test('late texture creation and destruction after disposal leave no lanes or pending surfaces', async () => {
+  const h = harness()
+  const { attach, surfaces, events } = h.host()
+  const slot = attach()
+  await flush()
+  const [timeout] = h.timers.values()
+  surfaces.command('riveDispose', '-7')
+  assert.equal(h.timers.size, 0)
+  timeout()
+  slot.onSurfaceCreated('late')
+  assert.equal(surfaces.lanes.size, 0)
+  slot.onSurfaceDestroyed('late')
+  assert.equal(surfaces.pending.size, 0)
+  slot.onSurfaceCreated('late-again')
+  surfaces.destroy()
+  assert.equal(surfaces.pending.size, 0)
+  assert.equal(h.renderers.length, 1)
+  assert.deepEqual(events, [])
+})
+
 test('surface recreation restores the latest numbers before starting and drops old triggers', async () => {
   const h = harness()
   const { attach, surfaces } = h.host()
@@ -382,7 +545,7 @@ test('only local rawfile .riv paths reach the loader', async () => {
 
 test('initialization, file import, binding and renderer failures signal once and release acquired resources', async () => {
   for (const option of ['initThrows', 'loadThrows', 'importThrows', 'missingViewModel',
-    'startThrows', 'drawThrows', 'advanceThrows']) {
+    'makeThrows', 'startThrows', 'drawThrows', 'advanceThrows']) {
     const h = harness({ [option]: true })
     const { attach, surfaces, events } = h.host()
     attach()
@@ -397,6 +560,10 @@ test('initialization, file import, binding and renderer failures signal once and
     surfaces.visibility(true)
     surfaces.destroy()
     assert.deepEqual(events, [{ token: -7, event: 81, value: '' }], option)
+    if (option === 'makeThrows') {
+      assert.ok(!h.calls.includes('renderer:cppMarkDisposing'))
+      assert.ok(!h.calls.includes('renderer:release'))
+    }
     assert.equal(h.calls.filter(c => c === 'release:FakeLoader').length,
       ['initThrows', 'loadThrows'].includes(option) ? 0 : 1, option)
     assert.equal(h.calls.filter(c => c === 'release:FakeFile').length,

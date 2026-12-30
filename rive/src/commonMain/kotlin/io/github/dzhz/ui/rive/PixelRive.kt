@@ -69,11 +69,13 @@ internal fun pixelRiveSource(open: suspend (RiveBinding) -> PixelPlayer): RiveSo
                     }
                     val time = withFrameNanos { it }
                     if (!needsFrame()) continue
-                    val elapsed = previous?.let { time - it }
-                    if (drawn == size && elapsed != null && elapsed < MIN_FRAME_NS) continue
+                    // 只跟随窗口的帧时钟。固定毫秒门槛在 90Hz 等屏幕上会隔帧跳过。
+                    val elapsed = previous?.let { time - it } ?: 0L
                     previous = time
                     dirty = false
-                    moving = player.advance(((elapsed ?: 0L) / 1e9f).coerceIn(0f, 0.1f))
+                    // 后台标签页可能直接停掉帧时钟。恢复时保留姿态，不补播暂停期间的动作。
+                    val seconds = if (elapsed >= SUSPENDED_NS) 0f else (elapsed / 1e9f).coerceIn(0f, 0.1f)
+                    moving = player.advance(seconds)
                     val first = frame == null
                     drawn = size
                     frame = player.draw(drawn)
@@ -95,5 +97,4 @@ internal fun pixelRiveSource(open: suspend (RiveBinding) -> PixelPlayer): RiveSo
     }
 }
 
-// 给 60Hz 留出抖动余量，高刷新率下复用稳定帧。
-private const val MIN_FRAME_NS = 13_000_000L
+private const val SUSPENDED_NS = 500_000_000L

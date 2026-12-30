@@ -16,6 +16,7 @@ import {
 
 const SIGNAL_READY = 80
 const SIGNAL_ERROR = 81
+const FIRST_FRAME_TIMEOUT_MS = 5000
 const VM_PROP_NUMBER = 2
 const VM_PROP_TRIGGER = 7
 const SAFE_ASSET_PATH = /^([a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.riv$/
@@ -27,6 +28,7 @@ interface RiveSurfaceArgs {
   token: number
   assetPath: string
   viewModelName: string
+  exposed: boolean
 }
 
 interface Surface {
@@ -90,6 +92,10 @@ class TextureRiveRenderer extends Renderer {
     }
   }
 
+  expectNextFrame(): void {
+    this.drawn = false
+  }
+
   advance(elapsed: number): void {
     if (this.closed) return
     try {
@@ -111,19 +117,22 @@ class TextureRiveRenderer extends Renderer {
     if (this.closed) return
     this.closed = true
     const started = this.everStarted
-    try { this.cppMarkDisposing() } catch (_) {}
-    // @ohos/rive 1.0.4: destroySurface (also called by delete) queues a
-    // SetSurface(empty) which can rebuild EGL on the just-released window.
-    // Drop make()'s single reference. The worker owns the window until
-    // DisposeOnWorkerThread has destroyed EGL and notified disposeDependencies.
-    this.isAttached = false
-    try { this.stop() } catch (_) {}
-    if (this.hasCppObject) this.release()
+    if (this.hasCppObject) {
+      try { this.cppMarkDisposing() } catch (_) {}
+      // @ohos/rive 1.0.4: destroySurface (also called by delete) queues a
+      // SetSurface(empty) which can rebuild EGL on the just-released window.
+      // Drop make()'s single reference. The worker owns the window until
+      // DisposeOnWorkerThread has destroyed EGL and notified disposeDependencies.
+      this.isAttached = false
+      try { this.stop() } catch (_) {}
+      this.release()
+    }
     if (!started) this.disposeDependencies()
   }
 
   protected disposeDependencies(): void {
     if (this.released) return
+    this.closed = true
     this.released = true
     try { super.disposeDependencies() } catch (_) {}
     try { this.stateMachine.release() } catch (_) {}
@@ -144,6 +153,8 @@ class RiveLane {
   private requestedPlaying: boolean = false
   private loading: boolean = false
   private failed: boolean = false
+  private ready: boolean = false
+  private firstFrameTimer?: number
 
   constructor(token: number, receive: Receive, visible: boolean) {
     this.token = token
@@ -155,7 +166,23 @@ class RiveLane {
     return this.pageVisible && this.requestedPlaying
   }
 
-  private fail(surface: Surface): void {
+  private cancelFirstFrameTimer(): void {
+    if (this.firstFrameTimer === undefined) return
+    clearTimeout(this.firstFrameTimer)
+    this.firstFrameTimer = undefined
+  }
+
+  private awaitFirstFrame(surface?: Surface): void {
+    if (this.firstFrameTimer !== undefined) return
+    // A failed EGL worker may never call draw() or throw on the ArkTS thread.
+    // Count only uninterrupted foreground playback, including the rawfile read.
+    const timer: number = setTimeout(() => {
+      if (this.firstFrameTimer === timer && this.playing) this.fail(surface)
+    }, FIRST_FRAME_TIMEOUT_MS)
+    this.firstFrameTimer = timer
+  }
+
+  private fail(surface?: Surface): void {
     if (this.surface !== surface || this.failed) return
     this.failed = true
     this.clear()
@@ -170,13 +197,17 @@ class RiveLane {
   }
 
   detach(surfaceId: string): void {
-    if (this.surface?.id === surfaceId) this.clear()
+    if (this.surface?.id !== surfaceId) return
+    this.clear()
+    this.syncPlaying()
   }
 
   clear(): void {
     // Surface identity invalidates asynchronous reads and queued callbacks even when IDs are reused.
+    this.cancelFirstFrameTimer()
     this.surface = undefined
     this.loading = false
+    this.ready = false
     const renderer = this.renderer
     this.renderer = undefined
     renderer?.close()
@@ -231,7 +262,11 @@ class RiveLane {
       }
       const payload = JSON.stringify(schema)
       renderer = new TextureRiveRenderer(surface.uiContext, file, artboard, stateMachine, viewModel, vmInstance, () => {
-        if (this.surface === surface) this.receive(this.token, SIGNAL_READY, payload)
+        if (this.surface !== surface) return
+        this.cancelFirstFrameTimer()
+        if (this.ready) return
+        this.ready = true
+        this.receive(this.token, SIGNAL_READY, payload)
       }, () => this.fail(surface))
       renderer.make()
       this.renderer = renderer
@@ -239,7 +274,8 @@ class RiveLane {
       // first frame without replaying transient triggers sent to the previous surface.
       this.numbers.forEach((value: number, name: string) => this.renderer?.setNumber(name, value))
       renderer.setSurface(surface.id)
-      if (!renderer.everStarted) throw new Error('Rive surface did not start')
+      // 1.0.4 catches start errors internally and can set everStarted before scheduleFrame fails.
+      if (!renderer.everStarted || !renderer.isPlaying) throw new Error('Rive surface did not start')
     } catch (_) {
       if (renderer) {
         renderer.close()
@@ -267,7 +303,7 @@ class RiveLane {
           this.numbers.set(key, value)
           renderer?.setNumber(key, value)
         }
-      } else if (renderer) {
+      } else if (renderer && this.playing) {
         const trigger = JSON.parse(payload) as TriggerCommand
         if (typeof trigger.name !== 'string') return
         renderer.fireTrigger(trigger.name)
@@ -280,17 +316,28 @@ class RiveLane {
   }
 
   setPageVisible(visible: boolean): void {
+    const wasPlaying = this.playing
     this.pageVisible = visible
-    this.syncPlaying()
+    this.syncPlaying(!wasPlaying && this.playing)
   }
 
   setRequestedPlaying(playing: boolean): void {
+    const wasPlaying = this.playing
     this.requestedPlaying = playing
-    this.syncPlaying()
+    this.syncPlaying(!wasPlaying && this.playing)
   }
 
-  private syncPlaying(): void {
+  private syncPlaying(resuming: boolean = false): void {
+    if (this.failed) return
     const surface = this.surface
+    // A play request can precede XComponent creation. Only actual foreground
+    // resumes need another frame check, not every input that wakes an idle rig.
+    if (!this.playing) {
+      this.cancelFirstFrameTimer()
+    } else if (!this.ready || resuming) {
+      if (resuming) this.renderer?.expectNextFrame()
+      this.awaitFirstFrame(surface)
+    }
     if (!surface) return
     const renderer = this.renderer
     if (!renderer) {
@@ -298,8 +345,12 @@ class RiveLane {
       return
     }
     try {
-      if (this.playing && !renderer.isPlaying) renderer.start()
-      else if (!this.playing && renderer.isPlaying) renderer.stop()
+      if (this.playing && !renderer.isPlaying) {
+        renderer.start()
+        if (!renderer.isPlaying) this.fail(surface)
+      } else if (!this.playing && renderer.isPlaying) {
+        renderer.stop()
+      }
     } catch (_) {
       this.fail(surface)
     }
@@ -310,6 +361,9 @@ export class RiveSurfaces {
   readonly hostId: number
   private readonly receive: Receive
   private readonly lanes: Map<number, RiveLane> = new Map()
+  // An XComponent can appear before its Compose effect or after riveDispose.
+  // Only rivePlaying owns a lane. A standalone texture lives until its matching detach.
+  private readonly pending: Map<number, Surface> = new Map()
   private visible: boolean = true
   private destroyed: boolean = false
 
@@ -318,21 +372,16 @@ export class RiveSurfaces {
     this.receive = receive
   }
 
-  private lane(token: number): RiveLane {
-    let lane = this.lanes.get(token)
-    if (!lane) {
-      lane = new RiveLane(token, this.receive, this.visible)
-      this.lanes.set(token, lane)
-    }
-    return lane
-  }
-
   attach(token: number, surfaceId: string, assetPath: string, viewModelName: string, uiContext: UIContext): void {
     if (this.destroyed || !Number.isInteger(token) || token >= 0) return
-    this.lane(token).attach({ id: surfaceId, assetPath, viewModelName, uiContext })
+    const surface: Surface = { id: surfaceId, assetPath, viewModelName, uiContext }
+    const lane = this.lanes.get(token)
+    if (lane) lane.attach(surface)
+    else this.pending.set(token, surface)
   }
 
   detach(token: number, surfaceId: string): void {
+    if (this.pending.get(token)?.id === surfaceId) this.pending.delete(token)
     this.lanes.get(token)?.detach(surfaceId)
   }
 
@@ -340,10 +389,21 @@ export class RiveSurfaces {
     const token = Number(value)
     if (this.destroyed || !Number.isInteger(token) || token >= 0) return
     if (name === 'riveDispose') {
+      this.pending.delete(token)
       this.lanes.get(token)?.clear()
       this.lanes.delete(token)
     } else if (name === 'rivePlaying') {
-      this.lane(token).setRequestedPlaying(payload === '1')
+      let lane = this.lanes.get(token)
+      if (!lane) {
+        lane = new RiveLane(token, this.receive, this.visible)
+        this.lanes.set(token, lane)
+        const surface = this.pending.get(token)
+        if (surface) {
+          this.pending.delete(token)
+          lane.attach(surface)
+        }
+      }
+      lane.setRequestedPlaying(payload === '1')
     } else if ((name === 'riveNumber' || name === 'riveTrigger') && payload) {
       this.lanes.get(token)?.write(name, payload)
     }
@@ -356,6 +416,7 @@ export class RiveSurfaces {
 
   destroy(): void {
     this.destroyed = true
+    this.pending.clear()
     this.lanes.forEach((lane: RiveLane) => lane.clear())
     this.lanes.clear()
   }
@@ -396,6 +457,9 @@ struct RiveSurface {
   @Require token: number
   @Require assetPath: string
   @Require viewModelName: string
+  // The interop builder receives initial values. Subsequent ArkUIView2/ForeArkUIView
+  // updates arrive via the CPF holder, without remounting the XComponent.
+  @Consume('compose_args') private args: RiveSurfaceArgs
   private slot: RiveSlot = new RiveSlot(0, 0, '', '')
 
   aboutToAppear(): void {
@@ -408,6 +472,7 @@ struct RiveSurface {
       .width('100%')
       .height('100%')
       .backgroundColor(Color.Transparent)
+      .opacity(this.args.exposed === false ? 0 : 1)
       .hitTestBehavior(HitTestMode.None)
   }
 }

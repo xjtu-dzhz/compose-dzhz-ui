@@ -16,6 +16,8 @@
 
 使用自包含的 `.riv`，将要播放的画板及状态机设为首个和默认项。具名 ViewModel 要有默认实例。声明会写入的数值和触发器，缺少必需属性或类型不符时显示静态内容。未声明、不可用或类型不符的可选输入会被忽略。
 
+鸿蒙默认使用放在 Compose 下方的原生纹理。对于渐变或图片背景上的页内装饰，可改用 [`host.transparentSource(path)`](ohos/host/README.md#kotlin)。同窗浮层出现时会隐藏整个动画，弹窗内部或需要局部遮挡时仍使用 `host.source`。
+
 ## 两个独立的进度指示器
 
 假设应用有一个名为 Progress 的模型，包含数值 value 和触发器 reset。下面两次调用共用素材，各自控制进度。用 `io.github.dzhz.ui.rive` 包下的接口。
