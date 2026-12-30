@@ -68,6 +68,9 @@ import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.ChoiceTile
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Switch
+import io.github.dzhz.ui.controls.TranslatableBlock
+import io.github.dzhz.ui.controls.TranslatableText
+import io.github.dzhz.ui.controls.TranslationState
 import io.github.dzhz.ui.controls.rememberChoiceState
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.LayerColors
@@ -85,6 +88,7 @@ import kotlinx.datetime.todayIn
 
 internal val ControlDemos: List<Demo> = listOf(
     Demo("button", "按钮", "Button", DemoGroup.Controls) { ButtonDemo() },
+    Demo("translatable", "内容翻译", "Translatable content", DemoGroup.Controls) { TranslatableDemo() },
     Demo("checkbox", "勾选框", "Checkbox", DemoGroup.Controls) { CheckboxDemo() },
     Demo("radio", "单选", "Radio", DemoGroup.Controls) { RadioDemo() },
     Demo("switch", "开关", "Switch", DemoGroup.Controls) { SwitchDemo() },
@@ -116,6 +120,50 @@ private fun ButtonDemo() = DemoColumn {
     }
     PillButton(tr("提交", "Submit"), { phase = ButtonPhase.Busy }, Modifier.fillMaxWidth(), primary = true, phase = phase)
     PillButton(tr("按住删除", "Hold to delete"), {}, Modifier.fillMaxWidth(), danger = true, holdToConfirm = true)
+}
+
+@Composable
+private fun TranslatableDemo() = DemoColumn {
+    val source = tr("离线词典", "Offline dictionary")
+    val arrival = tr("我到车站了，在南门等你。", "I'm at the station. I'll wait by the south entrance.")
+    var message by remember(arrival) { mutableStateOf<TranslationState<String>>(TranslationState.Idle) }
+    LaunchedEffect(message, arrival) {
+        if (message == TranslationState.Translating) {
+            delay(650)
+            message = TranslationState.Translated(arrival, source)
+        }
+    }
+    TranslatableText(
+        text = tr("I'm at the station. I'll wait by the south entrance.", "我到车站了，在南门等你。"),
+        state = message,
+        onTranslate = { message = TranslationState.Translating },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    val title = tr("站台变更", "Platform change")
+    val departure = tr("开往海边的列车改从 6 号站台发车。", "The train to the coast now leaves from platform 6.")
+    val timeout = tr("上次翻译超时", "Translation timed out")
+    var notice by remember(title) {
+        mutableStateOf<TranslationState<Pair<String, String>>>(TranslationState.Error(timeout))
+    }
+    LaunchedEffect(notice, title) {
+        if (notice == TranslationState.Translating) {
+            delay(650)
+            notice = TranslationState.Translated(title to departure, source)
+        }
+    }
+    TranslatableBlock(
+        state = notice,
+        onTranslate = { notice = TranslationState.Translating },
+        modifier = Modifier.fillMaxWidth(),
+        original = {
+            Text(tr("Platform change", "站台变更"), fontWeight = FontWeight.Bold)
+            Text(tr("The train to the coast now leaves from platform 6.", "开往海边的列车改从 6 号站台发车。"))
+        },
+    ) { (heading, body) ->
+        Text(heading, fontWeight = FontWeight.Bold)
+        Text(body)
+    }
 }
 
 /** 卡片里的一行：左边是字，右边放控件。 */
