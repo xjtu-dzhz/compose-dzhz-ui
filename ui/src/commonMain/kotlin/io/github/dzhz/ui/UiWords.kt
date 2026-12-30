@@ -98,12 +98,14 @@ data class UiWords(
     val seat: SeatWords = SeatWords(),
     val video: VideoWords = VideoWords(),
     val resetOverview: String = "恢复全貌",
+    /** 取色里选色相的那一条，读屏念的。 */
+    val hue: String = "色相",
 ) {
     companion object {
         val Chinese = UiWords()
 
         val English = UiWords(
-            resetOverview = "Reset view",
+            resetOverview = "Reset view", hue = "Hue",
             ok = "OK", cancel = "Cancel", delete = "Delete", back = "Back", more = "More", undo = "Undo", retry = "Retry", refresh = "Refresh",
             search = "Search", clear = "Clear", copyText = "Copy", loading = "Loading…", submitting = "Submitting", inProgress = "In progress",
             processing = "Processing…", done = "Done", applying = "Applying", selected = "Selected", dismissTip = "Dismiss",

@@ -13,6 +13,7 @@ import io.github.dzhz.ui.input.InputScene
 import io.github.dzhz.ui.surface.Touch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ColorFieldTest {
@@ -20,20 +21,55 @@ class ColorFieldTest {
     @Test fun hueSurvivesDraggingThroughBlack() {
         var color by mutableStateOf(Color(0xFF3482FF))
         val hue = color.hsvComponents().first
-        InputScene.run(InputProfile.Touch, { ColorField(color, { color = it }, Modifier.fillMaxWidth(), swatches = emptyList()) }) {
+        InputScene.run(InputProfile.Touch, { ColorField(color, { color = it }, Modifier.fillMaxWidth(), swatches = emptyList(), hex = false) }) {
             advance(100)
-            // 圆点 26 + 间隔 16 = 42 起是方块，高 176
-            touchDown(Offset(390f, 60f))
+            // 最上面就是方块，高 176
+            touchDown(Offset(390f, 18f))
             touchMove(Offset(390f, 400f))
             advance(50)
             assertEquals(0f, color.hsvComponents().third, "拖出底边就是纯黑")
-            touchMove(Offset(400f, 42f))
-            touchUp(Offset(400f, 42f))
+            touchMove(Offset(400f, 0f))
+            touchUp(Offset(400f, 0f))
             advance(100)
             val (h, s, v) = color.hsvComponents()
             assertEquals(hue, h, 1.5f)
             assertTrue(s > 0.97f && v > 0.97f)
             assertEquals(1f, color.alpha)
         }
+    }
+
+    /** 输到一半认不出来时颜色不动、字也不动；打全了才换，换成的就是打的那个；没打完就离开，写回现在的颜色。 */
+    @Test fun unfinishedHexKeepsTheLastColor() {
+        val before = Color(0xFF3482FF)
+        var color by mutableStateOf(before)
+        InputScene.run(InputProfile.Touch, { ColorField(color, { color = it }, Modifier.fillMaxWidth()) }) {
+            assertEquals("#3482FF", fieldText)
+            type("#1565")
+            assertEquals(before, color)
+            assertEquals("#1565", fieldText)
+            type("1565c0")
+            assertEquals(Color(0xFF1565C0), color)
+            assertEquals("1565c0", fieldText)
+            type("#15")
+            imeDone()
+            assertEquals(Color(0xFF1565C0), color)
+            assertEquals("#1565C0", fieldText)
+        }
+    }
+
+    /** 正在打字时外面换了颜色（切到另一档、点了恢复默认），框里跟着换。 */
+    @Test fun colorFromOutsideReplacesUnfinishedHex() {
+        var color by mutableStateOf(Color(0xFF3482FF))
+        InputScene.run(InputProfile.Touch, { ColorField(color, { color = it }, Modifier.fillMaxWidth()) }) {
+            type("#15")
+            color = Color(0xFFF0484B)
+            advance(100)
+            assertEquals("#F0484B", fieldText)
+        }
+    }
+
+    @Test fun hexIsReadStrictly() {
+        for (good in listOf("#AABBCC", "aabbcc", " #abc ")) assertEquals(Color(0xFFAABBCC), colorOf(good), good)
+        for (bad in listOf("", "#", "#12345", "#1234567", "#GGGGGG", "+abcde", "-12345")) assertNull(colorOf(bad), bad)
     }
 }

@@ -16,7 +16,7 @@ A row of ready-made colours. One tap picks one.
 SwatchRow(colors, selected = color, onSelect = { color = it }, more = { showPalette = true })
 ```
 
-It scrolls sideways when it does not fit. With `more`, a palette button at the end can open the full [color picker](/en/components/color-picker).
+It scrolls sideways when it does not fit. With `more`, a palette button at the end can open the full [color picker](/en/components/color-field).
 
 ## Parameters
 
