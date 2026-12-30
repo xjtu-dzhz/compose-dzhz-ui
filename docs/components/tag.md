@@ -15,15 +15,22 @@ order: 16
 ```kotlin
 Tag("草稿")
 Tag("已完成", color = SemanticColors.current.success.foreground)
-Tag("直播中", color = DzhzTheme.colors.danger, solid = true)
+Tag("管理员", color = DzhzTheme.colors.danger, style = TagStyle.Tint)
+Tag("直播中", color = DzhzTheme.colors.danger, style = TagStyle.Solid)
 ```
 
-表示状态时给颜色，前面多一颗同色的圆点，字和底仍然是灰的；分类、数量不给颜色。`solid` 是实底，留给一屏里最要紧的那一个，例如直播中。能点的用[胶囊](/components/chip)，未读数用[数量角标](/components/count-badge)。
+数量和一般的分类不给颜色，是灰底小胶囊。给了颜色，按 `style` 上色：
+
+- `Dot`：一颗同色的圆点，字是灰的，没有底。用于进行中、已完成这类状态。
+- `Tint`：彩色的字和同色淡底。用于身份，或者一列里要靠颜色区分的几个类别。字色会按底色压深或提亮到看得清，深色和浅色主题给同一个颜色即可。
+- `Solid`：实底白字，留给一屏里最要紧的那一个，例如直播中。
+
+能点的用[胶囊](/components/chip)，未读数用[数量角标](/components/count-badge)。
 
 ## 参数
 
 | 参数 | 说明 | 默认 |
 | --- | --- | --- |
 | `text` | 字 | 必填 |
-| `color` | 圆点的颜色，实底时是底色 | 没有圆点 |
-| `solid` | 实底 | `false` |
+| `color` | 圆点、淡底或实底的颜色 | 灰底小胶囊 |
+| `style` | 给了颜色时怎么上色 | `TagStyle.Dot` |
