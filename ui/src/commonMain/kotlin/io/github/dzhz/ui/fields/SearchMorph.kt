@@ -28,6 +28,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -161,16 +162,15 @@ fun BoxScope.SearchMorphField(
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    var ownsFocus by remember { mutableStateOf(false) }
+    var openedHere by remember { mutableStateOf(!expanded) }
     var place by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
     var cancel by remember { mutableStateOf(IntSize.Zero) }
-    LaunchedEffect(expanded) {
-        if (!expanded) {
-            if (morph.present) { keyboard?.hide(); focusManager.clearFocus() }
-        } else if (morph.lead.value < 1f) {
-            // 拉开过半再弹键盘，两个动画不挤在同一刻起步
-            snapshotFlow { morph.lead.value }.first { it > 0.55f }
-            focus.requestFocus()
-            keyboard?.show()
+    if (!expanded) LaunchedEffect(Unit) {
+        openedHere = true
+        if (ownsFocus) {
+            keyboard?.hide()
+            focusManager.clearFocus()
         }
     }
     // 上下各多留一截给影子，坐标从这一层的左上角算
@@ -179,6 +179,11 @@ fun BoxScope.SearchMorphField(
         // 拉开时按不到底下让开了的圆钮；收起的路上就放行，可以马上再点开
         if (expanded) Box(Modifier.matchParentSize().padding(vertical = Bleed).pointerInput(Unit) {})
         val area = place?.takeIf { it.isAttached }?.size ?: return@Box
+        // 恢复已展开的页面时不抢焦点。主动打开时等输入框挂好、拉开过半，收回就取消等待。
+        if (expanded && openedHere) LaunchedEffect(morph) {
+            snapshotFlow { morph.lead.value }.first { it > 0.55f }
+            if (focus.requestFocus()) keyboard?.show()
+        }
         val wide = with(density) { (area.width - 16.dp.roundToPx() - cancel.width).toDp() }
         val button = morph.anchor.surfaceBoundsInWindow?.size ?: with(density) { Size(40.dp.toPx(), 40.dp.toPx()) }
 
@@ -227,7 +232,7 @@ fun BoxScope.SearchMorphField(
         if (surface == null) Box(here.background(fallbackButtonFill(), ContinuousCapsule))
         SearchCapsule(
             query, onQueryChange, label, onSearch, { ramp(morph.progress, 0.3f, 1f) },
-            here,
+            here.onFocusChanged { ownsFocus = it.hasFocus },
             enabled = expanded,
             solid = { if (surface == null) ramp(morph.progress, 0.02f, 0.4f) else ramp(morph.progress, 0.35f, 0.8f) },
             shown = { ramp(morph.progress, 0.4f, 0.95f) },
