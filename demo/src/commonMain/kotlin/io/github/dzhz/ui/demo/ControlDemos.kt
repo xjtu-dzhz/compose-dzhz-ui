@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -41,7 +42,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.AppCheckRow
@@ -64,6 +69,7 @@ import io.github.dzhz.ui.controls.DayCalendar
 import io.github.dzhz.ui.controls.FloatingTool
 import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.controls.LetterIndex
+import io.github.dzhz.ui.controls.LocalTextDecorator
 import io.github.dzhz.ui.controls.PillButton
 import io.github.dzhz.ui.controls.ChoiceTile
 import io.github.dzhz.ui.controls.SoftIcons
@@ -99,6 +105,7 @@ internal val ControlDemos: List<Demo> = listOf(
     Demo("letter-index", "字母索引", "Letter index", DemoGroup.Controls, full = true) { LetterIndexDemo() },
     Demo("count-badge", "数量角标", "Count badge", DemoGroup.Controls) { CountBadgeDemo() },
     Demo("floating-tools", "浮动工具栏", "Floating tools", DemoGroup.Controls) { FloatingToolsDemo() },
+    Demo("text-decorator", "文字装饰", "Text decoration", DemoGroup.Controls) { TextDecoratorDemo() },
 )
 
 @Composable
@@ -439,5 +446,31 @@ private fun FloatingToolsDemo() = DemoColumn {
             visible = picked.isNotEmpty(), title = tr("已选 ${picked.size} 张", "${picked.size} selected"),
         )
     }
+}
+
+@Composable
+private fun TextDecoratorDemo() = DemoColumn {
+    var width by remember { mutableFloatStateOf(1f) }
+    var singleLine by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(false) }
+    val route = tr(
+        "周六先去[?湖畔花园?]，再到[?旧城集市?]。",
+        "Visit [?Lakeside Gardens?] and [?Old Town Market?] on Saturday. ",
+    )
+    val action = if (details) tr("收起", "Hide details") else tr("集合时间", "Meeting time")
+    val message = remember(route, action) {
+        buildAnnotatedString {
+            append(route)
+            withLink(LinkAnnotation.Clickable("details") { details = !details }) { append(action) }
+        }
+    }
+    Text(tr("两处地点都还没定，暂用问号标出。", "Both stops are tentative, as the question marks show."), color = DzhzTheme.colors.muted)
+    CompositionLocalProvider(LocalTextDecorator provides DraftTerms) {
+        Text(message, Modifier.fillMaxWidth(width), maxLines = if (singleLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+    }
+    if (details) Text(tr("上午九点在车站集合。", "Meet at the station at 9 am."))
+    ValueLine(tr("文字区域宽度", "Text width"), "${(width * 100).roundToInt()}%")
+    AppSlider(width, { width = it }, valueRange = 0.5f..1f)
+    AppCheckRow(tr("只显示一行", "Limit to one line"), singleLine) { singleLine = !singleLine }
 }
 

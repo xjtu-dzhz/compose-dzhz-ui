@@ -31,6 +31,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
         }
         jvmMain.dependencies { implementation(compose.desktop.currentOs) }
+        jvmTest.dependencies { implementation(kotlin("test")) }
         wasmJsMain.dependencies { implementation(libs.kotlinx.browser) }
     }
 }
