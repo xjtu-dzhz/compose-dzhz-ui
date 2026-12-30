@@ -125,7 +125,8 @@ fun RecedingContent(modifier: Modifier = Modifier, behind: Color = Color.Unspeci
     val receding by remember(recede) { derivedStateOf { recede != null && recede.depth() > 0f } }
     Box(
         if (recede == null) modifier else modifier
-            .drawBehind { if (behind.isSpecified && recede.depth() > 0f) drawRect(behind) }
+            // 只在是否露出底色发生变化时重画，页面进出但退后深度始终为零时复用正文。
+            .drawBehind { if (behind.isSpecified && receding) drawRect(behind) }
             .onGloballyPositioned { node ->
                 recede.page?.takeIf { it.isAttached }?.let { at = it.localPositionOf(node, Offset.Zero) }
             }

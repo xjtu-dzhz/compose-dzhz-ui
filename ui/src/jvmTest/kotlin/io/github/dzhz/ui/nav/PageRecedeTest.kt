@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeImageBitmap
@@ -22,12 +23,48 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.input.InputProfile
+import io.github.dzhz.ui.input.InputScene
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /** 往后退：背景铺满不动，正文和底栏绕页面中心一起缩；回来以后原样。页面 400×800。 */
 @OptIn(ExperimentalComposeUiApi::class)
 class PageRecedeTest {
+    @Test fun changingNavigationDepthWithoutRecedingDoesNotRedrawContent() {
+        var depth by mutableFloatStateOf(-1f)
+        var draws = 0
+        InputScene.run(InputProfile.Touch, {
+            RecedePage({ depth.coerceIn(0f, 1f) }) {
+                RecedingContent(Modifier.fillMaxSize(), Color.White) {
+                    Box(Modifier.fillMaxSize().drawWithContent {
+                        draws++
+                        drawContent()
+                    }.background(Color.Black))
+                }
+            }
+        }) {
+            advance(500)
+            fun checkFlat() {
+                val baseline = draws
+                repeat(16) {
+                    depth = -1f + it / 16f
+                    frame()
+                }
+                assertEquals(baseline, draws)
+                assertEquals(0f, luminance(1, 1), 0.01f)
+            }
+            checkFlat()
+            depth = 1f
+            advance(64)
+            assertEquals(1f, luminance(1, 1), 0.01f)
+            assertEquals(0f, luminance(200, 400), 0.01f)
+            depth = 0f
+            advance(64)
+            checkFlat()
+        }
+    }
+
     @Test
     fun onlyContentRecedes() {
         var depth by mutableFloatStateOf(0f)
