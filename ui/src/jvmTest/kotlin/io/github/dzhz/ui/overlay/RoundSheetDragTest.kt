@@ -52,6 +52,40 @@ class RoundSheetDragTest {
         assertEquals(Velocity.Zero, connection.onPreFling(Velocity(100f, -820f)))
     }
 
+    @Test fun cancellingAfterResizeRestoresTheOriginalDetentAtItsNewHeight() = runTest(BroadcastFrameClock()) {
+        val clock = coroutineContext[MonotonicFrameClock] as BroadcastFrameClock
+        var now = 0L
+        fun finishSpring() {
+            testScheduler.runCurrent()
+            repeat(80) {
+                now += 16_000_000
+                clock.sendFrame(now)
+                testScheduler.runCurrent()
+            }
+        }
+        suspend fun checkResize(content: Float, expanded: Boolean, newContent: Float, available: Float, expected: Float) {
+            val state = RoundSheetState().apply { density = 1f; scope = backgroundScope }
+            settled(state) { state.place(content, 1000f, 1000f, 0f, 400f, 0f) }
+            if (expanded) {
+                state.dragBy(1000f - state.rise)
+                state.release(0f)
+                finishSpring()
+                assertEquals(1000f, state.rise, 0.5f)
+            }
+            state.dragBy(-20f)
+            state.place(newContent, available, available, 0f, 400f, 0f)
+            state.cancelDrag()
+            finishSpring()
+            assertEquals(expected, state.rise, 0.5f)
+            assertEquals(0, state.asked)
+        }
+        checkResize(1000f, true, 900f, 1000f, 900f)
+        // 旧中档或单档像素值碰巧等于新大档，也不能自动升档。
+        checkResize(1000f, false, 560f, 700f, 392f)
+        checkResize(600f, false, 600f, 760f, 425.6f)
+        checkResize(1000f, true, 600f, 1000f, 600f)
+    }
+
     @Test
     fun draggingShortPanelDownClosesIt() = scene(long = false) {
         val at = assertNotNull(find("内容"))

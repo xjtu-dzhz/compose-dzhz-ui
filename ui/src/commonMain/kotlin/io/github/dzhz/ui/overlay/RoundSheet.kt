@@ -471,6 +471,8 @@ internal class RoundSheetState {
 
     /** 这次拖动前停着的那一档。 */
     private var from = 0f
+    // 取消时按档位恢复，拖动中内容或窗口高度可能已经改变。
+    private var draggedFromLarge = false
     private var backFrom = 0f
 
     private data class Place(
@@ -571,6 +573,7 @@ internal class RoundSheetState {
         // 回落途中又抓住：从此刻看得见的位置接着拖
         raw = pull?.unresist(rise) ?: rise
         from = target
+        draggedFromLarge = place?.detents?.let { it.medium != null && from == it.large } == true
         velocity = 0f
     }
 
@@ -592,7 +595,7 @@ internal class RoundSheetState {
         dragging = false
         if (!opened) return
         val detents = place?.detents ?: return
-        animate(if (from == detents.large) detents.large else detents.lowest, 0f)
+        animate(if (draggedFromLarge) detents.large else detents.lowest, 0f)
     }
 
     /** 收不收起、停哪一档看手指（拖了多远、甩多快）；接下来那一程从面板自己的速度走起，不会往外再窜一截。 */

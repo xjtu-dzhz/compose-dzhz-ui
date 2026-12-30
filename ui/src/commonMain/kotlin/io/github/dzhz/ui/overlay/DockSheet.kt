@@ -152,20 +152,26 @@ private class DockScroll(
     val restore: () -> Unit,
 ) : NestedScrollConnection {
     var held = false
-    private var start: Float? = null
+    // 起点按档位和下拉距离保存。键盘或窗口改变可用高度后，旧的像素高度可能已不可达。
+    private var startLevel: Float? = null
+    private var startPull = 0f
     // 反向还清位移后仍可能需要接回被 snapTo 中断的弹簧。
     var active = false
         private set
     private val height get() = state.heights.at(state.level.value) - state.pull.value
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        val initial = start ?: return Offset.Zero
+        val initial = startLevel ?: return Offset.Zero
         if (!held || source != NestedScrollSource.UserInput) return Offset.Zero
-        val back = height - initial
+        val back = height - (state.heights.at(initial) - startPull)
+        if (back == 0f) {
+            startLevel = null
+            return Offset.Zero
+        }
         if (back * available.y <= 0f) return Offset.Zero
         val delta = available.y.coerceIn(minOf(0f, back), maxOf(0f, back))
         move(delta)
-        if (delta == back) start = null
+        if (delta == back) startLevel = null
         return Offset(0f, delta)
     }
 
@@ -174,7 +180,10 @@ private class DockScroll(
         val before = height
         val delta = available.y.coerceAtLeast(before - state.heights.at(2f))
         if (delta == 0f) return Offset.Zero
-        if (start == null) start = before
+        if (startLevel == null) {
+            startLevel = state.level.value
+            startPull = state.pull.value
+        }
         active = true
         move(delta)
         return Offset(0f, delta)
@@ -183,13 +192,13 @@ private class DockScroll(
     fun release(velocity: Float?) {
         if (!active) return
         active = false
-        val returned = start == null
-        start = null
+        val returned = startLevel == null
+        startLevel = null
         if (velocity == null || returned) restore() else settle(velocity)
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
-        if (start == null) {
+        if (startLevel == null) {
             release(null)
             return Velocity.Zero
         }

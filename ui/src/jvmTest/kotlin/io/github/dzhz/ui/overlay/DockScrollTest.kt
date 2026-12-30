@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -48,6 +51,33 @@ class DockScrollTest {
         advance(900)
         assertEquals(0, dismissed)
         assertEquals(DockDetent.Half, state.target)
+    }
+
+    @Test fun resizingDuringPullReturnsOnlyTheRemainingDistanceToTheSheet() {
+        val room = mutableIntStateOf(800)
+        scene(Modifier.layout { child, constraints ->
+            val placed = child.measure(Constraints.fixed(constraints.maxWidth, room.intValue))
+            layout(placed.width, placed.height) { placed.place(0, 0) }
+        }) {
+            val at = Offset(200f, 340f)
+            touchDown(at)
+            touchMove(at + Offset(0f, 170f))
+            assertEquals(0, scroll.value)
+            val pull = state.pull.value
+            assertTrue(pull in 1f..70f)
+            val initial = state.heights.at(1f)
+            room.intValue = 500
+            frame()
+            assertTrue(state.heights.at(2f) < initial)
+            touchMove(at)
+            assertEquals(0f, state.pull.value, 1f)
+            assertEquals(170f - pull, scroll.value.toFloat(), 1f)
+            touchUp(at)
+            advance(900)
+            assertEquals(0, dismissed)
+            assertEquals(DockDetent.Half, state.target)
+            assertEquals(1f, state.level.value, 0.001f)
+        }
     }
 
     @Test fun pullPastTheListStartDismissesOnceOnRelease() = scene {
