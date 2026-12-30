@@ -105,11 +105,10 @@ fun BoardTopBar(
         refresh.shownInBar = true
         onDispose { refresh.shownInBar = false }
     }
-    // 经 rememberUpdatedState 读最新的 progress：刊头量完高度后折叠区间会变，只记第一份会判早。
-    // 折叠判据放 derivedStateOf：滚动时每帧都在变，直接读会让整条顶栏跟着重组。
+    // 刊头量完高度会换进度函数。折叠到底后滚动位置还在变，各图层只订阅算出的进度。
     val latestProgress by rememberUpdatedState(progress)
-    val collapsed by remember { derivedStateOf { latestProgress() > 0.5f } }
-    val fog: () -> Float = remember { { (latestProgress() / 0.3f).coerceIn(0f, 1f) } }
+    val fold by remember { derivedStateOf { latestProgress() } }
+    val collapsed by remember { derivedStateOf { fold > 0.5f } }
     // 搜索结果层是淡入的（见 BoardSearchLayer）：盖满之前底下还是滚过的主页，雾得留着，
     // 等它完全盖住再撤，否则展开那一两百毫秒里顶栏下面是没糊的主页。
     // 盖满后底下是实底，雾撤掉看不出来；收起时立刻恢复，淡出期间照常糊。
@@ -118,13 +117,15 @@ fun BoardTopBar(
         tween(if (searching) SEARCH_FADE_IN_MS else SEARCH_FADE_OUT_MS),
         label = "searchCover",
     )
-    val barFog: () -> Float = remember { { if (searchCover.value >= 1f) 0f else fog() } }
+    val barFog by remember {
+        derivedStateOf { if (searchCover.value >= 1f) 0f else (fold / 0.3f).coerceIn(0f, 1f) }
+    }
     // 圆钮常驻玻璃底（不像各页那样停在顶部时只剩图标）：搜索钮自带底，铃铛等也得一样；主页叠在壁纸上，有底更好认
     FadingBarSurface(
         pageBackdrop = pageBackdrop,
         modifier = Modifier.fillMaxWidth(),
         // 停在顶部不画背景，随折叠淡入；搜索页是一张实底的新页面，顶上不留主页的雾
-        backgroundAlpha = barFog,
+        backgroundAlpha = { barFog },
     ) {
         Box(Modifier.fillMaxWidth().height(topInset + BOARD_BAR_HEIGHT)) {
             // 折叠后点顶栏空白回到顶部；展开时不拦截（内容本来就在上面）
@@ -172,7 +173,7 @@ fun BoardTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val lift = Modifier.graphicsLayer {
-                    translationY = if (greeting != null) 0f else -BUTTON_LIFT.toPx() * (1f - progress())
+                    translationY = if (greeting != null) 0f else -BUTTON_LIFT.toPx() * (1f - fold)
                 }
                 // 搜索展开时头像当帧让出宽度、只做淡出：搜索组件在展开第一帧记下终点，
                 // 头像若边收窄边让位，终点会偏右一个头像宽，取消胶囊先溢出、动画结束再跳回
@@ -193,7 +194,7 @@ fun BoardTopBar(
                         if (!edit && avatar != null) BarAvatar(
                             avatar,
                             // 停在顶部时这里是问好：头像等它淡完（折叠过半）才出来，刷新的转圈也交给网络状态那个点
-                            progress = if (greeting == null) progress else { { ((progress() - 0.5f) * 2f).coerceIn(0f, 1f) } },
+                            progress = { if (greeting == null) fold else ((fold - 0.5f) * 2f).coerceIn(0f, 1f) },
                             refreshing = refresh?.refreshing == true && (greeting == null || collapsed),
                         )
                     }
@@ -265,9 +266,9 @@ fun BoardTopBar(
                         // 比一栏高：往下长到头图上
                         .wrapContentHeight(Alignment.Top, unbounded = true)
                         .graphicsLayer {
-                            val f = (progress() * 2f).coerceIn(0f, 1f)
+                            val f = (fold * 2f).coerceIn(0f, 1f)
                             alpha = 1f - f
-                            translationY = -BOARD_BAR_HEIGHT.toPx() * progress()
+                            translationY = -BOARD_BAR_HEIGHT.toPx() * fold
                         },
                     contentAlignment = Alignment.CenterStart,
                 ) { greeting() }
