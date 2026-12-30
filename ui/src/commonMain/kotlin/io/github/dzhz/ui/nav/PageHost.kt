@@ -32,6 +32,9 @@ import io.github.dzhz.ui.surface.LayerColors
 import kotlin.reflect.KClass
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.runtime.NavChange
+import top.yukonga.miuix.kmp.nav.transition.NavRole
+import top.yukonga.miuix.kmp.nav.transition.NavSettlePhase
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 
@@ -76,6 +79,8 @@ private fun BoxScope.OpeningTouchGuard(backStack: PageStack) {
     // 嵌套宿主共用叠加层，只有真正打开这张卡的宿主需要挡触摸。
     val top = backStack.lastOrNull() as? PageRoute ?: return
     if (ExpandOrigins.originOf(top::class) !== live.origin) return
+    val atRest by remember(live) { derivedStateOf { live.openingAtRest } }
+    if (atRest) return
     Spacer(Modifier.matchParentSize().pointerInput(Unit) {
         awaitPointerEventScope { while (true) awaitPointerEvent() }
     })
@@ -127,13 +132,22 @@ fun PageFrame(
     val visible = remember(scope, outerVisible) { PageSignal { outerVisible.value && !covered } }
     CompositionLocalProvider(LocalEnterAnimations provides enter, LocalPageSettling provides moving, LocalPageVisible provides visible) {
         // 转场只改画出来的样子，命中区域还是整屏原位：不拦的话，页面缩回卡片的路上点屏幕会点中它原位置上的按钮
-        Box(Modifier.fillMaxSize().swallowTouches { settling }) {
+        Box(Modifier.fillMaxSize().swallowTouches { settling && !scope.canUseOpeningPage(type) }) {
             RecedePage({ Recede.ofPage(type, scope.relativeDepth) }) {
                 Box(Modifier.fillMaxSize(), content = background)
                 RecedingContent(Modifier.fillMaxSize(), behind) { content() }
             }
         }
     }
+}
+
+/** 仅放行这次压入的详情页。返回、反悔和被盖住的页都沿用原有拦截。 */
+private fun NavTransitionScope.canUseOpeningPage(type: KClass<out PageRoute>): Boolean {
+    if (role != NavRole.Incoming || change != NavChange.Push || gesture != null ||
+        settle?.phase == NavSettlePhase.Cancel || settle?.phase == NavSettlePhase.Commit
+    ) return false
+    val live = ExpandOrigins.contentTransition.value ?: return false
+    return ExpandOrigins.originOf(type) === live.origin && live.openingAtRest
 }
 
 /** [rootPage] 给主界面套的那一层：被盖住时算看不见，按盖住的深度压暗。内容用 [RecedingContent] 包着的部分跟着往后退。 */
