@@ -183,7 +183,8 @@ fun GlassSwitch(
                     }
                     if (dragging) {
                         change.consume()
-                        if (change.pressed) {
+                        // 抬手事件也可能带着最后一段反向位移，原地抬手不重复采样。
+                        if (change.pressed || change.position != change.previousPosition) {
                             sample(change.uptimeMillis, change.position.x)
                             state.drag(change.position.x)
                         }

@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import kotlin.test.Test
@@ -64,6 +66,46 @@ class VideoControlsTest {
             advance(4500); assertTrue(state.shown)
             touchUp(bar + Offset(80f, 0f)); advance(200)
             assertEquals(1, seeks); assertTrue(at > 10_000L); assertFalse(state.scrubbing)
+        }
+    }
+
+    @Test fun interruptedDragClearsPreviewWithoutSeeking() {
+        var seeks = 0
+        InputScene.run(InputProfile.Touch, {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope {
+                    // 父层只接走第一次抬手。
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                        if (change.previousPressed && !change.pressed) {
+                            change.consume()
+                            break
+                        }
+                    }
+                }
+            }) {
+                VideoControls(state, "录像", true, {}, at, 20_000L, { at = it; seeks++ }, Modifier.fillMaxSize()) { }
+            }
+        }) {
+            val bar = find("播放进度")!!
+            touchDown(bar)
+            touchMove(bar + Offset(60f, 0f))
+            assertTrue(state.scrubbing)
+            touchUp(bar + Offset(80f, 0f))
+            advance(200)
+            assertFalse(state.scrubbing)
+            assertNotNull(find("00:05"))
+            assertEquals(0, seeks)
+            assertEquals(5_000L, at)
+            advance(4600)
+            assertFalse(state.shown)
+            tap(Offset(200f, 200f))
+            touchDown(bar)
+            touchMove(bar + Offset(60f, 0f))
+            touchUp(bar + Offset(60f, 0f))
+            assertEquals(1, seeks)
+            assertTrue(at > 10_000L)
+            assertFalse(state.scrubbing)
         }
     }
 

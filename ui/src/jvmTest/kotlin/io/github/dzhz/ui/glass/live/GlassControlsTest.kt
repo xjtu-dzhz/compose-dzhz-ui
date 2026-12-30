@@ -44,13 +44,14 @@ class GlassControlsTest {
     // ---- 开关：左上角 100,100，44×24 ----
 
     private var on by mutableStateOf(false)
+    private var enabled by mutableStateOf(true)
     private var loading by mutableStateOf(false)
     private var accept = true
     private val changes = mutableListOf<Boolean>()
     private val switchAt = Offset(122f, 112f)
 
     private fun switch(test: InputScene.() -> Unit) = scene({
-        Switch(on, { changes += it; if (accept) on = it }, Modifier.offset(100.dp, 100.dp), loading = loading)
+        Switch(on, { changes += it; if (accept) on = it }, Modifier.offset(100.dp, 100.dp), enabled = enabled, loading = loading)
     }, test)
 
     @Test fun switchTogglesByTapAndClick() = switch {
@@ -85,6 +86,32 @@ class GlassControlsTest {
         assertEquals(emptyList(), changes)
     }
 
+    @Test fun switchUsesTheFinalPositionWhenTheFingerReturnsOnRelease() = switch {
+        val start = Offset(109f, 112f)
+        touchDown(start)
+        touchMove(Offset(155f, 112f))
+        advance(160)
+        touchUp(start)
+        advance(700)
+        assertEquals(emptyList(), changes)
+        assertEquals(false, on)
+    }
+
+    @Test fun disablingDuringAttachmentPreventsALateCommit() = switch {
+        val end = Offset(155f, 112f)
+        touchDown(Offset(109f, 112f))
+        touchMove(end)
+        touchUp(end)
+        enabled = false
+        advance(700)
+        assertEquals(emptyList(), changes)
+        enabled = true
+        frame()
+        touchDown(switchAt); touchUp(switchAt)
+        advance(700)
+        assertEquals(listOf(true), changes)
+    }
+
     // ---- 滚轮：100×135，中间一格 y=67 ----
 
     private var hour by mutableIntStateOf(9)
@@ -116,6 +143,22 @@ class GlassControlsTest {
         drag(Offset(50f, 110f), Offset(50f, -150f), PointerType.Touch); advance(3000)
         assertTrue(hours.size >= 7, "只走了 $hours")
         assertEquals(hour, hours.last())
+    }
+
+    @Test fun wheelKeepsTravelWhenTheSystemCombinesMoves() = wheel {
+        // 两次各滑过 70 px，越过起拖阈值后都应走一格。停一下再松手，排除惯性。
+        touchDown(Offset(50f, 110f))
+        touchMove(Offset(50f, 40f))
+        advance(160)
+        touchUp(Offset(50f, 40f))
+        advance(600)
+        assertEquals(listOf(10), hours)
+        touchDown(Offset(50f, 110f))
+        touchMove(Offset(50f, 86f))
+        advance(160)
+        touchUp(Offset(50f, 40f))
+        advance(600)
+        assertEquals(listOf(10, 11), hours)
     }
 
     @Test fun rejectedValueRollsBack() {

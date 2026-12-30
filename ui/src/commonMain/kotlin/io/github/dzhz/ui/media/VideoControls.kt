@@ -83,8 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.AppSegmentedTabs
-import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.AppSliderColors
+import io.github.dzhz.ui.controls.PlaybackSlider
 import io.github.dzhz.ui.controls.FloatingTool
 import io.github.dzhz.ui.controls.FloatingTools
 import io.github.dzhz.ui.controls.PillButton
@@ -278,8 +278,8 @@ private fun TimeLine(state: VideoControlsState, position: Long, duration: Long, 
             Text(videoClock(duration).replace(Regex("[0-9]"), "0"), Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { }, style = figures)
             Text(videoClock(at), color = Color.White, style = figures)
         }
-        AppSlider(
-            aim ?: part(position), { aim = it; state.scrubbing = true },
+        PlaybackSlider(
+            aim ?: part(position), { aim = it; state.scrubbing = it != null },
             Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = words.progress; stateDescription = words.progressOf(videoClock(at), videoClock(duration)) }
                 .onKeyEvent {
                     if (!usable || it.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -287,8 +287,8 @@ private fun TimeLine(state: VideoControlsState, position: Long, duration: Long, 
                     onSeek((position + step).coerceIn(0L, duration))
                     true
                 }.focusable(usable),
-            enabled = usable, precise = true, colors = OnPicture, buffered = buffered?.let(::part),
-            onValueChangeFinished = { aim?.let { onSeek((it * duration).toLong()) }; aim = null; state.scrubbing = false },
+            enabled = usable, colors = OnPicture, buffered = buffered?.let(::part),
+            onCommit = { aim?.let { onSeek((it * duration).toLong()) } },
         )
         Text(videoClock(duration), color = Color.White.copy(alpha = 0.72f), style = figures)
     }

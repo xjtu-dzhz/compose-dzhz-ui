@@ -121,9 +121,12 @@ fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: nap
 private class PresetFeedback(private val touch: TouchCallback, private val fallback: HapticFeedback) : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
         val kind = when (hapticFeedbackType) {
-            HapticFeedbackType.SegmentTick -> 0
-            HapticFeedbackType.SegmentFrequentTick -> 1
-            HapticFeedbackType.ContextClick -> 2
+            // 同类交互共用一次预设调用，统一遵循外壳的静音、窗口可见性和过期反馈检查。
+            HapticFeedbackType.SegmentTick, HapticFeedbackType.ToggleOn,
+            HapticFeedbackType.GestureThresholdActivate -> 0
+            HapticFeedbackType.SegmentFrequentTick, HapticFeedbackType.ToggleOff,
+            HapticFeedbackType.TextHandleMove -> 1
+            HapticFeedbackType.ContextClick, HapticFeedbackType.LongPress -> 2
             HapticFeedbackType.Confirm -> 3
             HapticFeedbackType.Reject -> 4
             else -> -1

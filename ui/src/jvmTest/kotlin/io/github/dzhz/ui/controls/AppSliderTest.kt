@@ -66,6 +66,19 @@ class AppSliderTest {
     }
 
     @Test
+    fun grabbingTheMovingRightKnobDoesNotMoveTheLeftOne() = scene {
+        touchDown(Offset(x(11f), y)); touchUp(Offset(x(11f), y))
+        assertEquals(3f..11f, range)
+        // 右端刚从 6 出发，离手指最近的目标值却是左端的 3。
+        touchDown(Offset(x(6f), y))
+        touchMove(Offset(x(5f), y))
+        touchUp(Offset(x(4f), y))
+        advance(600)
+        assertEquals(3f..4f, range)
+        assertEquals(2, finished)
+    }
+
+    @Test
     fun handlesDoNotCross() = scene {
         touchDown(Offset(x(3f), y))
         for (i in 1..20) touchMove(Offset(x(3f + i * 0.4f), y))

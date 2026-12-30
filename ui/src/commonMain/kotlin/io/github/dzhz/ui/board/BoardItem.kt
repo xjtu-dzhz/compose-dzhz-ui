@@ -58,8 +58,9 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
@@ -180,10 +181,22 @@ internal fun Modifier.instantPress(source: MutableInteractionSource): Modifier =
         val down = awaitFirstDown(requireUnconsumed = false)
         val press = PressInteraction.Press(down.position)
         source.tryEmit(press)
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Final)
-        } while (event.changes.any { it.pressed } && event.changes.none { it.isConsumed && it.positionChange() != Offset.Zero })
-        source.tryEmit(PressInteraction.Release(press))
+        var released = false
+        try {
+            while (true) {
+                val changes = awaitPointerEvent(PointerEventPass.Final).changes
+                val change = changes.firstOrNull { it.id == down.id } ?: break
+                // 点击层自己也会消费按下。只有实际位移被接走，才撤销按压。
+                if (change.isConsumed && change.positionChangedIgnoreConsumed()) break
+                if (change.isOutOfBounds(size, extendedTouchPadding)) break
+                if (!change.pressed) {
+                    released = true
+                    break
+                }
+            }
+        } finally {
+            source.tryEmit(if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+        }
     }
 }
 
