@@ -35,23 +35,30 @@ internal fun Modifier.forwardWheel(target: () -> ScrollableState?): Modifier {
         coroutineScope {
             var owed = 0f
             var job: Job? = null
+            var owner: ScrollableState? = null
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
+                    // 顶栏上的按下（如拖选文字）立即停住余量，事件仍由原控件处理。
+                    if (event.type == PointerEventType.Press) job?.cancel()
                     if (event.type != PointerEventType.Scroll) continue
                     if (event.keyboardModifiers.isCtrlPressed || event.keyboardModifiers.isMetaPressed) continue
                     val change = event.changes.first()
                     val state = latest() ?: continue
                     if (change.isConsumed || change.scrollDelta.y == 0f) continue
                     change.consume()
-                    val running = job?.isActive == true
+                    val running = owner === state && job?.isActive == true
                     owed = (if (running) owed else 0f) + wheelNotches(change.scrollDelta.y) * WheelStep.toPx()
                     if (running) continue
-                    job = launch {
+                    job?.cancel()
+                    owner = state
+                    val next = launch {
                         state.scroll {
                             var last = withFrameNanos { it }
                             while (abs(owed) > 0.5f) {
                                 val now = withFrameNanos { it }
+                                // 换页后，即使没有新滚轮事件，也不再滚动上一页。
+                                if (latest() !== state) break
                                 val step = owed * (1f - exp(-WheelSpeed * (now - last) / 1_000_000_000f))
                                 last = now
                                 owed -= step
@@ -60,6 +67,8 @@ internal fun Modifier.forwardWheel(target: () -> ScrollableState?): Modifier {
                             }
                         }
                     }
+                    job = next
+                    next.invokeOnCompletion { if (job === next) owner = null }
                 }
             }
         }
