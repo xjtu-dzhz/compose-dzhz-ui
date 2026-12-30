@@ -52,6 +52,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -306,6 +309,7 @@ internal fun <T> GlassMenuList(
     headerTextAlign: TextAlign = TextAlign.Center,
     panel: GlassMenuPanel<T>? = null,
     onSubMenuHeaderClick: (() -> Unit)? = null,
+    focusIndex: Int? = null,
     /** 第几行的箭头弯下去了几成（0 = 朝右）；绘制阶段读。 */
     subMenuFold: (Int) -> Float = { 0f },
 ) {
@@ -493,6 +497,12 @@ internal fun <T> GlassMenuList(
                     if (item.dividerBefore) GlassMenuDivider()
                     val headerClick = if (index == 0) onSubMenuHeaderClick else null
                     GlassMenuRow(
+                        modifier = Modifier.menuRowFocus(expanded && index == focusIndex).then(
+                            if (panel == null || item.children.isEmpty()) Modifier else Modifier.onFocusChanged {
+                                if (it.hasFocus) panel.focusedRow = index
+                                else if (panel.focusedRow == index) panel.focusedRow = null
+                            },
+                        ),
                         item = item,
                         fold = { subMenuFold(index) },
                         sharedMaskVisible = pressedIndicatorIndex != null,
@@ -928,8 +938,18 @@ private fun GlassMenuPressedIndicator(
     )
 }
 
+/** 键盘打开子菜单时转到子菜单，返回时只把焦点交还给仍在组合里的触发行。 */
+@Composable
+internal fun Modifier.menuRowFocus(request: Boolean): Modifier {
+    if (!request) return this
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) { focus.requestFocus() }
+    return focusRequester(focus)
+}
+
 @Composable
 private fun <T> GlassMenuRow(
+    modifier: Modifier,
     item: GlassMenuItem<T>,
     sharedMaskVisible: Boolean,
     fold: () -> Float = { 0f },
@@ -944,7 +964,7 @@ private fun <T> GlassMenuRow(
         item.selected -> selectedColor
         else -> onSurfaceColor
     }
-    val rowModifier = Modifier
+    val rowModifier = modifier
         .fillMaxWidth()
         .height(GlassMenuItemHeight)
         .padding(horizontal = GlassMenuItemStateHorizontalInset, vertical = GlassMenuItemStateVerticalInset)
