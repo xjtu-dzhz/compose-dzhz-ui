@@ -4,21 +4,49 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import io.github.dzhz.ui.surface.Touch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SearchMorphTest {
+    @Test fun cancellingSearchOnlyClearsItsOwnFocus() {
+        var open by mutableStateOf(false)
+        val draft = FocusRequester()
+        var editing = false
+        InputScene.run(InputProfile.Touch, {
+            val morph = rememberSearchMorph(open)
+            Box(Modifier.fillMaxWidth().height(64.dp)) {
+                BasicTextField("草稿", {}, Modifier.focusRequester(draft).onFocusChanged { editing = it.isFocused })
+                SearchMorphField(morph, open, "查询", {}, { open = false })
+            }
+        }) {
+            assertTrue(draft.requestFocus())
+            open = true; frame(); frame()
+            open = false; advance(900)
+            assertTrue(editing)
+            open = true; advance(900)
+            assertFalse(editing)
+            assertTrue(draft.requestFocus())
+            open = false; advance(900)
+            assertTrue(editing)
+        }
+    }
+
     /** 圆钮拉开成搜索框：能输入、能清空，取消后圆钮回来、还能再点开。 */
     @Test fun searchOpensTypesAndCloses() {
         var open by mutableStateOf(false)

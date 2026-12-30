@@ -171,10 +171,15 @@ fun Modifier.previewMenuAnchor(state: PreviewMenuState): Modifier = this
                 // 列表和这一条自己都不该再理会这根手指
                 event.changes.forEach { it.consume() }
                 if ((change.position - state.openedAt).getDistance() > slop) state.slid = true
+                // 快速划出时，最后一段位移可能只在抬手事件里。按落点重新命中，不能执行上一帧的高亮项。
+                val anchor = state.coordinates?.takeIf { it.isAttached }
+                if (state.slid && !interrupted && anchor != null && (change.pressed || change.position != change.previousPosition)) {
+                    state.slide.onMove?.invoke(anchor.localToWindow(change.position))
+                }
                 if (!change.pressed) {
                     state.sliding = false
-                    state.slide.onRelease?.invoke(interrupted || !state.slid || !state.isOpen)
-                } else if (state.slid) state.coordinates?.takeIf { it.isAttached }?.let { state.slide.onMove?.invoke(it.localToWindow(change.position)) }
+                    state.slide.onRelease?.invoke(interrupted || !state.slid || !state.isOpen || anchor == null)
+                }
             }
         }
     }

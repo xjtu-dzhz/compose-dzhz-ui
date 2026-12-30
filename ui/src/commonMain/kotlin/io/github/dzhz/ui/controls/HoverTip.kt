@@ -2,9 +2,6 @@ package io.github.dzhz.ui.controls
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -17,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -38,8 +36,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun HoverTip(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
     if (!enabled || text.isBlank() || !LocalInputProfile.current.isPointer) return Box(modifier) { content() }
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
+    var hovered by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(hovered) {
         if (hovered) delay(500)
@@ -47,8 +44,17 @@ fun HoverTip(text: String, modifier: Modifier = Modifier, enabled: Boolean = tru
     }
     val seen = animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 160 else 100))
     Box(
-        modifier.hoverable(source).pointerInput(Unit) {
-            awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) shown = false }
+        modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    when (event.type) {
+                        PointerEventType.Enter -> hovered = event.changes.any { it.type != PointerType.Touch && !it.pressed }
+                        // 按下也要取消尚未到期的半秒等待，下次移入才重新计时。
+                        PointerEventType.Exit, PointerEventType.Press -> hovered = false
+                    }
+                }
+            }
         },
     ) {
         content()

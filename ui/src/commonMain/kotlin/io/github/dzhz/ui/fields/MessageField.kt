@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,7 +98,8 @@ fun MessageField(
     val scheme = DzhzTheme.colors
     var focused by remember { mutableStateOf(false) }
     FieldShell(focused, 27.dp, modifier.fillMaxWidth(), enabled, fill) {
-        Column(Modifier.animateContentSize(spring(1f, 520f)).padding(6.dp)) {
+        // 从底边往上长，换行的第一帧就能看到末行光标，发送键也不会先被裁掉再弹回来。
+        Column(Modifier.animateContentSize(spring(1f, 520f), alignment = Alignment.BottomStart).padding(6.dp)) {
             above?.invoke(this)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 leading?.invoke(this)
@@ -140,6 +142,8 @@ fun MessageField(
     var held by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     // 外面把字改了（发完清空、点了推荐）：光标放到末尾
     val shown = if (held.text == value) held else TextFieldValue(value, TextRange(value.length))
+    // 外部清空后再填回相同文字，也不能找回上次输入法的组词和选区。
+    if (held.text != value) SideEffect { held = shown }
     MessageField(
         shown, { held = it; if (it.text != value) onValueChange(it.text) }, placeholder, modifier, maxLines, enabled, focusRequester, fill, keyboardOptions, keyboardActions, above, leading, trailing,
     )
