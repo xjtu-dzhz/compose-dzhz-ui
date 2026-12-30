@@ -9,6 +9,7 @@ on:
     paths:
       - "ui/**"
       - "markdown/**"
+      - "rive/**"
       - "demo/src/**"
       - "demo-ohos/**"
       - ".github/workflows/ohos.yml"
@@ -17,6 +18,7 @@ on:
     paths:
       - "ui/**"
       - "markdown/**"
+      - "rive/**"
       - "demo/src/**"
       - "demo-ohos/**"
       - ".github/workflows/ohos.yml"
@@ -56,6 +58,7 @@ jobs:
             demo-ohos/gradle.properties
             demo-ohos/tools/team-libs.py
             ui/ohos/build.gradle.kts
+            rive/ohos/build.gradle.kts
       - name: 缓存 Kotlin/Native
         uses: actions/cache@v6
         with:

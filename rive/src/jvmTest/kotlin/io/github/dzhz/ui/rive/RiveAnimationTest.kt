@@ -1,0 +1,212 @@
+package io.github.dzhz.ui.rive
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.page.LocalPageSettling
+import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.PageSignal
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
+class RiveAnimationTest {
+    private val binding = RiveBinding("Progress", mapOf("value" to RiveProperty.NUMBER, "reset" to RiveProperty.TRIGGER))
+    private val owner = object : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this)
+    }
+    private val clock = StandardTestDispatcher()
+    private fun scene(content: @Composable () -> Unit): ImageComposeScene {
+        owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        return ImageComposeScene(128, 64, coroutineContext = clock) {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner, content = content)
+        }
+    }
+
+    private fun ImageComposeScene.advance() {
+        repeat(6) {
+            Snapshot.sendApplyNotifications()
+            clock.scheduler.advanceTimeBy(16)
+            render(clock.scheduler.currentTime * 1_000_000L).close()
+            clock.scheduler.runCurrent()
+        }
+    }
+
+    private inner class Player : PixelPlayer {
+        override val schema = binding.required
+        val messages = mutableListOf<String>()
+        var frames = 0
+        var closed = 0
+        override fun number(name: String, value: Float) { messages += "$name=$value" }
+        override fun fire(name: String) { messages += name }
+        override fun advance(seconds: Float) = false
+        override fun draw(size: IntSize): ImageBitmap {
+            frames++
+            return ImageBitmap(size.width, size.height)
+        }
+        override fun close() { closed++ }
+    }
+
+    @Test
+    fun twoPlayersSleepUntilWrittenAndRespectVisibilityAndMotion() {
+        val players = mutableListOf<Player>()
+        val source = pixelRiveSource { Player().also(players::add) }
+        val sessions = mutableListOf<RiveSession>()
+        val visible = mutableStateOf(true)
+        val settling = mutableStateOf(false)
+        val playing = mutableStateOf(true)
+        val reduced = mutableStateOf(false)
+        var stills = 0
+        val scene = scene {
+            CompositionLocalProvider(
+                LocalPageVisible provides PageSignal { visible.value },
+                LocalPageSettling provides PageSignal { settling.value },
+                LocalReducedEffects provides reduced.value,
+            ) {
+                Row {
+                    repeat(2) {
+                        RiveAnimation(source, binding, Modifier.size(64.dp), playing.value, onReady = { sessions += it }) {
+                            DisposableEffect(Unit) {
+                                stills++
+                                onDispose { stills-- }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            scene.advance()
+            assertEquals(2, sessions.size)
+            assertEquals(0, stills)
+            sessions[0].number("value", 1f)
+            sessions[0].number("value", 2f)
+            sessions[1].fire("reset")
+            sessions[1].fire("reset")
+            scene.advance()
+            assertEquals(listOf("value=2.0"), players[0].messages)
+            assertEquals(listOf("reset", "reset"), players[1].messages)
+            assertEquals(listOf(2, 2), players.map { it.frames })
+            visible.value = false
+            scene.advance()
+            assertTrue(sessions.none { it.isPlaying })
+            visible.value = true
+            settling.value = true
+            scene.advance()
+            assertTrue(sessions.none { it.isPlaying })
+            settling.value = false
+            owner.lifecycle.currentState = Lifecycle.State.CREATED
+            scene.advance()
+            assertTrue(sessions.none { it.isPlaying })
+            playing.value = false
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+            scene.advance()
+            assertTrue(sessions.none { it.isPlaying })
+            playing.value = true
+            scene.advance()
+            assertTrue(sessions.all { it.isPlaying })
+            assertEquals(2, players.size)
+            reduced.value = true
+            scene.advance()
+            assertEquals(2, stills)
+            assertEquals(listOf(1, 1), players.map { it.closed })
+            assertTrue(sessions.none { it.isPlaying })
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun scrollingOutOfTheWindowPausesInsteadOfReopening() {
+        val player = Player()
+        var opens = 0
+        val source = pixelRiveSource { opens++; player }
+        var session: RiveSession? = null
+        val outside = mutableStateOf(true)
+        val scene = scene {
+            RiveAnimation(
+                source, binding, Modifier.offset(y = if (outside.value) 100.dp else 0.dp).size(32.dp),
+                onReady = { session = it },
+            )
+        }
+        try {
+            scene.advance()
+            assertEquals(0, opens)
+            outside.value = false
+            scene.advance()
+            val inputs = checkNotNull(session)
+            assertTrue(inputs.isPlaying)
+            outside.value = true
+            scene.advance()
+            assertFalse(inputs.isPlaying)
+            inputs.number("value", 6f)
+            scene.advance()
+            assertTrue(player.messages.isEmpty())
+            outside.value = false
+            scene.advance()
+            assertTrue(inputs.isPlaying)
+            assertEquals(listOf("value=6.0"), player.messages)
+            assertEquals(1, opens)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun absentRuntimeAndInvalidSchemaUseStillAndIgnoreLateCallbacks() {
+        var late: (() -> Unit)? = null
+        var failures = 0
+        var ready = false
+        var still = false
+        val source = mutableStateOf<RiveSource?>(null)
+        val scene = scene {
+            RiveAnimation(source.value, binding, Modifier.size(48.dp), onReady = { ready = true }, onFailed = { failures++ }) {
+                SideEffect { still = true }
+            }
+        }
+        try {
+            scene.advance()
+            assertTrue(still)
+            assertEquals(0, failures)
+            source.value = RiveSource { _, _, _, report, fail ->
+                DisposableEffect(Unit) {
+                    late = { report(binding.required, Player()); fail() }
+                    onDispose { }
+                }
+            }
+            scene.advance()
+            val invalid = Player()
+            // 让通知晚于来源切换。
+            source.value = RiveSource { _, _, _, report, _ ->
+                SideEffect { report(emptyMap(), invalid) }
+            }
+            scene.advance()
+            checkNotNull(late).invoke()
+            assertEquals(1, failures)
+            assertFalse(ready)
+        } finally {
+            scene.close()
+        }
+    }
+}

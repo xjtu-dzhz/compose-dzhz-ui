@@ -35,6 +35,7 @@ includeBuild("../compose-dzhz-ui")
 ```kotlin
 commonMain.dependencies {
     implementation("io.github.dzhz:ui:0.1.0-alpha01")
+    implementation("io.github.dzhz:rive:0.1.0-alpha01") // 需要播放 Rive 动画时
     implementation("io.github.dzhz:markdown:0.1.0-alpha01") // 要显示 Markdown、公式、代码时
 }
 ```
@@ -141,6 +142,7 @@ cd docs && npm install && npm run demo && npm run dev
 ## 目录
 
 - `ui/`：主库，包名 `io.github.dzhz.ui`
+- [`rive/`](rive/README.md) 可选的 Rive 播放与数据绑定，素材由应用提供
 - `markdown/`：Markdown、公式、代码高亮，单独引用
 - `demo/`、`demo-android/`、`demo-ios/`、`demo-ohos/`：展示应用和官网里的演示
 - `docs/`：官网，中英文

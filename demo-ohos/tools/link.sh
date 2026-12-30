@@ -19,5 +19,7 @@ args=(-p demo-ohos --console=plain "-Pkotlin.native.home=$CPF_KOTLIN_NATIVE_HOME
 if [[ ${CI:-} == true ]]; then args+=(--no-daemon); fi
 if [[ $target == OhosX64 ]]; then args+=(-PohosSimulator=true); fi
 # 编译和链接分两个进程，编译占的内存先还回去，链接才够用
-bash ./gradlew "${args[@]}" ":client:compileKotlin$target"
+compile=(":client:compileKotlin$target")
+if [[ ${CI:-} == true ]]; then compile+=(":rive:compileKotlin$target"); fi
+bash ./gradlew "${args[@]}" "${compile[@]}"
 bash ./gradlew "${args[@]}" ":client:link${mode}Shared$target"
