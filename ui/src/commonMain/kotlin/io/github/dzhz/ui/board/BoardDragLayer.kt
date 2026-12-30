@@ -119,6 +119,8 @@ internal fun Modifier.boardDragLayer(
                     while (true) {
                         val change = awaitPointerEvent(PointerEventPass.Initial)
                             .changes.firstOrNull { it.id == press.id } ?: break
+                        // 被系统或祖先接走的抬手是取消，不能把预览落盘。
+                        if (change.isConsumed) break
                         if (!change.pressed) {
                             finished = true
                             currentOnUp()
@@ -155,6 +157,7 @@ internal fun Modifier.boardDragLayer(
                     while (true) {
                         val change = awaitPointerEvent(PointerEventPass.Initial)
                             .changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.isConsumed) break
                         if (!change.pressed) {
                             // 抬手：只有真的拖起来过才结算（没到 slop 就是一次点击）
                             if (started) {
@@ -187,6 +190,7 @@ internal fun Modifier.boardDragLayer(
                     while (true) {
                         val change = awaitPointerEvent(PointerEventPass.Initial)
                             .changes.firstOrNull { it.id == press.id } ?: break
+                        if (change.isConsumed) break
                         if (!change.pressed) {
                             finished = true
                             currentOnUp()
