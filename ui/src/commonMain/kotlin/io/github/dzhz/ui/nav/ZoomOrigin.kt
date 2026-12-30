@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -292,7 +293,11 @@ fun rememberHeaderZoomOrigin(
     require(height.value.isFinite() && height.value > 0f)
     val origin = rememberZoomOrigin(shape, face = { modifier ->
         val transition = ExpandOrigins.contentTransition.value
-        if (transition != null) face(modifier, CardZoom.headerProgress(transition.grown))
+        if (transition != null) {
+            // 头图比整页先到位，文字、边距只在头图自己的进度变化时重组。
+            val progress by remember(transition) { derivedStateOf { CardZoom.headerProgress(transition.grown) } }
+            face(modifier, progress)
+        }
     })
     origin.headerHeight = height
     return origin
