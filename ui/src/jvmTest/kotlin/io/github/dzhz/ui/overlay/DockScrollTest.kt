@@ -137,4 +137,58 @@ class DockScrollTest {
         assertEquals(2f, state.level.value, 0.001f)
         assertEquals(0f, state.pull.value, 0.5f)
     }
+
+    @Test fun cancellingHandleDragRestoresFullThenSlowReleaseDismisses() = directDrag(handle = true)
+
+    @Test fun cancellingBodyDragRestoresHalfThenSlowReleaseDismisses() = directDrag(handle = false)
+
+    private fun directDrag(handle: Boolean) {
+        var cancelNext = false
+        val host = Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                    if (cancelNext && change.previousPressed && !change.pressed) {
+                        change.consume()
+                        cancelNext = false
+                    }
+                }
+            }
+        }
+        InputScene.run(InputProfile.Touch, {
+            // 没有滚动子项，分别走把手和面板本身的 draggable。
+            DockSheet(state, true, { dismissed++ }, null, { 52f }, host, floor = DockDetent.Half) {
+                Box(Modifier.fillMaxSize())
+            }
+        }) {
+            advance(1200)
+            if (handle) {
+                val grip = Offset(200f, state.now.top + 12f)
+                touchDown(grip); touchUp(grip)
+                advance(900)
+            }
+            val original = if (handle) DockDetent.Full else DockDetent.Half
+            assertEquals(original, state.target)
+            val at = Offset(200f, state.now.top + if (handle) 12f else 160f)
+            fun pullAndStop() {
+                touchDown(at)
+                for (i in 1..18) touchMove(at + Offset(0f, 20f * i))
+                val end = at + Offset(0f, 360f)
+                repeat(12) { touchMove(end) }
+                assertTrue(state.pull.value > 96f)
+                assertEquals(0, dismissed)
+                touchUp(end)
+                advance(1000)
+            }
+            cancelNext = true
+            pullAndStop()
+            assertTrue(!cancelNext)
+            assertEquals(0, dismissed)
+            assertEquals(original, state.target)
+            assertEquals(original.ordinal.toFloat(), state.level.value, 0.001f)
+            assertEquals(0f, state.pull.value, 0.5f)
+            pullAndStop()
+            assertEquals(1, dismissed)
+        }
+    }
 }

@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.geometry.CornerRadius
@@ -141,6 +143,24 @@ internal class DockHeights(bar: Float, window: Float, room: Float) {
     fun settle(level: Float, velocity: Float, floor: DockDetent): DockDetent {
         val aim = at(level) - velocity * 0.2f
         return DockDetent.entries.filter { it >= floor }.minBy { abs(at(it.ordinal.toFloat()) - aim) }
+    }
+}
+
+/** draggable 取消和慢速松手都可能回调零速度。同步记录终止事件，避免异步收集赶不上 onDragStopped。 */
+private class DockDragSource(
+    private val source: MutableInteractionSource = MutableInteractionSource(),
+) : MutableInteractionSource by source {
+    var cancelled = false
+        private set
+
+    override suspend fun emit(interaction: Interaction) {
+        if (interaction is DragInteraction) cancelled = interaction is DragInteraction.Cancel
+        source.emit(interaction)
+    }
+
+    override fun tryEmit(interaction: Interaction): Boolean {
+        if (interaction is DragInteraction) cancelled = interaction is DragInteraction.Cancel
+        return source.tryEmit(interaction)
     }
 }
 
@@ -468,7 +488,12 @@ fun DockSheet(
                 restore = { scope.launch { settle(state.target) } },
             )
         }
-        val edge = remember(state) { MutableInteractionSource() }
+        val body = remember(state) { DockDragSource() }
+        val edge = remember(state) { DockDragSource() }
+        fun Modifier.sheetDrag(source: DockDragSource) =
+            draggable(drag, Orientation.Vertical, interactionSource = source, onDragStopped = { velocity ->
+                if (source.cancelled) settle(state.target) else released(velocity)
+            })
         val gripped by edge.collectIsPressedAsState()
         val pulled by edge.collectIsDraggedAsState()
         val grip = animateFloatAsState(if (gripped || pulled) 1f else 0f, spring(0.6f, 460f))
@@ -500,7 +525,7 @@ fun DockSheet(
                 .semantics { if (bar) customActions = listOf(CustomAccessibilityAction(words.expandSheet) { scope.launch { state.moveTo(DockDetent.Half) }; true }) }
                 // 面板上没被里面吃掉的点按别漏到后面的遮罩上
                 .pointerInput(Unit) { detectTapGestures { } }
-                .draggable(drag, Orientation.Vertical, onDragStopped = released),
+                .sheetDrag(body),
         ) {
             Box(
                 // 内容一直按长成后的大小排版，长的过程只是露出更多，不逐帧重排
@@ -560,7 +585,7 @@ fun DockSheet(
                 // 横条：整条顶边都能抓，往下拖收起、往上拖铺满，点一下在大半屏和铺满之间换
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().height(HANDLE)
                     .graphicsLayer { alpha = minOf((state.level.value / 0.4f).coerceIn(0f, 1f), ((state.open.value - 0.3f) / 0.6f).coerceIn(0f, 1f)) }
-                    .draggable(drag, Orientation.Vertical, interactionSource = edge, onDragStopped = released)
+                    .sheetDrag(edge)
                     .clickable(edge, null, onClickLabel = words.expandSheet) { keyboard?.hide(); scope.launch { state.moveTo(if (state.target == DockDetent.Full) DockDetent.Half else DockDetent.Full) } },
                 Alignment.Center,
             ) { val ink = DzhzTheme.colors.muted
