@@ -46,8 +46,10 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
                 awaitBackStart(down)
             } ?: return@awaitEachGesture
             val width = size.width.toFloat().coerceAtLeast(1f)
+            // 系统手势总从屏幕边上起手，拉得满；这里可能从中间起，按剩下的路算，滑到头也是满的
+            val reach = (width - origin.x).coerceIn(width * MIN_REACH, width)
             fun event(at: Offset) = NavigationEvent(
-                swipeEdge = NavigationEvent.EDGE_LEFT, progress = ((at.x - origin.x) / width).coerceIn(0f, 1f), touchX = at.x, touchY = at.y,
+                swipeEdge = NavigationEvent.EDGE_LEFT, progress = ((at.x - origin.x) / reach).coerceIn(0f, 1f), touchX = at.x, touchY = at.y,
             )
             val tracker = VelocityTracker()
             var at = origin
@@ -111,6 +113,9 @@ internal class SwipeBackInput : NavigationEventInput() {
 
 /** 滑过这么宽，松手就返回。 */
 private const val COMMIT_FRACTION = 0.35f
+
+/** 起手离右边太近时至少按这么宽算，免得动一点就拉满。 */
+private const val MIN_REACH = 0.4f
 
 /** 甩得比它快（每秒），没滑够也返回。 */
 private val FlingBack = 500.dp
