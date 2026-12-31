@@ -149,6 +149,9 @@ object ExpandOrigins {
         /** 拖着页面或取消手势时页面仍在栈中，不能把它当成已出栈的页面。 */
         internal val returningToCard: Boolean get() = popping && !held
 
+        /** 返回的页面已经缩到看不见，原位上只剩卡片，余下的只是卡面停稳前的最后一小段。 */
+        internal val landed: Boolean get() = returningToCard && grown <= CardZoom.PAGE_GONE
+
         /**
          * 返回时飞着的那一块离原位还有多远：1 以上 = 还远，0 = 就在原位。大小差到 [NEAR_SIZE]、位置差到短边的 [NEAR_SHIFT] 各算 1，取大的。
          * 小于 1 起由真元素自己接着飞（见 [ExpandOrigins.follow]），叠加层的替身同时淡出。
@@ -327,8 +330,14 @@ object ExpandOrigins {
 
     val contentTransition: State<ContentTransition?> get() = contentState
 
-    /** 有转场正在跑：这时不该再从别的卡片发起一次（全局只有这一份转场状态）。 */
-    val busy: Boolean get() = contentState.value?.let { !it.ending && !it.endRequested } == true
+    /**
+     * 转场占着，不该再从卡片发起一次：正在展开、手指拖着页面，或者返回的页面还看得见（连按两下返回，第二下不能点开底页的卡片）。
+     * 页面看不见以后就放行，不等卡面停稳，上一次转场由 [onPush] 当场收掉。
+     */
+    val busy: Boolean get() = contentState.value?.let { !it.ending && !it.endRequested && !it.landed } == true
+
+    /** 从卡片打开的页已经压栈，还没画出第一帧。 */
+    internal val awaitingFirstFrame: Boolean get() = scope.pending != null
 
     /*
      * 谁在转场不靠猜，由页面自己的位置定（见 expandFromOrigin）：只有正在进出的那一页（−1 < d < 0）在转场，
@@ -753,6 +762,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         val blurred = blur > 0.5f && alpha > 0f
         renderEffect = if (blurred) BlurEffect(blur, blur, TileMode.Clamp) else null
         compositingStrategy = if (blurred) CompositingStrategy.Auto else modulateUnlessHidden(alpha)
+        // 缩回去的页看不见以后，还要等导航时钟走完才撤，点击仍按图层的位置命中。移出屏幕，不再压着原卡
+        if (popping && !byHand && alpha <= 0f) translationX = -2f * full.width
     }
     return object : PageTransition by base {
         override val motion: top.yukonga.miuix.kmp.nav.transition.NavMotion

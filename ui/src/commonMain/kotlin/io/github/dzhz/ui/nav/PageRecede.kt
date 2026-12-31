@@ -65,9 +65,11 @@ object Recede {
     /**
      * 盖在上面的那页长到了几成。有从起点放大的转场在跑就跟它的窗口走，飞回去落地时这里正好归零；
      * 导航库自己给的 [navDepth] 在返回快结束时会停在 0.2 上下，转场一结束才跳回 0，只在没有转场时用。
+     * 返回快落位时点开下一张，新页画出第一帧之前也没有转场，这时底页还没开始退，不能照 [navDepth] 缩一下。
      */
     internal fun behind(navDepth: Float): Float {
-        val t = ExpandOrigins.contentTransition.value ?: return navDepth.coerceIn(0f, 1f)
+        val t = ExpandOrigins.contentTransition.value
+            ?: return if (ExpandOrigins.awaitingFirstFrame) 0f else navDepth.coerceIn(0f, 1f)
         return if (t.ending) 0f else t.grown
     }
 
