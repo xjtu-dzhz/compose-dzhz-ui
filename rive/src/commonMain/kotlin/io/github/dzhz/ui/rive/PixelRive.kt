@@ -44,6 +44,9 @@ internal fun pixelRiveSource(open: suspend (RiveBinding) -> PixelPlayer): RiveSo
         LaunchedEffect(binding) {
             var opened: PixelPlayer? = null
             try {
+                fun canPlay() = active && size.width > 0 && size.height > 0
+                // 首次布局前不下载或分配播放器。后续暂时收起时沿用已有实例。
+                if (!canPlay()) snapshotFlow { canPlay() }.first { it }
                 val player = open(binding)
                 opened = player
                 check(binding.accepts(player.schema))
@@ -61,7 +64,7 @@ internal fun pixelRiveSource(open: suspend (RiveBinding) -> PixelPlayer): RiveSo
                 var drawn = IntSize.Zero
                 var moving = false
                 var previous: Long? = null
-                fun needsFrame() = active && size.width > 0 && size.height > 0 && (dirty || moving || size != drawn)
+                fun needsFrame() = canPlay() && (dirty || moving || size != drawn)
                 while (true) {
                     if (!needsFrame()) {
                         snapshotFlow { needsFrame() }.first { it }

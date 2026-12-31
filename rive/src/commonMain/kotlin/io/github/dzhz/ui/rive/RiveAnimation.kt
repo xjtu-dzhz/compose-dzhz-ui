@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -95,10 +96,16 @@ fun RiveAnimation(
         return
     }
     var visible by remember { mutableStateOf(false) }
-    Box(modifier.onVisibilityChanged(minFractionVisible = 0f) { visible = it }, propagateMinConstraints = true) {
+    // 切换素材和收起布局可能在同一帧发生。上一帧的可见性不能替新素材确认尺寸。
+    var hasSize by remember(source, binding) { mutableStateOf(false) }
+    Box(
+        modifier.onSizeChanged { hasSize = it.width > 0 && it.height > 0 }
+            .onVisibilityChanged(minFractionVisible = 0f) { visible = it },
+        propagateMinConstraints = true,
+    ) {
         val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
         val exposed = if (source is RiveVisibility) source.isExposed() else true
-        val active = exposed && playing && visible && lifecycle.isAtLeast(Lifecycle.State.RESUMED) &&
+        val active = exposed && playing && visible && hasSize && lifecycle.isAtLeast(Lifecycle.State.RESUMED) &&
             LocalPageVisible.current.value && !LocalPageSettling.current.value
         key(source, binding) {
             val ready by rememberUpdatedState(onReady)

@@ -55,7 +55,7 @@ private class AndroidRiveSource(private val source: RiveFileSource) : RiveSource
             is Result.Error -> return LoadFailure(onFailed, result.throwable)
             is Result.Success -> result.value
         }
-        // SDK 写入缺失属性时只打日志，交给共享层依据实际类型检查契约。
+        // SDK 写入缺失属性时只打日志，在创建实例、画板和状态机之前核对必需属性。
         val name = binding.viewModelName
         val fail by rememberUpdatedState(onFailed)
         var properties by remember(file, name) { mutableStateOf<Map<String, RiveProperty>?>(null) }
@@ -79,6 +79,7 @@ private class AndroidRiveSource(private val source: RiveFileSource) : RiveSource
             }
         }
         val schema = properties ?: return
+        if (!binding.accepts(schema)) return LoadFailure(onFailed)
         val model = remember(name) { ViewModelSource.Named(name).defaultInstance() }
         val instance = when (val result = rememberViewModelInstanceResult(file, model)) {
             is Result.Loading -> return

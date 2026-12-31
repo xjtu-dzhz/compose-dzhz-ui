@@ -122,6 +122,8 @@ private external interface JsPlayer : JsAny {
   };
   const ready = Promise.all([runtime, entry.file]).then(([rive, file]) => {
     if (closed) throw new Error('Rive player closed');
+    // Rive 2.61.0 caches this borrowed ViewModel on File. Only the instance below
+    // gains a reference for this player. Deleting the source would invalidate other players.
     const source = file.viewModelByName(name);
     model = source && (source.defaultInstance() ?? source.instance());
     if (!model) throw new Error('Missing Rive ViewModel: ' + name);

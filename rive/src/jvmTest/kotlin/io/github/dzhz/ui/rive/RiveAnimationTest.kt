@@ -229,6 +229,82 @@ class RiveAnimationTest {
     }
 
     @Test
+    fun emptyBoundsDelayMountingAndResizingPreservesTheSession() {
+        val width = mutableStateOf(0.dp)
+        val height = mutableStateOf(32.dp)
+        val sessions = mutableListOf<RiveSession>()
+        fun trackMounts() = RiveSource { _, _, _, ready, _ ->
+            DisposableEffect(Unit) {
+                ready(binding.required, Player())
+                onDispose { }
+            }
+        }
+        val source = mutableStateOf(trackMounts())
+        val scene = scene {
+            RiveAnimation(source.value, binding, Modifier.size(width.value, height.value), onReady = { sessions += it })
+        }
+        try {
+            scene.advance()
+            assertTrue(sessions.isEmpty())
+            width.value = 32.dp
+            height.value = 0.dp
+            scene.advance()
+            assertTrue(sessions.isEmpty())
+            height.value = 32.dp
+            scene.advance()
+            val first = sessions.single()
+            assertTrue(first.isPlaying)
+            height.value = 0.dp
+            scene.advance()
+            assertFalse(first.isPlaying)
+            height.value = 48.dp
+            scene.advance()
+            assertTrue(first.isPlaying)
+            assertEquals(1, sessions.size)
+            // 更换素材时恰好收起，不能用上一个画面的可见性提前挂载新素材。
+            height.value = 0.dp
+            source.value = trackMounts()
+            scene.advance()
+            assertEquals(1, sessions.size)
+            height.value = 32.dp
+            scene.advance()
+            assertEquals(2, sessions.size)
+            assertFalse(first.isPlaying)
+            // 尺寸不变时换图仍应挂载新素材。
+            source.value = trackMounts()
+            scene.advance()
+            assertEquals(3, sessions.size)
+            assertTrue(sessions.last().isPlaying)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun pixelSourceWaitsForPlayableBoundsBeforeOpening() {
+        val width = mutableStateOf(0.dp)
+        val playing = mutableStateOf(true)
+        var opens = 0
+        val source = pixelRiveSource { opens++; Player() }
+        val scene = scene {
+            source.Render(binding, playing.value, Modifier.size(width.value, 32.dp), { _, _ -> }, { error("failed") })
+        }
+        try {
+            scene.advance()
+            assertEquals(0, opens)
+            playing.value = false
+            width.value = 32.dp
+            scene.advance()
+            assertEquals(0, opens)
+            playing.value = true
+            scene.advance()
+            assertEquals(1, opens)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
     fun scrollingOutOfTheWindowPausesInsteadOfReopening() {
         val player = Player()
         var opens = 0
