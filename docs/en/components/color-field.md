@@ -22,7 +22,7 @@ ColorField(color, { color = it }, Modifier.fillMaxWidth())
 
 ## Typing a hex value
 
-`#RRGGBB`, `RRGGBB` and `#RGB` are accepted. While the text is incomplete, the color stays as it is and `onColorChanged` is not called. Leaving the field puts the current value back. `color` is therefore always valid and needs no checking.
+`#RRGGBB`, `RRGGBB` and `#RGB` are accepted. Six digits take effect at once. Three digits take effect when Done is pressed or the field loses focus, because a six-digit value also has three digits halfway through. While the text is incomplete, the color stays as it is and `onColorChanged` is not called. Leaving the field puts the current value back. `color` is therefore always valid and needs no checking.
 
 `label` is the title of the field. If the page already shows the color, pass `hex = false` to leave the field out.
 
