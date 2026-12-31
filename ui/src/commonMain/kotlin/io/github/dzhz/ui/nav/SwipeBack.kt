@@ -72,7 +72,8 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
             } finally {
                 val speed = tracker.calculateVelocity().x
                 val fling = FlingBack.toPx()
-                val far = at.x - origin.x > width * COMMIT_FRACTION
+                // 起手靠右时剩下的路可能不够这么宽，过半就算
+                val far = at.x - origin.x > minOf(width * COMMIT_FRACTION, reach / 2f)
                 // 往回甩算反悔
                 if (lifted && (speed > fling || far && speed > -fling)) input.backCompleted() else input.backCancelled()
             }
@@ -111,7 +112,7 @@ internal class SwipeBackInput : NavigationEventInput() {
     fun backCancelled() = dispatchOnBackCancelled()
 }
 
-/** 滑过这么宽，松手就返回。 */
+/** 滑过这么宽（占屏宽），松手就返回。 */
 private const val COMMIT_FRACTION = 0.35f
 
 /** 起手离右边太近时至少按这么宽算，免得动一点就拉满。 */

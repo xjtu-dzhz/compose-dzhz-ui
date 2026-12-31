@@ -163,9 +163,13 @@ class BackGestureTest {
         val dispatcher = NavigationEventDispatcher()
         val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }
         var progress = 0f
+        var backs = 0
         val scene = ImageComposeScene(400, 800, Density(1f)) {
             CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
-                PredictiveBackHandler { events -> events.collect { progress = it.progress } }
+                PredictiveBackHandler { events ->
+                    events.collect { progress = it.progress }
+                    backs++
+                }
                 Box(Modifier.fillMaxSize().swipeBack { true })
             }
         }
@@ -178,6 +182,16 @@ class BackGestureTest {
             for (x in listOf(225, 250, 275, 300, 325, 350, 375, 399)) { touch(PointerEventType.Move, x.toFloat()); stage.frame() }
             assertTrue(progress > 0.95f, "滑到边上只有 $progress")
             touch(PointerEventType.Release, 399f)
+            repeat(5) { stage.frame() }
+            assertEquals(1, backs)
+
+            // 起手很靠右，慢慢滑到边上停住再松手：没有甩，也要能返回
+            touch(PointerEventType.Press, 245f)
+            for (x in 270..399 step 3) { touch(PointerEventType.Move, x.toFloat()); repeat(3) { stage.frame() } }
+            repeat(30) { touch(PointerEventType.Move, 399f); stage.frame() }
+            touch(PointerEventType.Release, 399f)
+            repeat(5) { stage.frame() }
+            assertEquals(2, backs, "滑到头了松手却没有返回")
         } finally {
             scene.close()
         }
