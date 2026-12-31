@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - run: ./gradlew --console=plain --continue :ui:jvmTest :markdown:jvmTest :demo:compileKotlinJvm
+      - run: ./gradlew --console=plain --continue jvmTest
         shell: bash
       - uses: actions/upload-artifact@v4
         if: failure()
