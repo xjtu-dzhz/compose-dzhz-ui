@@ -98,12 +98,18 @@ data class UiWords(
     val seat: SeatWords = SeatWords(),
     val video: VideoWords = VideoWords(),
     val resetOverview: String = "恢复全貌",
+    val translation: TranslationWords = TranslationWords(),
 ) {
     companion object {
         val Chinese = UiWords()
 
         val English = UiWords(
             resetOverview = "Reset view",
+            translation = TranslationWords(
+                translate = "Translate", translating = "Translating…", failed = "Translation failed",
+                showOriginal = "Show original", showTranslation = "Show translation",
+                source = { "Translated by $it" },
+            ),
             ok = "OK", cancel = "Cancel", delete = "Delete", back = "Back", more = "More", undo = "Undo", retry = "Retry", refresh = "Refresh",
             search = "Search", clear = "Clear", copyText = "Copy", loading = "Loading…", submitting = "Submitting", inProgress = "In progress",
             processing = "Processing…", done = "Done", applying = "Applying", selected = "Selected", dismissTip = "Dismiss",
@@ -121,6 +127,17 @@ data class UiWords(
         )
     }
 }
+
+/** 动态内容的翻译操作与状态提示。 */
+@Immutable
+data class TranslationWords(
+    val translate: String = "翻译",
+    val translating: String = "正在翻译…",
+    val failed: String = "翻译失败",
+    val showOriginal: String = "查看原文",
+    val showTranslation: String = "查看译文",
+    val source: (String) -> String = { "由${it}翻译" },
+)
 
 /** 卡片板编辑时的话。 */
 @Immutable

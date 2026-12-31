@@ -158,14 +158,16 @@ internal class InputScene private constructor(
     }
 
     /** 文字或无障碍描述为 [label] 的节点中心；没有时为 null。 */
-    fun find(label: String): Offset? {
+    fun find(label: String): Offset? = findNode(label)?.boundsInRoot?.center
+
+    fun findNode(label: String): SemanticsNode? {
         fun walk(node: SemanticsNode): SemanticsNode? {
             val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
             val described = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
             if (label in texts || label in described) return node
             return node.children.firstNotNullOfOrNull(::walk)
         }
-        return scene.semanticsOwners.firstNotNullOfOrNull { walk(it.rootSemanticsNode) }?.boundsInRoot?.center
+        return scene.semanticsOwners.firstNotNullOfOrNull { walk(it.rootSemanticsNode) }
     }
 
     companion object {
