@@ -10,6 +10,20 @@ import kotlin.test.assertTrue
 class OverviewCanvasTest {
     private val home = OverviewTransform(Size(800f, 400f), Size(400f, 300f))
 
+    @Test fun invalidGestureSamplesLeaveTheLastValidTransformIntact() {
+        val center = home.viewport.center
+        val view = home.move(center, 2f, 6f, 30f)
+        for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            assertEquals(view, view.move(Offset(bad, 0f), 1f, 6f))
+            assertEquals(view, view.move(center, bad, 6f))
+            assertEquals(view, view.move(center, 1f, 6f, bad))
+            assertEquals(view, view.move(center, 1f, 6f, pan = Offset(0f, bad)))
+        }
+        assertEquals(view, view.move(Offset.Unspecified, 1f, 6f))
+        assertEquals(view, view.move(center, 0f, 6f))
+        assertEquals(view, view.move(center, 1f, Float.NaN))
+    }
+
     @Test fun fitCentersContentAndInvertsLetterboxing() {
         assertEquals(Offset(0f, 50f), home.toScreen(Offset.Zero))
         assertEquals(Offset(0f, -100f), home.toContent(Offset.Zero))

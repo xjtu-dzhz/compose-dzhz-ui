@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
+import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -126,6 +127,8 @@ private fun OverviewCanvasImpl(
     var wheelCount by remember { mutableIntStateOf(0) }
     var visible by remember(key, contentSize, maxZoom, allowEdgeCentering) { mutableStateOf(false) }
     val latestTap by rememberUpdatedState(onTap)
+    // 面板动画只更新视角，不重启正在等待第二次点按或处理拖动、捏合的协程。
+    val latestHome by rememberUpdatedState(home)
     LaunchedEffect(key, contentSize, maxZoom, allowEdgeCentering) {
         // 变换只触发重绘，避免每帧重组整个画布。
         snapshotFlow { Triple(view, dragging, wheelCount) }.collectLatest { (current, held, _) ->
@@ -157,12 +160,12 @@ private fun OverviewCanvasImpl(
                         wheelCount++
                     }
                 }
-                .pointerInput(key, home, maxZoom, viewportPadding) {
+                .pointerInput(key, contentSize, maxZoom, allowEdgeCentering) {
                     // 等待双击的间隙可能发生滚轮缩放，单击仍按按下时看到的画面命中。
                     var pressedView = view
                     detectTapGestures(
                         onPress = { pressedView = view },
-                        onDoubleTap = { view = if (view.isHome) home.move(it, 2.5f, maxZoom) else home },
+                        onDoubleTap = { view = if (view.isHome) latestHome.move(it, 2.5f, maxZoom) else latestHome },
                         onTap = {
                             val point = pressedView.toContent(it)
                             if (point.x in 0f..contentSize.width && point.y in 0f..contentSize.height) {
@@ -171,7 +174,7 @@ private fun OverviewCanvasImpl(
                         },
                     )
                 }
-                .pointerInput(key, home, maxZoom, viewportPadding) {
+                .pointerInput(key, contentSize, maxZoom, allowEdgeCentering) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         var zoomed = 1f
@@ -290,11 +293,13 @@ internal data class OverviewTransform(
     }
 
     fun move(center: Offset, factor: Float, maxZoom: Float, degrees: Float = 0f, pan: Offset = Offset.Zero): OverviewTransform {
-        if (viewport.isEmpty()) return this
+        if (viewport.isEmpty() || !center.isFinite || !pan.isFinite || !degrees.isFinite() ||
+            !factor.isFinite() || factor <= 0f || !maxZoom.isFinite() || maxZoom < 1f
+        ) return this
         val next = copy(zoom = (zoom * factor).coerceIn(1f, maxZoom), rotation = (rotation + degrees) % 360f)
         if (next.isHome) return next.copy(focus = content.center)
         val target = toContent(center) - (center + pan - viewport.center).rotated(-next.rotation) / next.scale
-        return next.constrainFocus(target)
+        return if (target.isFinite) next.constrainFocus(target) else this
     }
 
     private fun constrainFocus(target: Offset): OverviewTransform {

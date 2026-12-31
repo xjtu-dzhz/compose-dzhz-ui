@@ -18,6 +18,74 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OverviewViewportInputTest {
+    @Test fun panelResizeDoesNotCancelADragOrRestartTouchSlop() {
+        val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
+        var tapped: Offset? = null
+        InputScene.run(InputProfile.Touch, {
+            OverviewCanvas(Size(1000f, 1000f), padding.value, maxZoom = 2f, onTap = { tapped = it }) {}
+        }) {
+            val center = Offset(200f, 240f)
+            repeat(2) { touchDown(center); touchUp(center); advance(60) }
+            advance(400)
+            touchDown(center)
+            touchMove(Offset(240f, 240f))
+            // 底部面板连续变化。每次移动都小于触摸阈值，但整段拖动已被接管。
+            repeat(4) { frame ->
+                padding.value = PaddingValues(bottom = (280 - frame * 40).dp)
+                advance(32)
+                touchMove(Offset(250f + frame * 10f, 240f))
+            }
+            touchUp(Offset(280f, 240f))
+            advance(400)
+            click(Offset(280f, 320f))
+            assertEquals(Offset(500f, 500f), tapped)
+        }
+    }
+
+    @Test fun pinchContinuesWhenSidebarChangesWidth() {
+        val padding = mutableStateOf(PaddingValues(0.dp))
+        var tapped: Offset? = null
+        InputScene.run(InputProfile.Touch, {
+            OverviewCanvas(Size(1000f, 1000f), padding.value, onTap = { tapped = it }) {}
+        }) {
+            fun pinch(type: PointerEventType, half: Float, down: Boolean = true) {
+                fingers(type, Offset(200f - half, 400f) to down, Offset(200f + half, 400f) to down)
+            }
+            fingers(PointerEventType.Press, Offset(150f, 400f) to true)
+            pinch(PointerEventType.Press, 50f)
+            pinch(PointerEventType.Move, 80f)
+            padding.value = PaddingValues(end = 40.dp)
+            advance(64)
+            pinch(PointerEventType.Move, 100f)
+            pinch(PointerEventType.Release, 100f, false)
+            advance(400)
+            // 新宽度为 360，捏合的两段合计放大到 2 倍。
+            click(Offset(200f, 472f))
+            assertEquals(600f, assertNotNull(tapped).y, 0.01f)
+        }
+    }
+
+    @Test fun doubleTapAcrossPanelResizeUsesTheNewViewport() {
+        val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
+        var tapped: Offset? = null
+        InputScene.run(InputProfile.Touch, {
+            OverviewCanvas(Size(1000f, 1000f), padding.value, maxZoom = 2f, allowEdgeCentering = true, onTap = { tapped = it }) {}
+        }) {
+            val point = Offset(200f, 240f)
+            touchDown(point)
+            touchUp(point)
+            padding.value = PaddingValues(bottom = 160.dp)
+            advance(64)
+            touchDown(point)
+            touchUp(point)
+            advance(400)
+            assertNull(tapped)
+            assertNotNull(find("恢复全貌"))
+            click(Offset(240f, 280f))
+            assertEquals(Offset(550f, 350f), tapped)
+        }
+    }
+
     @Test fun overviewOutlineTracksTheVisibleHeight() {
         val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
         InputScene.run(InputProfile.Pointer, {
