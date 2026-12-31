@@ -117,7 +117,8 @@ class TextureRiveRenderer extends Renderer {
     if (this.closed) return
     this.closed = true
     const started = this.everStarted
-    if (this.hasCppObject) {
+    try {
+      if (!this.hasCppObject) return
       try { this.cppMarkDisposing() } catch (_) {}
       // @ohos/rive 1.0.4: destroySurface (also called by delete) queues a
       // SetSurface(empty) which can rebuild EGL on the just-released window.
@@ -126,8 +127,12 @@ class TextureRiveRenderer extends Renderer {
       this.isAttached = false
       try { this.stop() } catch (_) {}
       this.release()
+    } catch (_) {
+      // A failed release must not interrupt failure reporting or cleanup of other lanes.
+    } finally {
+      // Once started, only the worker can safely release the dependencies.
+      if (!started) this.disposeDependencies()
     }
-    if (!started) this.disposeDependencies()
   }
 
   protected disposeDependencies(): void {

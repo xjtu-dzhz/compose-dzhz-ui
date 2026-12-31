@@ -40,7 +40,7 @@ internal fun pixelRiveSource(open: suspend (RiveBinding) -> PixelPlayer): RiveSo
         val fail by rememberUpdatedState(onFailed)
         var size by remember { mutableStateOf(IntSize.Zero) }
         // 原生端复用像素缓冲区，只让绘制层失效。
-        var frame by remember { mutableStateOf<ImageBitmap?>(null, neverEqualPolicy()) }
+        var frame by remember(binding) { mutableStateOf<ImageBitmap?>(null, neverEqualPolicy()) }
         LaunchedEffect(binding) {
             var opened: PixelPlayer? = null
             try {
@@ -88,9 +88,10 @@ internal fun pixelRiveSource(open: suspend (RiveBinding) -> PixelPlayer): RiveSo
                 throw cancel
             } catch (_: Throwable) {
                 // 缺少桌面原生库会抛出 LinkageError。
-                frame = null
                 fail()
             } finally {
+                // 即使因换绑或卸载而取消，也要先断开 Canvas 对原生像素的引用。
+                frame = null
                 opened?.close()
             }
         }

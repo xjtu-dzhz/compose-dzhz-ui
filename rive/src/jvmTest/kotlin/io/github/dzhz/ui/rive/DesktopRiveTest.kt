@@ -4,7 +4,11 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.unit.IntSize
 import dev.muazkadan.rivecmp.native.ViewModelException
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,6 +52,33 @@ class DesktopRiveTest {
         } finally {
             player.close()
         }
+    }
+
+    @Test
+    fun concurrentOpensShareBytesWithinEachAssetAndLoadDifferentAssetsInParallel() = runBlocking<Unit> {
+        val path = cat()
+        val reads = AtomicInteger()
+        val bothLoading = CompletableDeferred<Unit>()
+        val assets = List(2) {
+            DesktopRiveAsset {
+                if (reads.incrementAndGet() == 2) bothLoading.complete(Unit)
+                bothLoading.await()
+                path.readBytes()
+            }
+        }
+        withTimeout(10_000) {
+            for (asset in assets) repeat(2) {
+                launch {
+                    val player = asset.open(binding())
+                    try {
+                        assertEquals(RiveProperty.NUMBER, player.schema["beat"])
+                    } finally {
+                        player.close()
+                    }
+                }
+            }
+        }
+        assertEquals(2, reads.get())
     }
 
     @Test

@@ -40,9 +40,12 @@ internal class DesktopRiveAsset(private val load: suspend () -> ByteArray) {
         var opened: File? = null
         try {
             withContext(Dispatchers.IO) {
-                RiveDesktop.init()
                 lock.withLock {
-                    val data = bytes ?: load()
+                    val data = bytes ?: run {
+                        // 0.7.0 通过同步 lazy 完成全局初始化。此锁只协调同一素材的首次读取。
+                        RiveDesktop.init()
+                        load()
+                    }
                     require(data.isNotEmpty()) { "Rive file is empty" }
                     opened = File(data, fileAssetLoader = null)
                     bytes = data

@@ -281,6 +281,29 @@ class RiveAnimationTest {
     }
 
     @Test
+    fun switchingPixelBindingWaitsForTheNewPlayersOwnFirstFrame() {
+        val current = mutableStateOf(binding)
+        val players = mutableListOf<Player>()
+        val source = pixelRiveSource { Player().also(players::add) }
+        var ready = 0
+        val scene = scene {
+            source.Render(current.value, true, Modifier.size(32.dp), { _, _ -> ready++ }, { error("failed") })
+        }
+        try {
+            scene.advance()
+            assertEquals(1, ready)
+            current.value = binding.copy(viewModelName = "Other")
+            scene.advance()
+            assertEquals(listOf(1, 0), players.map { it.closed })
+            assertEquals(2, ready)
+        } finally {
+            scene.close()
+            clock.scheduler.runCurrent()
+        }
+        assertEquals(listOf(1, 1), players.map { it.closed })
+    }
+
+    @Test
     fun pixelSourceWaitsForPlayableBoundsBeforeOpening() {
         val width = mutableStateOf(0.dp)
         val playing = mutableStateOf(true)

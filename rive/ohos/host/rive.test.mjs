@@ -155,6 +155,7 @@ function harness(options = {}) {
       this.hasCppObject = false
       calls.push('renderer:release')
       if (this.everStarted) Promise.resolve().then(() => this.disposeDependencies())
+      if (options.releaseThrows) throw new Error('failed to release renderer')
     }
   }
 
@@ -540,6 +541,29 @@ test('only local rawfile .riv paths reach the loader', async () => {
     await flush()
     assert.deepEqual(events, [{ token: -7, event: 81, value: '' }])
     assert.deepEqual(h.calls, [])
+  }
+})
+
+test('release errors preserve startup failure reporting and worker ownership of dependencies', async () => {
+  for (const started of [false, true]) {
+    const h = harness({ startThrows: !started, releaseThrows: true })
+    const { attach, surfaces, events } = h.host()
+    attach()
+    await flush()
+    surfaces.destroy()
+    if (started) {
+      assert.deepEqual(events, [])
+      assert.ok(!h.calls.includes('renderer:sharedSurfaceReleased'))
+      assert.ok(!h.calls.includes('release:FakeFile'))
+      await flush()
+    } else {
+      assert.deepEqual(events, [{ token: -7, event: 81, value: '' }])
+    }
+    assert.equal(h.calls.filter(c => c === 'renderer:release').length, 1)
+    assert.deepEqual(h.calls.slice(-6), [
+      'renderer:sharedSurfaceReleased', 'release:FakeStateMachine', 'release:FakeViewModelInstance',
+      'release:FakeViewModel', 'release:FakeArtboard', 'release:FakeFile',
+    ])
   }
 })
 

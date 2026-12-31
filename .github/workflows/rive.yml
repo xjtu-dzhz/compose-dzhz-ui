@@ -1,6 +1,14 @@
 name: Rive
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "ui/**"
+      - "rive/**"
+      - "gradle/libs.versions.toml"
+      - "kotlin-js-store/wasm/yarn.lock"
+      - ".github/workflows/rive.yml"
   pull_request:
     branches: [main]
     paths:
