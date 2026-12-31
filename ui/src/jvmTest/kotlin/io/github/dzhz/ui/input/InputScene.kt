@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import io.github.dzhz.ui.theme.DzhzTheme
+import java.lang.reflect.InvocationTargetException
+import javax.swing.SwingUtilities
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -171,18 +173,26 @@ internal class InputScene private constructor(
     }
 
     companion object {
-        fun run(profile: InputProfile, content: @Composable () -> Unit, block: InputScene.() -> Unit) {
+        fun run(profile: InputProfile, content: @Composable () -> Unit, block: InputScene.() -> Unit) = onEdt {
             val clock = StandardTestDispatcher()
             val scene = ImageComposeScene(400, 800, Density(1f), coroutineContext = clock) {
                 DzhzTheme(dark = false, inputProfile = profile, content = content)
             }
-            try {
+            AutoCloseable { scene.close() }.use {
                 InputScene(scene, clock).apply {
                     advance(100)
                     block()
                 }
-            } finally {
-                scene.close()
+            }
+        }
+
+        // 场景与 Compose 的延迟布局回调共用 EDT，避免关闭时并发修改 RectList。
+        private fun onEdt(action: () -> Unit) {
+            if (SwingUtilities.isEventDispatchThread()) return action()
+            try {
+                SwingUtilities.invokeAndWait(action)
+            } catch (error: InvocationTargetException) {
+                throw error.cause ?: error
             }
         }
     }
