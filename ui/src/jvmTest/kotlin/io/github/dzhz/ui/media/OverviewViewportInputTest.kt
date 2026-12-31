@@ -21,6 +21,38 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OverviewViewportInputTest {
+    @Test fun doubleTapResetUsesTheViewportMeasuredInTheReleaseFrame() = checkResetOnResize(thumbnail = false)
+
+    @Test fun thumbnailResetUsesTheViewportMeasuredInTheReleaseFrame() = checkResetOnResize(thumbnail = true)
+
+    private fun checkResetOnResize(thumbnail: Boolean) {
+        val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
+        var tapped: Offset? = null
+        InputScene.run(InputProfile.Touch, {
+            OverviewCanvas(Size(1000f, 1000f), padding.value, onTap = { tapped = it }) {}
+        }) {
+            val center = Offset(200f, 240f)
+            repeat(2) { touchDown(center); touchUp(center); advance(64) }
+            advance(400)
+            val reset = assertNotNull(findNode("恢复全貌"))
+            val target = if (thumbnail) reset.boundsInRoot.center else center
+            if (!thumbnail) {
+                touchDown(center)
+                touchUp(center)
+                advance(64)
+            }
+            touchDown(target)
+            padding.value = PaddingValues(bottom = 160.dp)
+            // 布局已从 400 × 480 改成 400 × 640，下一帧重组前就松手。
+            frame()
+            touchUp(target)
+            advance(400)
+            assertNull(find("恢复全貌"))
+            click(Offset(200f, 320f))
+            assertEquals(Offset(500f, 500f), tapped)
+        }
+    }
+
     @Test fun rtlInsetsFollowDirectionWhileOverviewStaysAtTheVisibleTopLeft() {
         val taps = mutableListOf<Offset>()
         InputScene.run(InputProfile.Pointer, {

@@ -120,17 +120,14 @@ private fun OverviewCanvasImpl(
     require(contentSize.width.isFinite() && contentSize.height.isFinite() && !contentSize.isEmpty())
     require(maxZoom.isFinite() && maxZoom >= 1f)
     var viewport by remember { mutableStateOf(Size.Zero) }
-    val home = remember(contentSize, viewport, allowEdgeCentering) {
-        OverviewTransform(contentSize, viewport, allowEdgeCentering = allowEdgeCentering)
+    var view by remember(key, contentSize, maxZoom, allowEdgeCentering) {
+        mutableStateOf(OverviewTransform(contentSize, viewport, allowEdgeCentering = allowEdgeCentering))
     }
-    var view by remember(key, contentSize, maxZoom, allowEdgeCentering) { mutableStateOf(home) }
     // 面板连续移动时不能反复重建缩略图的淡入和计时。
     var dragging by remember { mutableStateOf(false) }
     var wheelCount by remember { mutableIntStateOf(0) }
     var visible by remember(key, contentSize, maxZoom, allowEdgeCentering) { mutableStateOf(false) }
     val latestTap by rememberUpdatedState(onTap)
-    // 面板动画只更新视角，不重启正在等待第二次点按或处理拖动、捏合的协程。
-    val latestHome by rememberUpdatedState(home)
     LaunchedEffect(key, contentSize, maxZoom, allowEdgeCentering) {
         // 变换只触发重绘，避免每帧重组整个画布。
         snapshotFlow { Triple(view, dragging, wheelCount) }.collectLatest { (current, held, _) ->
@@ -177,8 +174,10 @@ private fun OverviewCanvasImpl(
                         },
                         onDoubleTap = {
                             firstTap = null
-                            val current = latestHome
-                            view = if (view.isHome) current.move(current.toScreen(pressedPoint), 2.5f, maxZoom) else current
+                            val current = view
+                            view = if (current.isHome) {
+                                current.move(current.toScreen(pressedPoint), 2.5f, maxZoom)
+                            } else current.reset()
                         },
                         onTap = {
                             val point = firstTap ?: return@detectTapGestures
@@ -249,7 +248,7 @@ private fun OverviewCanvasImpl(
                 Modifier.size(120.dp, height.dp).clip(shape).background(colors.card)
                     .border(1.dp, colors.outline, shape)
                     .semantics { contentDescription = resetLabel }
-                    .clickable { view = home },
+                    .clickable { view = view.reset() },
             ) {
                 if (size.isEmpty()) return@Canvas
                 val mini = OverviewTransform(contentSize, size)
@@ -309,6 +308,9 @@ internal data class OverviewTransform(
 
     fun toContent(point: Offset) = if (viewport.isEmpty()) focus else focus + (point - viewport.center).rotated(-rotation) / scale
     fun toScreen(point: Offset) = viewport.center + (point - focus).rotated(rotation) * scale
+
+    // 布局更新视口后，重组前就可能松手。复位沿用绘制正在使用的视口。
+    fun reset() = OverviewTransform(content, viewport, allowEdgeCentering = allowEdgeCentering)
 
     fun resized(size: Size): OverviewTransform {
         if (size.isEmpty()) return this
