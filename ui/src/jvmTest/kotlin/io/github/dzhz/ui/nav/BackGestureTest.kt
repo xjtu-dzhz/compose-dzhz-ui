@@ -16,6 +16,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.backhandler.PredictiveBackHandler
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -152,6 +153,31 @@ class BackGestureTest {
             assertEquals(false to 2, inner to stack.size, "先退页内那一级")
             swipe()
             assertEquals(1, stack.size, "再退整页")
+        } finally {
+            scene.close()
+        }
+    }
+
+    /** 从屏幕中间起手，滑到边上也要拉满，和从边缘拉的系统手势一样。 */
+    @Test fun swipeFromTheMiddleStillReachesTheEnd() {
+        val dispatcher = NavigationEventDispatcher()
+        val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }
+        var progress = 0f
+        val scene = ImageComposeScene(400, 800, Density(1f)) {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                PredictiveBackHandler { events -> events.collect { progress = it.progress } }
+                Box(Modifier.fillMaxSize().swipeBack { true })
+            }
+        }
+        val stage = Stage(scene, DirectNavigationEventInput().also(dispatcher::addInput)) { 1 }
+        fun touch(type: PointerEventType, x: Float) =
+            scene.sendPointerEvent(type, Offset(x, 400f), timeMillis = stage.nowMillis, type = PointerType.Touch)
+        try {
+            repeat(5) { stage.frame() }
+            touch(PointerEventType.Press, 200f)
+            for (x in listOf(225, 250, 275, 300, 325, 350, 375, 399)) { touch(PointerEventType.Move, x.toFloat()); stage.frame() }
+            assertTrue(progress > 0.95f, "滑到边上只有 $progress")
+            touch(PointerEventType.Release, 399f)
         } finally {
             scene.close()
         }

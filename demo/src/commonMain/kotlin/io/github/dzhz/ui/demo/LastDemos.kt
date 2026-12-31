@@ -263,6 +263,9 @@ private fun StationLineDemo() = DemoColumn {
         )
     }
     AppSlider(at, { at = it }, Modifier.fillMaxWidth(), valueRange = 0f..3f)
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(18.dp)) {
+        StationLine(listOf(Station(tr("东门", "East gate"), "8:00"), Station(tr("湖边", "Lakeside"), "8:20"), Station(tr("山脚", "Foothill"), "8:45")))
+    }
 }
 
 @Composable

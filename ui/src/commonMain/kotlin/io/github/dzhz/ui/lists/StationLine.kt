@@ -36,13 +36,16 @@ class Station(val name: String, val time: String = "", val note: String = "")
 /**
  * 竖着的一串站点：左边一条粗圆的软轨道，走过的那段灌上颜色，每站是轨道里的一颗白点。
  *
+ * 不知道走到哪儿的（时刻表、步骤说明）不给 [at]：画成一条细线串着的圆点，不留等着灌满的轨道。
+ *
  * @param at 走到哪儿了，2.5 是第三站和第四站正中间；负数是还没出发，整条都是淡的
+ * @param color 走过那段的颜色；不给 [at] 时是线和圆点的颜色
  */
 @Composable
-fun StationLine(stations: List<Station>, modifier: Modifier = Modifier, at: Float = -1f, color: Color = DzhzTheme.colors.accent) {
+fun StationLine(stations: List<Station>, modifier: Modifier = Modifier, at: Float? = null, color: Color = DzhzTheme.colors.accent) {
     val scheme = DzhzTheme.colors
     val centers = remember(stations) { FloatArray(stations.size) }
-    val reach = animateFloatAsState(at.coerceIn(-1f, (stations.size - 1).toFloat()), spring(1f, 60f, 0.001f))
+    val reach = animateFloatAsState((at ?: -1f).coerceIn(-1f, (stations.size - 1).toFloat()), spring(1f, 60f, 0.001f))
     val rest = LayerColors.button
     Column(
         modifier.fillMaxWidth().drawBehind {
@@ -52,6 +55,14 @@ fun StationLine(stations: List<Station>, modifier: Modifier = Modifier, at: Floa
             // 对着名字那一行的正中，不是整站的正中
             fun y(i: Int) = centers[i.coerceIn(stations.indices)] + 9.dp.toPx() + 11.sp.toPx()
             val x = r
+            if (at == null) {
+                drawLine(color.copy(alpha = 0.3f), Offset(x, y(0)), Offset(x, y(stations.lastIndex)), 2.5.dp.toPx())
+                stations.indices.forEach { i ->
+                    val end = i == 0 || i == stations.lastIndex
+                    drawCircle(color, (if (end) 5.dp else 3.5.dp).toPx(), Offset(x, y(i)))
+                }
+                return@drawBehind
+            }
             drawRoundRect(rest, Offset(0f, y(0) - r), Size(wide, y(stations.lastIndex) - y(0) + wide), CornerRadius(r))
             val now = reach.value
             if (now >= 0f) {
@@ -67,7 +78,7 @@ fun StationLine(stations: List<Station>, modifier: Modifier = Modifier, at: Floa
         },
     ) {
         stations.forEachIndexed { i, station ->
-            val past = at >= 0f && i < at - 0.5f
+            val past = at != null && at >= 0f && i < at - 0.5f
             Row(
                 Modifier.fillMaxWidth().onPlaced { centers[i] = it.positionInParent().y }.padding(start = 32.dp).padding(vertical = 9.dp),
                 Arrangement.spacedBy(12.dp),
