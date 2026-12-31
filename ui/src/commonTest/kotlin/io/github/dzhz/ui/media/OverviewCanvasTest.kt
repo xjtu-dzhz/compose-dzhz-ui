@@ -39,4 +39,40 @@ class OverviewCanvasTest {
             assertTrue(corner.x in -0.001f..400.001f && corner.y in -0.001f..300.001f)
         }
     }
+
+    @Test fun edgeCenteringKeepsRotatedContentInViewAndRestoresItsFocus() {
+        val full = OverviewTransform(Size(1000f, 1000f), Size(400f, 480f), allowEdgeCentering = true)
+        val center = full.viewport.center
+        val marker = Offset(50f, 950f)
+        for (angle in listOf(0f, 35f, 90f, -125f)) {
+            val zoomed = full.move(center, 2f, 6f, angle)
+            val moved = zoomed.move(center, 1f, 6f, pan = center - zoomed.toScreen(marker))
+            assertTrue((moved.toContent(center) - marker).getDistance() < 0.001f)
+            val wide = moved.resized(Size.Zero).resized(Size(560f, 400f))
+            assertEquals(angle, wide.rotation)
+            assertEquals(2f, wide.zoom)
+            assertTrue((wide.toScreen(marker) - wide.viewport.center).getDistance() < 0.001f)
+            val point = wide.viewport.center + Offset(12f, 10f)
+            val closer = wide.move(point, 1.5f, 6f)
+            assertTrue((closer.toContent(point) - wide.toContent(point)).getDistance() < 0.001f)
+            val limit = moved.move(center, 1f, 6f, pan = (center - moved.toScreen(Offset(0f, 1000f))) * 10f)
+            assertEquals(Offset(0f, 1000f), limit.toContent(center))
+            assertEquals(full, limit.move(center, 0.5f, 6f, -angle))
+        }
+    }
+
+    @Test fun resizeWithoutExtraSpaceReappliesTheOriginalPanLimits() {
+        val zoomed = home.move(home.viewport.center, 2f, 6f, pan = Offset(800f, -400f))
+        assertEquals(Offset(200f, 250f), zoomed.focus)
+        val resized = zoomed.resized(Size(800f, 300f))
+        assertEquals(2f, resized.zoom)
+        assertEquals(Offset(800f / 3f, 250f), resized.focus)
+    }
+
+    @Test fun initiallyCoveredViewportHasNoInvalidCoordinates() {
+        val covered = OverviewTransform(home.content, Size.Zero)
+        assertEquals(home.content.center, covered.toContent(Offset.Zero))
+        assertEquals(covered, covered.move(Offset.Zero, 2f, 6f))
+        assertEquals(home, covered.resized(home.viewport))
+    }
 }
