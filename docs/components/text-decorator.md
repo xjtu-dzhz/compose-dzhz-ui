@@ -34,7 +34,7 @@ CompositionLocalProvider(LocalTextDecorator provides decorator) {
 
 ## 只装饰句中的词
 
-演示里的 [DraftTerms](https://github.com/xjtu-dzhz/compose-dzhz-ui/blob/main/demo/src/commonMain/kotlin/io/github/dzhz/ui/demo/DraftTerms.kt) 把「先去[?湖畔花园?]，再到[?旧城集市?]」里的两处地点标为待定。拖动滑杆可看换行，勾选「只显示一行」可看省略。
+演示里的 [DraftTerms](https://github.com/xjtu-dzhz/compose-dzhz-ui/blob/main/demo/src/commonMain/kotlin/io/github/dzhz/ui/demo/DraftTerms.kt) 把「周六先去[?湖畔花园?]，再到[?旧城集市?]。」里的两处地点标为待定。拖动滑杆可看换行，勾选「只显示一行」可看省略。
 
 - 解析标记时，按原文片段追加到 `AnnotatedString`，保留样式和链接。记录每个地点在新文字中的起止位置。
 - 用 `inlineContent` 给角标留位，让它参与排版。装饰性的问号不设朗读标签，标记符也不进入朗读文字。待定状态另用正文说明。

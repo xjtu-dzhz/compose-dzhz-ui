@@ -101,13 +101,61 @@ class TextDecoratorDemoTest {
         for (y in 0 until ink.height) for (x in 0 until ink.width) assertEquals(plain[x, y], ink[x, y])
     }
 
+    @Test fun bothEndDotsKeepTheirRoundCaps() {
+        // 放大至 4 倍密度，1.25 dp 的笔画至少应覆盖 5 列像素。
+        for (word in listOf("Old", "Old Town Market")) {
+            val (_, columns) = dottedColumns("[?$word?]", width = 320, density = 4f)
+            assertTrue(columns.dropWhile { !it }.takeWhile { it }.size >= 5)
+            assertTrue(columns.dropLastWhile { !it }.takeLastWhile { it }.size >= 5)
+        }
+    }
+
+    @Test fun truncatedWordAndMissingBadgeKeepDotsOffTheEllipsis() {
+        for ((word, prefix) in listOf("OldTownMarket" to "OldTown", "Park" to "Park")) {
+            val source = "[?$word?] today is a wonderful day"
+            // 按当前字体量出只容得下半个词或整个词、容不下角标的宽度。
+            val width = render("$prefix…", width = 480).first.getLineRight(0).toInt() + 3
+            val (layout, columns) = dottedColumns(source, width)
+            val end = layout.getLineEnd(0, visibleEnd = true)
+            assertTrue(layout.isLineEllipsized(0))
+            assertNull(layout.placeholderRects.single())
+            assertEquals(prefix.length, end)
+            // 同一行不省略时，可见词段的末尾不含省略号。
+            val full = render(source, width = 480).first
+            val right = full.getPathForRange(0, end).getBounds().right
+            val last = columns.indexOfLast { it }
+            assertTrue(last.toFloat() in (right - 6f)..right, "$word ends at $right but the last dot is at $last")
+        }
+    }
+
+    @Test fun ellipsisLeavesTheFirstTermIntactWhenTheSecondDisappears() {
+        val (layout, columns) = dottedColumns("[?Park?] before our next walk to [?Lake?]")
+        assertTrue(layout.isLineEllipsized(0))
+        val badge = assertNotNull(layout.placeholderRects.first())
+        assertNull(layout.placeholderRects[1])
+        assertTrue(layout.getLineEnd(0, visibleEnd = true) <= layout.layoutInput.text.text.indexOf("Lake"))
+        assertTrue(columns.indexOfLast { it }.toFloat() in 0f..badge.left)
+    }
+
+    private fun dottedColumns(source: String, width: Int = 130, density: Float = 1f): Pair<TextLayoutResult, List<Boolean>> {
+        val (layout, ink) = render(source, lines = 1, width = width, density = density)
+        val plain = render(source, lines = 1, dots = false, width = width, density = density).second
+        return layout to List(ink.width) { x -> (0 until ink.height).any { y -> ink[x, y] != plain[x, y] } }
+    }
+
     // 只去掉 drawOverlay，对照相同文字、相同角标、相同换行下的实际像素。
-    private fun render(source: String, lines: Int = Int.MAX_VALUE, dots: Boolean = true): Pair<TextLayoutResult, PixelMap> {
+    private fun render(
+        source: String,
+        lines: Int = Int.MAX_VALUE,
+        dots: Boolean = true,
+        width: Int = 130,
+        density: Float = 1f,
+    ): Pair<TextLayoutResult, PixelMap> {
         val decorator = if (dots) DraftTerms else object : TextDecorator {
             override fun decorate(text: String) = DraftTerms.decorate(text)?.copy(drawOverlay = null)
         }
         lateinit var layout: TextLayoutResult
-        val scene = ImageComposeScene(130, 240, Density(1f)) {
+        val scene = ImageComposeScene((width * density).toInt(), 240, Density(density)) {
             CompositionLocalProvider(LocalTextDecorator provides decorator) {
                 Text(source, fontSize = 24.sp, lineHeight = 36.sp, maxLines = lines,
                     overflow = TextOverflow.Ellipsis, onTextLayout = { layout = it })

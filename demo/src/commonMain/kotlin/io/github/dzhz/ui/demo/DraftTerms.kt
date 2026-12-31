@@ -67,9 +67,18 @@ internal object DraftTerms : TextDecorator {
                         // 双向文字的同一段在视觉上可能不连续，按选区裁切，避免划到相邻文字。
                         val path = layout.getPathForRange(start, end)
                         val bounds = path.getBounds()
-                        val y = minOf(layout.getLineBaseline(line) + 2.dp.toPx(), bounds.bottom - stroke / 2)
+                        // Skia 可能把省略号并入最后一个可见字符的选区，按可见行边界收紧。
+                        val left = maxOf(bounds.left, layout.getLineLeft(line))
+                        val right = minOf(bounds.right, layout.getLineRight(line))
+                        if (right <= left) continue
+                        val radius = minOf(stroke, right - left) / 2
+                        val y = minOf(layout.getLineBaseline(line) + 2.dp.toPx(), bounds.bottom - radius)
                         clipPath(path) {
-                            drawLine(color, Offset(bounds.left, y), Offset(bounds.right, y), stroke, StrokeCap.Round, dots)
+                            if (right - left <= stroke) {
+                                drawCircle(color, radius, Offset(left + radius, y))
+                            } else {
+                                drawLine(color, Offset(left + radius, y), Offset(right - radius, y), stroke, StrokeCap.Round, dots)
+                            }
                         }
                     }
                 }
