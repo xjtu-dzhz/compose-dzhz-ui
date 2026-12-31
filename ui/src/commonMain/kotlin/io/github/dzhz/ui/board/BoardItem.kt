@@ -157,7 +157,7 @@ private fun Modifier.tileOpen(
             interactionSource = press,
             indication = null,
             onClick = {
-                // 上一张卡还在飞：不接第二次点击。返回快落位时可以接，见 ExpandOrigins.busy
+                // 上一张卡还在飞：不接第二次点击。返回的页面看不见以后可以接，见 ExpandOrigins.busy
                 if (!ExpandOrigins.busy) openWhilePressed {
                     // 回弹途中再点，深度可能还在 0 以下
                     val depth = pressDepth().coerceAtLeast(0f)

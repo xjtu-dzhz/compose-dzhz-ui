@@ -29,9 +29,12 @@ object CardZoom {
     fun fillAlpha(grown: Float, popping: Boolean = false): Float =
         if (popping) smooth(grown / 0.01f) else smooth(grown / 0.05f)
 
+    /** 返回时窗口缩到这么小，页面这一层就完全看不见了。 */
+    const val PAGE_GONE = 0.01f
+
     /** 页面这一层的透明度：底色铺满之后才垫到下面，之前不能从透明的卡面里透出来。 */
     fun pageAlpha(grown: Float, popping: Boolean = false): Float =
-        if (popping) smooth((grown - 0.01f) / 0.03f) else smooth((grown - 0.05f) / 0.04f)
+        if (popping) smooth((grown - PAGE_GONE) / 0.03f) else smooth((grown - 0.05f) / 0.04f)
 
     /** 卡面（连同它的底色）盖在页面上的透明度。 */
     fun veilAlpha(grown: Float, popping: Boolean = false): Float =

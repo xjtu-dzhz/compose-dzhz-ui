@@ -72,6 +72,21 @@ class ExpandInterruptTest {
     }
 
     @Test
+    fun pageBelowStaysPutUntilTheNextCardDrawsItsFirstFrame() {
+        val origin = openDetailFromCard()
+        ExpandOrigins.atRest(origin)
+        reportPop(origin, 0.3f)
+
+        // 返回快落位时点开下一张：上一次转场已收掉，新的还没登记，导航库的进度停在半路
+        openDetailFromCard()
+        assertEquals(0f, Recede.behind(0.3f))
+
+        // 不是从卡片打开的页没有自己的转场，底页仍按导航库的进度退
+        ExpandOrigins.onPush(TestPage.Settings, aboveRoot = false)
+        assertEquals(0.3f, Recede.behind(0.3f))
+    }
+
+    @Test
     fun switchingTabEndsTheCollapseInFlight() {
         val origin = openDetailFromCard()
         reportPop(origin, 0.3f)

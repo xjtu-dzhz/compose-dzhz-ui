@@ -284,6 +284,13 @@ class BoardExpandTest {
         error("返回途中没有走到要点的那一刻")
     }
 
+    /** 页面刚缩到看不见就点：导航时钟还没走完，退场页也还没撤。 */
+    private fun InputScene.tapAsItLands(at: Offset) {
+        val returning = returnUntil { it.landed }
+        assertTrue(returning.progress > 0.1f, "导航时钟只剩 ${returning.progress}")
+        tap(at)
+    }
+
     private fun InputScene.opensAndSettles(page: TestPage, opens: List<TestPage>) {
         assertEquals(listOf(TestPage.Library, page), opens)
         advance(1000)
@@ -292,17 +299,12 @@ class BoardExpandTest {
     }
 
     @Test fun neighbourOpensWhileTheReturningCardIsLanding() = returningFromLeft { opens ->
-        val returning = returnUntil { it.away < 1f }
-        touchDown(RightTile)
-        assertTrue(ExpandOrigins.contentTransition.value === returning && !returning.ending, "应在上一张卡停稳之前点")
-        touchUp(RightTile)
+        tapAsItLands(RightTile)
         opensAndSettles(TestPage.Settings, opens)
     }
 
     @Test fun theSameCardReopensWhileItIsLanding() = returningFromLeft { opens ->
-        val returning = returnUntil { it.away < 1f && CardZoom.pageAlpha(it.grown, popping = true) == 0f }
-        assertTrue(returning.progress > 0.05f, "应在导航时钟走完、退场页撤掉之前点，实际 ${returning.progress}")
-        tap(LeftTile)
+        tapAsItLands(LeftTile)
         opensAndSettles(TestPage.Library, opens)
         // 重新打开的页要能看见、能点
         val before = detailClicks
@@ -310,9 +312,9 @@ class BoardExpandTest {
         assertEquals(before + 1, detailClicks)
     }
 
-    @Test fun aTapEarlyInTheReturnDoesNotReachTheBoard() = returningFromLeft { opens ->
+    @Test fun aTapEarlyInTheReturnDoesNotOpenAnotherCard() = returningFromLeft { opens ->
         val returning = returnUntil { it.window.right < 290f }
-        assertTrue(returning.away >= 1f)
+        assertTrue(!returning.landed)
         tap(RightTile)
         advance(1000)
         assertEquals(listOf<TestPage>(TestPage.Library), opens)
