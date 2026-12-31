@@ -57,6 +57,25 @@ class ColorFieldTest {
         }
     }
 
+    /** 六位色值打到三位时正好像 `#RGB`，这时换了颜色，停在半路点确定就会存进一个没选过的颜色。三位的等输入完成才认。 */
+    @Test fun shortHexWaitsUntilTypingEnds() {
+        val before = Color(0xFF3482FF)
+        var color by mutableStateOf(before)
+        InputScene.run(InputProfile.Touch, { ColorField(color, { color = it }, Modifier.fillMaxWidth()) }) {
+            type("#15A")
+            assertEquals(before, color)
+            type("#15A3F")
+            assertEquals(before, color)
+            imeDone()
+            assertEquals(before, color)
+            assertEquals("#3482FF", fieldText)
+            type("#abc")
+            imeDone()
+            assertEquals(Color(0xFFAABBCC), color)
+            assertEquals("#AABBCC", fieldText)
+        }
+    }
+
     /** 正在打字时外面换了颜色（切到另一档、点了恢复默认），框里跟着换。 */
     @Test fun colorFromOutsideReplacesUnfinishedHex() {
         var color by mutableStateOf(Color(0xFF3482FF))

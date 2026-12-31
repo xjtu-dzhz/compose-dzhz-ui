@@ -65,7 +65,8 @@ import io.github.dzhz.ui.theme.Corners
  * 取色：最上面是色值，可以直接改；方块里横着调鲜艳、竖着调明暗，下面一条选色相，再下面是常用色。
  * 没有透明度：颜色只用来画色块、图标和主题色，存的时候不带透明度，给了反而对不上。
  *
- * 色值认 `#RRGGBB`、`RRGGBB`、`#RGB`。输到一半还认不出时颜色不变，离开输入框就写回现在的色值。
+ * 色值认 `#RRGGBB`、`RRGGBB`、`#RGB`。填满六位当场换；三位的要等按完成或离开输入框才换，
+ * 因为六位打到一半也正好是三位。认不出时颜色不变，离开输入框就写回现在的色值。
  *
  * @param swatches 常用色，给空的就不显示
  * @param hex 要不要色值那一格；页面上已经显示着这个颜色时可以不要
@@ -112,15 +113,22 @@ private fun HexField(state: HsvState, label: String, changed: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val focus = LocalFocusManager.current
-    LaunchedEffect(focused) { if (!focused) state.typed = null }
+    fun take(text: String) {
+        val to = colorOf(text) ?: return
+        if (to == state.color) return
+        state.set(to)
+        changed()
+    }
+    LaunchedEffect(focused) {
+        if (focused) return@LaunchedEffect
+        state.typed?.let(::take)
+        state.typed = null
+    }
     TextField(
         state.typed ?: hexOf(state.color),
         { text ->
-            val to = colorOf(text)
-            if (to != null && to != state.color) {
-                state.set(to)
-                changed()
-            }
+            // 三位的先不认：可能是六位还没打完
+            if (text.trim().removePrefix("#").length > SHORT_HEX) take(text)
             state.typed = text
         },
         Modifier.fillMaxWidth(), label = label, singleLine = true, interactionSource = source,
@@ -129,6 +137,9 @@ private fun HexField(state: HsvState, label: String, changed: () -> Unit) {
         leadingIcon = { Box(Modifier.padding(start = 16.dp, end = 12.dp).size(26.dp).clip(CircleShape).background(state.color)) },
     )
 }
+
+/** `#RGB` 的位数。 */
+private const val SHORT_HEX = 3
 
 /** 取色用的色相、鲜艳、明暗。拖的时候以它为准；外面塞进来新颜色才跟过去——灰阶没有色相，跟着回声走会把色相拍成 0。 */
 @Stable

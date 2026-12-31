@@ -22,7 +22,7 @@ ColorField(color, { color = it }, Modifier.fillMaxWidth())
 
 ## 填色值
 
-认 `#RRGGBB`、`RRGGBB` 和 `#RGB`。输入到一半、还认不出时，颜色保持不变，也不会调用 `onColorChanged`；离开输入框后写回当前的色值。因此 `color` 始终是有效的颜色，外面不用再检查。
+认 `#RRGGBB`、`RRGGBB` 和 `#RGB`。填满六位时立即生效；三位的在按下完成键或离开输入框后生效，因为六位色值输入到一半也正好是三位。输入到一半、还认不出时，颜色保持不变，也不会调用 `onColorChanged`；离开输入框后写回当前的色值。因此 `color` 始终是有效的颜色，外面不用再检查。
 
 `label` 是这一格的标题。页面上已经显示着这个颜色时，给 `hex = false` 去掉这一格。
 
