@@ -8,7 +8,7 @@ order: 3
 
 屏幕中间的小对话框，用来问一个是或否的问题，或者填一两项。看内容、挑选项、填长表单用[底部面板](/components/round-sheet)。
 
-<Demo id="round-dialog" :height="600" />
+<Demo id="round-dialog" :height="680" />
 
 ## 用法
 

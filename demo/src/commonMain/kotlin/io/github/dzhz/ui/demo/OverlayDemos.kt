@@ -1,5 +1,7 @@
 package io.github.dzhz.ui.demo
 
+import io.github.dzhz.ui.lists.MessageRow
+import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -175,13 +177,24 @@ private fun RoundDialogDemo() = OverlayStage {
     var leaving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var deleted by remember { mutableIntStateOf(0) }
+    var reading by remember { mutableStateOf(false) }
+    val mail = rememberElementAnchor()
     val deleteText = tr("删除相册", "Delete album")
+    // 行里是短标题，对话框里是全文：都有的字各自飞过去，多出来的淡入
+    MessageRow(
+        tr("观鲸团集合时间", "Whale watching meeting time"), tr("行程", "Trips"), tr("刚刚", "Now"), SoftIcons.Mail, Brights.Blue, { reading = true },
+        Modifier.morphSource(mail, cornerRadius = 21.dp, smoothCorners = true), anchor = mail,
+    )
     PillButton(tr("退出编辑", "Leave editor"), { leaving = true }, Modifier.fillMaxWidth())
 
     PillButton(deleteText, { deleting = true }, Modifier.fillMaxWidth(), danger = true, tonal = true)
     AppIconButton({ deleting = true }) { Icon(SoftIcons.Trash.outline, deleteText, Modifier.size(24.dp), tint = DzhzTheme.colors.danger) }
     OverlayNote(if (deleted == 0) tr("点哪颗，对话框就从哪颗长出来", "Each dialog grows out of the button you tap") else tr("删除过 $deleted 次", "Deleted $deleted times"))
 
+    RoundDialog(
+        reading, { reading = false }, tr("关于公布周末观鲸团集合时间的通知", "Notice: Whale watching meeting time this weekend"),
+        tr("周六早上 9:40，3 号码头。", "Saturday 9:40, pier 3."), anchor = mail,
+    ) { DialogButtons(tr("知道了", "Got it"), { reading = false }) }
     RoundDialog(leaving, { leaving = false }, tr("保存修改吗", "Save changes?"), tr("这篇日记还没有保存。", "This journal entry has not been saved.")) {
         DialogButtons(tr("保存", "Save"), { leaving = false }, cancel = tr("不保存", "Discard"), onCancel = { leaving = false })
     }

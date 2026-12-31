@@ -8,7 +8,7 @@ order: 3
 
 A small dialog in the middle of the screen for a yes-or-no question or one or two fields. For reading, picking options or longer forms, use a [bottom sheet](/en/components/round-sheet).
 
-<Demo id="round-dialog" :height="600" />
+<Demo id="round-dialog" :height="680" />
 
 ## Usage
 

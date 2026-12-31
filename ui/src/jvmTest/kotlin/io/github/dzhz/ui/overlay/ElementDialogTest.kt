@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -59,6 +60,33 @@ class ElementDialogTest {
         assertNull(find("内容"))
         assertEquals(1f, anchor.presence)
         assertEquals(1, closed)
+    }
+
+    /** 行里是截断的短标题、对话框里是全文：逐段飞的每一帧都画得出来，来回都收得干净。 */
+    @Test fun aShortTitleGrowsIntoTheFullOne() {
+        show = false
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                Box(Modifier.offset(20.dp, 60.dp).morphSource(anchor, cornerRadius = 18.dp).size(150.dp, 48.dp).background(Color.Red)) {
+                    val shared = rememberMorphSharedText(anchor)
+                    Text("数学分析、高等数学、数学物理方程串讲安排", shared.modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, onTextLayout = shared.onTextLayout)
+                }
+                RoundDialog(show, { show = false }, "关于公布2026-2027学年第一学期数学分析、高等数学、数学物理方程串讲安排的通知", anchor = anchor) { Text("内容") }
+            }
+        }) {
+            advance(200)
+            repeat(2) {
+                show = true
+                repeat(60) { frame() }
+                advance(1200)
+                assertNotNull(find("内容"))
+                show = false
+                repeat(60) { frame() }
+                advance(1200)
+                assertNull(find("内容"))
+                assertEquals(1f, anchor.presence)
+            }
+        }
     }
 
     /** 展开着时元素被删掉：换成普通退场，照样收干净，也要告诉调用方。 */
