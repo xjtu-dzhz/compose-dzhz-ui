@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -30,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import io.github.dzhz.ui.motion.springOver
 
 /** 组与组之间的间距（每组自带标题行，间距比组内组件缝隙大一档）。 */
@@ -100,7 +102,7 @@ private fun blankTitled(groups: List<BoardGroup>): Set<String> =
  * [chromeProgress] 管角标、把手、组头按钮、无名组标题区（不跟手，编辑态一切换就自己走完）。
  */
 @Stable
-internal class EditMotion(on: Boolean) {
+internal class EditMotion(on: Boolean, private val scale: () -> Float) {
     // 编辑态进度（0 常规 → 1 编辑），只在绘制阶段读：卡片收一圈、刊头压暗都按它走。
     // 捏合中直接等于手指给的进度（pinch，NaN = 没在捏），其余时候是切换动画的值
     val editAnim = Animatable(if (on) 1f else 0f)
@@ -157,7 +159,7 @@ internal class EditMotion(on: Boolean) {
         val epoch = ++editSettleEpoch[0]
         // 从捏得很深的地方弹回来路程长，同样的阻尼会往回冲过头一大截：路远就压稳些
         val damping = if (abs(progress - target) > 1.5f) PINCH_SETTLE_DAMPING_FAR else PINCH_SETTLE_DAMPING
-        SteppedSpring(editAnim.value, start).runTo(target, PINCH_SETTLE_RESPONSE, damping) { value ->
+        SteppedSpring(editAnim.value, start).runTo(target, PINCH_SETTLE_RESPONSE, damping, scale) { value ->
             (editSettleEpoch[0] == epoch).also { mine -> if (mine) editAnim.snapTo(value) }
         }
         if (editSettleEpoch[0] == epoch) {
@@ -169,20 +171,27 @@ internal class EditMotion(on: Boolean) {
         }
     }
 
+    // 鸿蒙宿主可在动画途中开启减动效。将本窗口的倍率交给 Animatable，不重启手势或松手弹簧。
+    private val duration = object : MotionDurationScale {
+        override val scaleFactor: Float get() = scale()
+    }
+
     /** 编辑态切换：装饰出场（或收起）和整页收拢同一时刻起步。 */
     suspend fun animateSwitch(editShown: Boolean): Unit = coroutineScope {
         val target = if (editShown) 1f else 0f
         // 从静止出发的给一脚初速度，第一帧就在动
         fun kick(from: Float) = if (from == target) 0f else if (editShown) EDIT_KICK else -EDIT_KICK
         launch {
-            SteppedSpring(chromeAnim.value, kick(chromeAnim.value)).runTo(target, CHROME_RESPONSE, CHROME_DAMPING) { chromeAnim.snapTo(it); true }
+            SteppedSpring(chromeAnim.value, kick(chromeAnim.value)).runTo(target, CHROME_RESPONSE, CHROME_DAMPING, scale) { chromeAnim.snapTo(it); true }
         }
         if (pinchSettling[0]) {
             pinchSettling[0] = false
         } else {
             // 顶掉还在走的捏合回弹
             editSettleEpoch[0]++
-            editAnim.animateTo(target, BoardEditMotion, kick(editAnim.value))
+            if (scale() <= 0f) editAnim.snapTo(target) else withContext(duration) {
+                editAnim.animateTo(target, BoardEditMotion, kick(editAnim.value))
+            }
         }
     }
 }
@@ -962,19 +971,30 @@ class BoardState internal constructor(
      * ③只在手指探出某一组最后一格时给它加行（见 [syncExtraRows]）。
      */
     internal suspend fun maintainWhileActive(edgePx: Float, maxStepPx: Float) {
+        var previous: Long? = null
         while (true) {
-            withFrameNanos { }
+            val now = withFrameNanos { it }
+            if (!session.active) break
             session.refreshBoardFromCoordinates()
             syncExtraRows()
-            val y = session.pointer.y
-            val step = when {
-                y < edgePx -> -(1f - (y / edgePx).coerceIn(0f, 1f)) * maxStepPx
-                y > pageSize.y - edgePx -> ((y - (pageSize.y - edgePx)) / edgePx).coerceIn(0f, 1f) * maxStepPx
-                else -> 0f
-            }
+            val elapsed = previous?.let { now - it } ?: 1_000_000_000L / 60
+            val step = boardEdgeScroll(session.pointer.y, pageSize.y, edgePx, maxStepPx, elapsed)
+            previous = now
             if (step != 0f) scroll.scrollBy(step)
         }
     }
+}
+
+/** 保留 60 Hz 的边缘速度，按实际帧间隔推进；卡帧最多补两步，离开边缘立即停止。 */
+internal fun boardEdgeScroll(y: Float, height: Float, edge: Float, maxStep: Float, elapsedNanos: Long): Float {
+    val band = minOf(edge, height / 2f)
+    if (band <= 0f) return 0f
+    val distance = when {
+        y < band -> y - band
+        y > height - band -> y - (height - band)
+        else -> return 0f
+    }
+    return (distance / band).coerceIn(-1f, 1f) * maxStep * (elapsedNanos / 1e9f * 60f).coerceIn(0f, 2f)
 }
 
 // 手势层作为**页面根 Box 的修饰符**挂载，而不是盖在上面的兄弟覆盖层。

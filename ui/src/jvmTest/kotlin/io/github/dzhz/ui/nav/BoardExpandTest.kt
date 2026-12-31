@@ -1,6 +1,7 @@
 package io.github.dzhz.ui.nav
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 
 class BoardExpandTest {
     private val stack = navBackStackOf(TestPage.Main)
+    private var detailClicks = 0
 
     @AfterTest fun reset() = ExpandOrigins.clear()
 
@@ -46,7 +48,7 @@ class BoardExpandTest {
                         overlay = { _, _, _, _ -> Box(Modifier.fillMaxSize().background(Color.Red)) })
                 }
                 page<TestPage.Library>(expand(TestPage.Library::class)) {
-                    Box(Modifier.fillMaxSize().background(Color.Green))
+                    Box(Modifier.fillMaxSize().background(Color.Green).clickable { detailClicks++ })
                 }
             }
         }) { advance(900); test() }
@@ -112,6 +114,40 @@ class BoardExpandTest {
         stack.removeAt(stack.lastIndex)
         val close = measure(true)
         assertTrue(abs(open - close) <= 32, "打开 $open ms，返回 $close ms")
+    }
+
+    @Test fun visibleArrivalInputAndOverlayReleaseAreSeparateMilestones() = board(2f, 2f) {
+        val source = Offset(100f, 90f)
+        val center = Offset(200f, 400f)
+        touchDown(source)
+        advance(96)
+        touchUp(source)
+        var visible = -1
+        var clickable = -1
+        var cleared = -1
+        var appeared = false
+        for (sample in 0..21) {
+            val t = ExpandOrigins.contentTransition.value
+            val now = sample * 32
+            if (t != null) {
+                appeared = true
+                if (visible < 0 && t.grown >= 0.95f) visible = now
+            } else if (appeared && cleared < 0) cleared = now
+            if (visible >= 0 && clickable < 0) {
+                touchDown(center)
+                touchUp(center)
+                if (detailClicks > 0) clickable = now
+            } else {
+                frame()
+                frame()
+            }
+        }
+        println("卡片展开 95% $visible ms，首次可点击 $clickable ms，移除叠加层 $cleared ms")
+        assertTrue(visible in 1..352)
+        assertTrue(clickable in visible..576)
+        assertTrue(cleared in visible..576)
+        assertEquals(1, detailClicks)
+        assertEquals(2, stack.size)
     }
 
     @Test fun slowFramesDoNotLeaveALargeJumpAtTheEndOfOpening() = board(1f, 1f) {

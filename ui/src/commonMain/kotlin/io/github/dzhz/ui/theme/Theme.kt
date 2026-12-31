@@ -23,8 +23,8 @@ import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.LocalInputProfile
 import io.github.dzhz.ui.input.LocalPlatformInputProfile
 import io.github.dzhz.ui.motion.LocalReducedEffects
-import io.github.dzhz.ui.motion.TrackSystemMotion
-import io.github.dzhz.ui.platform.systemReducesMotion
+import io.github.dzhz.ui.motion.LocalWindowMotionScale
+import io.github.dzhz.ui.motion.trackWindowMotion
 import io.github.dzhz.ui.rememberHapticsAllowed
 import io.github.dzhz.ui.skin.AppSkin
 import io.github.dzhz.ui.skin.LocalAppSkin
@@ -69,14 +69,15 @@ fun DzhzTheme(
     }
     CutoutFix()
     if (applySystemBars) PlatformSystemBars(dark)
-    TrackSystemMotion()
-    val calm = systemReducesMotion() || LocalReducedEffects.current
+    val scale = trackWindowMotion()
+    val calm = scale <= 0f || LocalReducedEffects.current
     val platformHaptics = LocalHapticFeedback.current
     val hapticsAllowed = rememberHapticsAllowed()
     val gatedHaptics = remember(platformHaptics, hapticsAllowed) { GatedHapticFeedback(platformHaptics, hapticsAllowed) }
     val ticks by rememberUpdatedState(rememberHaptics())
     val overscroll = remember { EdgeOverscrollFactory { ticks.lowTick() } }
     CompositionLocalProvider(
+        LocalWindowMotionScale provides scale,
         LocalIsDarkTheme provides dark, LocalInputProfile provides inputProfile, LocalHapticFeedback provides gatedHaptics, LocalReducedEffects provides calm,
         // 没有自己指定按压样子的都走它：触屏和库里的行同一种压暗，鼠标多一层悬停
         LocalIndication provides remember(colors.ink, dark, inputProfile) { if (inputProfile.isPointer) SlowPressIndication(colors.ink, inputProfile) else SinkGlowFeedback(dark, sink = false) },

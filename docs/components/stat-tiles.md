@@ -24,10 +24,16 @@ StatTiles(
 
 再点一次取消，`onSelect` 收到 -1。不给 `onSelect` 就只是看的。数字变了会滚动，是 0 的那格退一档，仍然能点。
 
+数字平时是正文色，选中才变色。有一两个最要紧的，用 `emphasized` 让它一直是主题色：
+
+```kotlin
+StatTiles(listOf(StatItem("张数", "3"), StatItem("剩余面额", "¥45.00", emphasized = true)))
+```
+
 ## 参数
 
 | 参数 | 说明 | 默认 |
 | --- | --- | --- |
-| `items` | 每格的名字、数字、颜色 | 必填 |
+| `items` | 每格的名字、数字、颜色，要不要强调 | 必填 |
 | `selected` | 选中第几格 | `-1` |
 | `onSelect` | 选了第几格 | `null` |

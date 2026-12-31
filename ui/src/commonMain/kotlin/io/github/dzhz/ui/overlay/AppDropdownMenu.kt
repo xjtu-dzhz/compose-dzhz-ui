@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -74,6 +75,7 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.Glyphs
 import io.github.dzhz.ui.glass.menu.MenuBackReach
+import io.github.dzhz.ui.glass.menu.menuRowFocus
 import io.github.dzhz.ui.glass.menu.MorphContentBlur
 import io.github.dzhz.ui.glass.menu.morphContentBlur
 import io.github.dzhz.ui.lists.SectionDivider
@@ -416,6 +418,8 @@ private fun MorphMenu(
                             },
                         )
                         .background(surface)
+                        .closingInert(!closing && sub.opened)
+                        .menuRowFocus(panel.focusOrigin != null && !closing && sub.opened)
                         .pointerInput(Unit) { detectTapGestures { } }
                         .padding(vertical = 6.dp),
                 ) {
@@ -567,16 +571,20 @@ private fun MenuSubEntry(entry: GlassMenuEntry.Submenu) {
     val sub = LocalMenuSub.current ?: return
     // 位置各记各的：一个菜单可以有好几行二级，点到哪行才交给面板
     val placed = remember { floatArrayOf(0f, 0f) }
+    val origin = remember(entry.title) { Any() }
+    var focused by remember { mutableStateOf(false) }
     Box(
-        Modifier.onPlaced {
-            placed[0] = it.positionInParent().y
-            placed[1] = it.size.height.toFloat()
-        },
+        Modifier.menuRowFocus(!LocalMenuClosing.current && !sub.opened && sub.panel?.focusOrigin === origin)
+            .onFocusChanged { focused = it.hasFocus }
+            .onPlaced {
+                placed[0] = it.positionInParent().y
+                placed[1] = it.size.height.toFloat()
+            },
     ) {
         MenuSubRow(entry.title, entry.summary, entry.icon, { 0f }) {
             sub.rowTop = placed[0]
             sub.rowHeight = placed[1]
-            sub.panel = MenuPanel(entry.title, entry.summary, entry.icon, entry.children)
+            sub.panel = MenuPanel(entry.title, entry.summary, entry.icon, entry.children, origin.takeIf { focused })
             sub.opened = true
         }
     }
@@ -601,6 +609,7 @@ private class MenuPanel(
     val summary: String?,
     val icon: ImageVector?,
     val entries: List<GlassMenuEntry>,
+    val focusOrigin: Any?,
 )
 
 /** 一个菜单的二级面板状态。[rowTop]、[rowHeight] 是触发行在上一层里的位置。 */

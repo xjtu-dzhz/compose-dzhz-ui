@@ -88,6 +88,7 @@ private val clockStart = TimeSource.Monotonic.markNow()
 private fun now(): Long = clockStart.elapsedNow().inWholeMilliseconds
 
 internal class GlassMenuPanel<T>(scope: CoroutineScope, val scroll: ScrollState) {
+    var focusedRow: Int? = null
     val scrollBar = GlassMenuScrollBar(scroll)
     val selection = GlassMenuSelection(scope)
     var items = emptyList<GlassMenuItem<T>>()
@@ -130,6 +131,7 @@ internal class GlassMenuPanel<T>(scope: CoroutineScope, val scroll: ScrollState)
 }
 
 private class SubMenuState<T> {
+    var fromFocusedRow = false
     var parentIndex by mutableStateOf<Int?>(null)
     var open by mutableStateOf(false)
     var entered = false
@@ -300,6 +302,7 @@ internal fun <T> GlassMenuWithSubMenu(
                 if (state.open) state.hide() else state.show(parentIndex)
             }
             panel === main && item.children.isNotEmpty() -> {
+                state.fromFocusedRow = main.focusedRow == index
                 child.selection.clear()
                 state.transferredPressProgress = if (main.selection.pressedIndicatorIndex.value != null) {
                     main.selection.pressedIndicatorProgress.value
@@ -804,6 +807,7 @@ internal fun <T> GlassMenuWithSubMenu(
                                 items = childItems, expanded = expanded && state.open,
                                 onItemClick = { item -> currentActivate(child, child.items.indexOf(item)) },
                                 selection = child.selection, scrollState = childScroll, panel = child,
+                                focusIndex = if (state.fromFocusedRow) childItems.indexOfFirst { it.enabled } else null,
                                 subMenuFold = { if (compact && it == 0) state.progress.value else 0f },
                                 onSubMenuHeaderClick = if (expanded && compact) ({ currentActivate(child, 0) }) else null,
                             )
@@ -827,6 +831,7 @@ internal fun <T> GlassMenuWithSubMenu(
             onItemClick = { item -> currentActivate(main, main.items.indexOf(item)) },
             selection = main.selection, scrollState = scroll, headerText = headerText,
             headerTextAlign = headerTextAlign, panel = main,
+            focusIndex = if (state.fromFocusedRow) state.parentIndex else null,
             // 大屏的子菜单开在旁边，箭头一直朝右
             subMenuFold = { if (compact && it == state.parentIndex) state.progress.value else 0f },
         )

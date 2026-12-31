@@ -14,8 +14,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.scene.ComposeScenePointer
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -108,6 +110,15 @@ internal class InputScene private constructor(
     fun touchMove(at: Offset, frameMs: Long = 16) = touch(PointerEventType.Move, at, pressed = true, frameMs = frameMs)
     fun touchUp(at: Offset) = touch(PointerEventType.Release, at, pressed = false)
 
+    /** 数组下标是稳定的触点编号；抬手那一帧仍传该触点的最后位置。 */
+    fun fingers(type: PointerEventType, vararg points: Pair<Offset, Boolean>) {
+        val pointers = points.mapIndexed { index, (at, pressed) ->
+            ComposeScenePointer(PointerId(index.toLong()), at, pressed, PointerType.Touch)
+        }
+        scene.sendPointerEvent(type, pointers, timeMillis = now)
+        frame()
+    }
+
     /**
      * 一帧之内挪好几下，[lift] 时松手再马上按下：真机上手指快就是这样，界面还没来得及重新组合，下一下已经到了。
      */
@@ -149,14 +160,16 @@ internal class InputScene private constructor(
     }
 
     /** 文字或无障碍描述为 [label] 的节点中心；没有时为 null。 */
-    fun find(label: String): Offset? {
+    fun find(label: String): Offset? = findNode(label)?.boundsInRoot?.center
+
+    fun findNode(label: String): SemanticsNode? {
         fun walk(node: SemanticsNode): SemanticsNode? {
             val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
             val described = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
             if (label in texts || label in described) return node
             return node.children.firstNotNullOfOrNull(::walk)
         }
-        return scene.semanticsOwners.firstNotNullOfOrNull { walk(it.rootSemanticsNode) }?.boundsInRoot?.center
+        return scene.semanticsOwners.firstNotNullOfOrNull { walk(it.rootSemanticsNode) }
     }
 
     private val textInput: SemanticsNode

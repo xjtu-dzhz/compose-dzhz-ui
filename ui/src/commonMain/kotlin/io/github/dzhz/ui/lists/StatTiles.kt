@@ -64,9 +64,15 @@ import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.surface.addContinuousRoundRect
 import io.github.dzhz.ui.theme.Corners
 
-/** 一个数字。[private] 给了就按那一类遮住，点一下揭开（见 `PrivateContent`）。 */
+/**
+ * 一个数字。[private] 给了就按那一类遮住，点一下揭开（见 `PrivateContent`）。
+ *
+ * [emphasized] 让数字一直用 [color] 上色，没给颜色就用主题色，不用等选中。一排里只给最要紧的那一两个，全都强调就看不出主次了。
+ */
 @Immutable
-class StatItem(val label: String, val value: String, val color: Color = Color.Unspecified, val private: PrivacyKind? = null)
+class StatItem(
+    val label: String, val value: String, val color: Color = Color.Unspecified, val private: PrivacyKind? = null, val emphasized: Boolean = false,
+)
 
 /**
  * 几个并排的数字合成一张卡，数字是主角：三餐花费、各类反馈有几条。
@@ -119,7 +125,7 @@ private fun StatCell(item: StatItem, on: Boolean, back: Boolean, plain: Boolean,
     val source = remember { MutableInteractionSource() }
     val scale = animateFloatAsState(if (on) 1.14f else if (back) 0.82f else 1f, spring(0.62f, 380f))
     val seen = animateFloatAsState(if (back) 0.5f else if (onClick != null && item.value == "0" && !on) 0.36f else 1f, tween(240))
-    val ink by animateColorAsState(if (on) hue else scheme.ink, tween(240))
+    val ink by animateColorAsState(if (on || item.emphasized) hue else scheme.ink, tween(240))
     Column(
         modifier.then(if (onClick == null) Modifier else Modifier.selectable(on, source, null, role = Role.Tab, onClick = onClick)).heightIn(min = if (plain) 56.dp else 72.dp).padding(horizontal = 6.dp, vertical = 10.dp),
         Arrangement.Center, Alignment.CenterHorizontally,

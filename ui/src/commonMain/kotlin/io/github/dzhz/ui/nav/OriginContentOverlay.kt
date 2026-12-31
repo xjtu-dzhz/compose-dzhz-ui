@@ -1,6 +1,8 @@
 package io.github.dzhz.ui.nav
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import io.github.dzhz.ui.motion.windowMotionScale
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.surface.RoundRectIn
 import androidx.compose.foundation.layout.Box
@@ -40,6 +42,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
     val transition = ExpandOrigins.contentTransition.value ?: return
     // 换手放在帧开头（帧回调里，绘制之前）：导航库在绘制阶段报的结束只记了一笔，这里下一帧才切 ending，
     // 原卡「放出来」和叠加层「不画」在同一帧的绘制里同时生效，中间没有空帧。之后再盖两帧才撤
+    val scale = rememberUpdatedState(windowMotionScale())
     LaunchedEffect(transition.motion) {
         // 展开中途换向会换一份 ContentTransition，但仍是同一根弹簧。沿用帧循环，避免重新等首帧。
         var live: ExpandOrigins.ContentTransition
@@ -50,7 +53,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             val now = androidx.compose.runtime.withFrameNanos { it }
             live = ExpandOrigins.contentTransition.value?.takeIf { it.motion === transition.motion } ?: return@LaunchedEffect
             live.overlayReady = true
-            live.advance(now)
+            live.advance(now, scale.value)
             if (live.lost) break
             // 导航库不报转场结束，收尾动画每帧都会上报：连着几帧没人报，就是没人会来收尾的残留。
             // 手势按着不动时没人上报是正常的，但久到离谱也照样收掉，不让卡面一直盖在页面上
@@ -112,9 +115,12 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             },
     ) {
         if (headerHeight != null) {
+            // 透明后保留组合，停掉窗口逐帧驱动的测量。反向时按同一帧的透明度恢复布局。
+            val visible = remember(transition) { derivedStateOf { CardZoom.headerAlpha(transition.grown) > 0f } }
             // 与详情页共用左上角和缩放。交接时两边用同样的像素尺寸排版，避免文字跳动。
             snapshot(
-                Modifier.layout { measurable, _ ->
+                Modifier.layout { measurable, constraints ->
+                    if (!visible.value) return@layout layout(constraints.minWidth, constraints.minHeight) {}
                     val window = transition.window
                     val progress = CardZoom.headerProgress(transition.grown)
                     val scale = lerp(1f, CardZoom.pageScale(window, transition.full), progress)

@@ -109,7 +109,8 @@ fun ZoomableBox(
                         val event = awaitPointerEvent()
                         if (event.changes.any { it.isConsumed } || event.changes.none { it.pressed }) break
                         // 没放大时一根手指拖动不归这里管，外面翻页、下拉关闭照常
-                        if (scale <= 1f && event.changes.count { it.pressed } < 2) continue
+                        val multi = event.changes.count { it.pressed } >= 2
+                        if (scale <= 1f && !multi) continue
                         val zoom = event.calculateZoom()
                         val pan = event.calculatePan()
                         if (!started) {
@@ -117,7 +118,11 @@ fun ZoomableBox(
                             panned += pan
                             started = abs(1f - zoomed) * event.calculateCentroidSize(useCurrent = false) > viewConfiguration.touchSlop ||
                                 panned.getDistance() > viewConfiguration.touchSlop
-                            if (!started) continue
+                            if (!started) {
+                                // 一指移动可能先越过列表的滚动阈值，两指中心和指距尚未越过。保留双指手势。
+                                if (multi) event.changes.forEach { it.consume() }
+                                continue
+                            }
                         }
                         val focus = event.calculateCentroid(useCurrent = false)
                         if (focus != Offset.Unspecified) zoomBy(focus, zoom, pan)

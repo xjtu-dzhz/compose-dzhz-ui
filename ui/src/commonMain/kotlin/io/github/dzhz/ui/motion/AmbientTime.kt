@@ -31,15 +31,16 @@ fun rememberAmbientSeconds(running: Boolean = true, decorative: Boolean = true):
     val seconds = remember { mutableFloatStateOf(0f) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val awake = lifecycle.isAtLeast(if (decorative) Lifecycle.State.RESUMED else Lifecycle.State.STARTED) && !(decorative && LocalReducedEffects.current)
-    if (running && awake && SystemMotion.scale > 0f && LocalPageVisible.current.value && !LocalPageSettling.current.value) {
+    val scale = windowMotionScale()
+    if (running && awake && scale > 0f && LocalPageVisible.current.value && !LocalPageSettling.current.value) {
         val report = LocalAnimationFrameRate.current
-        LaunchedEffect(report) {
+        LaunchedEffect(report, scale) {
             var last = TimeSource.Monotonic.markNow()
             try {
                 while (true) {
                     delay(FRAME_MS)
                     report?.invoke(this, 30)
-                    seconds.floatValue += last.elapsedNow().inWholeMicroseconds / 1_000_000f * SystemMotion.loopRate
+                    seconds.floatValue += last.elapsedNow().inWholeMicroseconds / 1_000_000f / scale
                     last = TimeSource.Monotonic.markNow()
                 }
             } finally {

@@ -77,7 +77,9 @@ import androidx.compose.ui.zIndex
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.glass.LocalWallpaperGlass
 import io.github.dzhz.ui.input.onSecondaryClick
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.motion.SystemMotion
+import io.github.dzhz.ui.motion.windowMotionScale
 import io.github.dzhz.ui.motion.rememberRevealProgress
 import io.github.dzhz.ui.motion.smooth
 import io.github.dzhz.ui.nav.ExpandOrigins
@@ -580,7 +582,7 @@ private class TileNudge {
         private set
 
     /** [ghost]：被拖卡片的中心（格），没在拖时为 null。没在拖、也已经回正时不占帧。 */
-    suspend fun follow(ghost: () -> Offset?, me: () -> BoardTile) {
+    suspend fun follow(scale: () -> Float, ghost: () -> Offset?, me: () -> BoardTile) {
         while (true) {
             snapshotFlow { ghost() != null }.first { it }
             var last = withFrameNanos { it }
@@ -590,7 +592,7 @@ private class TileNudge {
             val y = SteppedSpring(value.y, velocity.y)
             do {
                 val now = withFrameNanos { it }
-                val left = SystemMotion.scaled(((now - last) / 1e9f).coerceIn(0f, 0.034f))
+                val left = SystemMotion.scaled(((now - last) / 1e9f).coerceIn(0f, 0.034f), scale())
                 last = now
                 val at = ghost()
                 val from = before
@@ -640,17 +642,25 @@ private fun rememberTileSlide(tile: BoardTile, avoidFrom: Offset?, ghostCell: ()
     val avoid = rememberUpdatedState(avoidFrom)
     val ghostAt = rememberUpdatedState(ghostCell)
     val self = rememberUpdatedState(tile)
-    val nudge = remember { TileNudge() }
-    LaunchedEffect(nudge) { nudge.follow({ ghostAt.value() }, { self.value }) }
+    val scale = windowMotionScale()
+    val reduced = scale <= 0f || LocalReducedEffects.current
+    val nudge = remember(reduced) { TileNudge() }
+    // 回弹途中改倍率时继续用当前速度，不能重启后等下一次拖拽。
+    val factor = rememberUpdatedState(scale)
+    if (!reduced) LaunchedEffect(nudge) { nudge.follow({ factor.value }, { ghostAt.value() }, { self.value }) }
     // 目标格一变就改道。不用 LaunchedEffect(tile.x, tile.y)：它每变一次就整个重启，正在走的那段被取消、
     // 速度清零，再重新等一次错峰，手指快速掠过几格时周围的卡一顿一顿地跟
-    LaunchedEffect(pos) {
+    LaunchedEffect(pos, reduced) {
         // 还在错峰等待、没起步的那一次：目标又变了就作废。已经起步的不取消，由下一次 animateTo 接手
         var waiting: Job? = null
         snapshotFlow { self.value.let { Offset(it.x, it.y) } }.collect { target ->
             waiting?.cancel()
             waiting = null
-            if (pos.targetValue == target) return@collect
+            if (reduced) {
+                pos.snapTo(target)
+                return@collect
+            }
+            if (pos.targetValue == target && (pos.isRunning || pos.value == target)) return@collect
             val from = avoid.value
             // 已经在让位途中：直接改道，带着此刻的速度接着走。只有从静止起步才按离空位的远近错峰
             if (from == null || pos.isRunning) {

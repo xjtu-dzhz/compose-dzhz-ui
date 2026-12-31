@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.dzhz.ui.motion.AppPageMotion
+import io.github.dzhz.ui.motion.SystemMotion
 import io.github.dzhz.ui.motion.HELD_PAGE_SCALE
 import io.github.dzhz.ui.motion.smooth
 import io.github.dzhz.ui.overlay.ElementAnchor
@@ -31,6 +32,7 @@ import io.github.dzhz.ui.overlay.ElementSurface
 import io.github.dzhz.ui.overlay.ElementTransform
 import io.github.dzhz.ui.surface.RoundRectIn
 import io.github.dzhz.ui.util.singletonState
+import kotlin.math.abs
 import kotlin.reflect.KClass
 import top.yukonga.miuix.kmp.nav.runtime.NavChange
 import top.yukonga.miuix.kmp.nav.transition.NavMotion
@@ -134,6 +136,16 @@ object ExpandOrigins {
         /** 卡面还在动（返回落位、回弹没停稳）。 */
         internal val moving: Boolean get() = !motion.settled
 
+        /** 只有普通卡片真正停在全屏时才交还输入。宽高进度取较大值，单看进度不能保证四边已经到位。 */
+        internal val openingAtRest: Boolean
+            get() {
+                if (popping || held || origin.round || !overlayReady || ending) return false
+                val at = window // 订阅弹簧的 tick；moving 自身不读快照状态
+                return !moving && grown >= 0.95f &&
+                    abs(at.left) < 0.5f && abs(at.top) < 0.5f &&
+                    abs(at.right - full.width) < 0.5f && abs(at.bottom - full.height) < 0.5f
+            }
+
         /** 拖着页面或取消手势时页面仍在栈中，不能把它当成已出栈的页面。 */
         internal val returningToCard: Boolean get() = popping && !held
 
@@ -170,13 +182,13 @@ object ExpandOrigins {
          * 弹簧走到这一帧的时间 [frameNanos]。由叠加层在每帧开头（绘制之前）调一次，导航库收尾之后也接着走（返回的落位和回弹常常比它晚停）。
          * 叠加层能画之前不走：开头组合新页面、叠加层那一两帧里卡片原地不动，画面恢复后从头演起。
          */
-        internal fun advance(frameNanos: Long) {
+        internal fun advance(frameNanos: Long, scale: Float = SystemMotion.scale) {
             val m = motion
             if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
             when {
-                !popping -> m.advance(frameNanos, Rect(Offset.Zero, full), CardMotion.Mode.Open)
+                !popping -> m.advance(frameNanos, Rect(Offset.Zero, full), CardMotion.Mode.Open, scale)
                 // 返回手势按着（或反悔后正弹回去）：整页带着阻尼缩小一截，松手才收成卡片
-                held -> m.advance(frameNanos, heldWindow(full, progress, pull), CardMotion.Mode.Held)
+                held -> m.advance(frameNanos, heldWindow(full, progress, pull), CardMotion.Mode.Held, scale)
                 else -> {
                     // 确认返回后才追原卡。每帧只做一次根坐标换算，落点和弹簧目标用同一份位置。
                     val live = origin.source?.liveBounds()
@@ -187,7 +199,7 @@ object ExpandOrigins {
                         lost = true
                         return
                     }
-                    m.advance(frameNanos, live ?: origin.fallbackBounds, CardMotion.Mode.Pop)
+                    m.advance(frameNanos, live ?: origin.fallbackBounds, CardMotion.Mode.Pop, scale)
                 }
             }
             tick = ++ticks
@@ -688,6 +700,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         // 内容交接和展开同时开始，不单独停在起点等待淡入。
         // 窗口由这一次转场自己的弹簧给（和叠加层读的是同一份）；没登记上（另一张卡正在飞）就按进度直线走
         val live = ExpandOrigins.contentTransition.value?.takeIf { it.origin === origin }
+        // 保留上面的 report 和导航时钟；交还输入时用全屏原位命中，不能让圆角或亚像素缝隙露出底页。
+        if (live?.openingAtRest == true) return@navGraphicsTransition
         val window = live?.window ?: ExpandOrigins.mix(origin.bounds, Rect(0f, 0f, full.width, full.height), p)
         val grown = live?.grown ?: p
         // 圆钮：叠加层把按钮那块玻璃长成面板，页面内容晚一点从里面浮出来（见 ButtonMorph）

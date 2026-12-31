@@ -66,6 +66,19 @@ class ElementSheetTest {
         assertEquals(1, closed)
     }
 
+    @Test fun reversingTwiceOnlyFinishesTheLastDismissal() = scene {
+        show = true; advance(160)
+        show = false; advance(64)
+        show = true; advance(1500)
+        assertNotNull(find("内容"))
+        assertEquals(0, closed)
+        assertEquals(0f, anchor.presence)
+        show = false; advance(1500)
+        assertNull(find("内容"))
+        assertEquals(1, closed)
+        assertEquals(1f, anchor.presence)
+    }
+
     @Test fun aSmallPullSpringsBackAndABigOneCloses() = scene {
         show = true
         advance(1500)

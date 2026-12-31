@@ -69,6 +69,13 @@ class PreviewMenuTest {
         assertEquals(listOf("删除"), events); assertNull(find("删除"))
     }
 
+    @Test fun releasingOutsideTheMenuCancelsTheHighlightedItem() = page {
+        touchDown(row); advance(900)
+        touchMove(assertNotNull(find("删除"))); advance(160)
+        touchUp(Offset(4f, 4f)); advance(900)
+        assertEquals(emptyList(), events)
+    }
+
     /** 条目靠下，菜单弹在手指底下：按着抖一抖再抬手，只是打开菜单，不能选中压着的那一项。 */
     @Test fun liftingWithoutSlidingPicksNothing() = page(above = 690) {
         val low = Offset(100f, 720f)

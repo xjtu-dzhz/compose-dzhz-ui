@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,7 +130,11 @@ class BannerState {
     /** 问一声要不要去看看（有新版本、有未完成的内容）：带按钮，所以从底下来，线走完就算了。 */
     fun offer(text: String, action: String, icon: ImageVector? = null, millis: Long = 7000L, onAction: () -> Unit) {
         val next = BannerData(text, icon = icon, millis = millis, timed = true, action = action, onAction = onAction)
-        if (undo.open && undos.isNotEmpty()) waiting = next else { undos.clear(); undo.show(next) }
+        if (undo.open && undos.isNotEmpty()) waiting = next else {
+            waiting = null
+            undos.clear()
+            undo.show(next)
+        }
     }
 
     /** 底下那条走完了。 */
@@ -173,7 +178,7 @@ private fun Banner(slot: BannerSlot, modifier: Modifier, side: Float, onGone: ()
     val gone by rememberUpdatedState(onGone)
     var held by remember { mutableStateOf(false) }
     val left = remember { mutableFloatStateOf(1f) }
-    LaunchedEffect(slot.open) {
+    LaunchedEffect(slot.open, data) {
         if (slot.open) {
             // 上一条正滑到一半：连位置一起收回来
             launch { slide.animateTo(0f, spring(1f, 400f)) }
@@ -186,8 +191,10 @@ private fun Banner(slot: BannerSlot, modifier: Modifier, side: Float, onGone: ()
             shown.snapTo(0f)
             drag.snapTo(0f)
             slide.snapTo(0f)
-            slot.data = null
-            gone()
+            if (slot.data === data && !slot.open) {
+                slot.data = null
+                gone()
+            }
         }
     }
     LaunchedEffect(data) {
@@ -202,7 +209,7 @@ private fun Banner(slot: BannerSlot, modifier: Modifier, side: Float, onGone: ()
             if (!held) left.floatValue -= (now - last) / 1e6f / data.millis
             last = now
         }
-        slot.open = false
+        if (slot.data === data) slot.open = false
     }
     val dark = LocalIsDarkTheme.current
     val colors = DzhzTheme.colors
@@ -217,7 +224,7 @@ private fun Banner(slot: BannerSlot, modifier: Modifier, side: Float, onGone: ()
                 scaleY = scaleX
                 alpha = (p * 1.6f).coerceIn(0f, 1f) * (1f - 0.8f * aside)
             }
-            .pointerInput(slot) {
+            .pointerInput(slot, data) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     held = true
@@ -265,7 +272,15 @@ private fun Banner(slot: BannerSlot, modifier: Modifier, side: Float, onGone: ()
             SoftSwap(data.text, Modifier.weight(1f, fill = false), blur = 6.dp) { Text(it, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             // 连着做几次只换数字
             if (data.count > 1) RollText(LocalUiWords.current.items(data.count), fontWeight = FontWeight.Medium)
-            PillButton(data.action.ifEmpty { LocalUiWords.current.undo }, { slot.open = false; data.onAction() }, Modifier.padding(start = 12.dp), enabled = slot.open, small = true, tonal = true)
+            // 内容换了，旧按钮上的按住和键盘焦点不能交给新操作。
+            key(data) {
+                PillButton(data.action.ifEmpty { LocalUiWords.current.undo }, {
+                    if (slot.open && slot.data === data) {
+                        slot.open = false
+                        data.onAction()
+                    }
+                }, Modifier.padding(start = 12.dp), enabled = slot.open, small = true, tonal = true)
+            }
         } else SoftSwap(data, blur = 6.dp) { NoticeContent(it) }
     }
 }

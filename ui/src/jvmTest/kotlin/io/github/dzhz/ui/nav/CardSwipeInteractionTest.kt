@@ -41,7 +41,7 @@ class CardSwipeInteractionTest {
 
     @AfterTest fun reset() = ExpandOrigins.clear()
 
-    private fun scene(predictiveBack: DirectNavigationEventInput? = null, test: InputScene.() -> Unit) {
+    private fun scene(predictiveBack: DirectNavigationEventInput? = null, corner: Float = 0f, test: InputScene.() -> Unit) {
         val dispatcher = NavigationEventDispatcher()
         if (predictiveBack != null) dispatcher.addInput(predictiveBack)
         val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }
@@ -59,7 +59,7 @@ class CardSwipeInteractionTest {
                     PageHost(stack, onBack = {
                         backs++
                         if (stack.size > 1) stack.removeAt(stack.lastIndex)
-                    }) { expand ->
+                    }, screenCornerPx = corner) { expand ->
                         rootPage<TestPage.Main>(stack) {
                             BoardScaffold(rememberBoard(layout, {}), mapOf(page.id to face), BoardLook())
                         }
@@ -171,6 +171,55 @@ class CardSwipeInteractionTest {
     @Test fun openingCanBeCancelledAndStillRespondToTheNextBack() = scene { interruptOpening(commit = false) }
 
     @Test fun openingCanBeReversedByAFling() = scene { interruptOpening(commit = true) }
+
+    private fun InputScene.awaitHandoff(opening: ExpandOrigins.ContentTransition) {
+        repeat(24) {
+            if (opening.openingAtRest) {
+                frame() // 等防误触层跟随这次落位撤下
+                assertTrue(ExpandOrigins.contentTransition.value === opening && !opening.endRequested)
+                return
+            }
+            frame()
+        }
+        error("未能在导航收尾前交还页面")
+    }
+
+    @Test fun settledCardTakesCornersAndTileBeforeTheClockEnds() = scene(corner = 28f) {
+        for (point in listOf(Offset(1f, 1f), Offset(399f, 1f), Offset(1f, 799f), Offset(399f, 799f), Offset(100f, 90f))) {
+            val before = pageClicks
+            val opening = openUntil(0.5f)
+            awaitHandoff(opening)
+            touchDown(point); touchUp(point)
+            assertEquals(before + 1, pageClicks, "点击 $point 应由详情页接收")
+            assertTrue(!opening.endRequested && !opening.ending, "应在导航时钟结束前可点")
+            assertEquals(2, stack.size)
+            advance(900)
+            swipe(end = 240, frameMs = 32, commit = true)
+        }
+        assertEquals(5, opens)
+    }
+
+    @Test fun aPressBeginningBehindTheGuardDoesNotClickAfterHandoff() = scene {
+        val opening = openUntil(0.65f)
+        val at = Offset(100f, 90f)
+        assertTrue(!opening.openingAtRest)
+        touchDown(at)
+        awaitHandoff(opening)
+        touchUp(at)
+        assertEquals(0, pageClicks)
+        assertEquals(1, opens)
+        advance(900)
+        touchDown(at); touchUp(at)
+        assertEquals(1, pageClicks)
+    }
+
+    @Test fun backCanStillCancelOrCommitImmediatelyAfterHandoff() = scene {
+        awaitHandoff(openUntil(0.5f))
+        swipe(end = 144, frameMs = 32, commit = false)
+        swipe(end = 240, frameMs = 32, commit = true)
+        awaitHandoff(openUntil(0.5f))
+        swipe(end = 144, frameMs = 8, commit = true)
+    }
 
     @Test fun tapsDuringOpeningNeitherReopenTheCardNorClickThePage() = scene {
         openUntil(0.25f)
