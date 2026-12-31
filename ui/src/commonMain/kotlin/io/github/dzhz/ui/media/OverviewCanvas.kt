@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -226,10 +228,18 @@ private fun OverviewCanvasImpl(
                     }
                 },
         ) { drawLayer(view, draw) }
+        // 留白后放不下复位触控区时，直接移除缩略图，避免残留的窄条截获画布点按。
+        val inset = 10.dp
+        val target = LocalViewConfiguration.current.minimumTouchTargetSize
+        val fits = with(LocalDensity.current) {
+            val margins = 2 * inset.roundToPx()
+            viewport.width >= margins + target.width.roundToPx() && viewport.height >= margins + target.height.roundToPx()
+        }
+        if (!fits) return@Box
         val colors = DzhzTheme.colors
         AnimatedVisibility(
             visible = visible,
-            modifier = Modifier.align(AbsoluteAlignment.TopLeft).padding(10.dp),
+            modifier = Modifier.align(AbsoluteAlignment.TopLeft).padding(inset),
             enter = fadeIn(),
             exit = fadeOut(),
         ) {

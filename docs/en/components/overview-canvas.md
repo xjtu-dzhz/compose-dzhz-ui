@@ -30,7 +30,7 @@ Give the canvas a bounded width and height. It centers the entire drawing at its
 
 Pinch or rotate with two fingers, then drag with one finger to pan. With a mouse, hold Ctrl (Command on macOS) and scroll to zoom. Until you reach a pan limit, the same point stays under the midpoint of your fingers or the pointer as you zoom. Double-tap the full view to zoom in up to 2.5×. Double-tap again to reset.
 
-The top-left overview stays upright and outlines the visible area. Tap it to reset before it fades out after two seconds of inactivity.
+The top-left overview stays upright and outlines the visible area. Tap it to reset before it fades out after two seconds of inactivity. If the visible area is too small for the reset target, the overview hides. You can still double-tap to reset.
 
 ## Make room for a panel
 
@@ -39,8 +39,8 @@ When a bottom sheet overlaps the canvas, pass the height it covers to `viewportP
 ```kotlin
 OverviewCanvas(
     contentSize = Size(1000f, 1000f),
-    modifier = Modifier.fillMaxSize(),
     viewportPadding = PaddingValues(bottom = 320.dp),
+    modifier = Modifier.fillMaxSize(),
     allowEdgeCentering = true,
 ) {
     drawRect(Color.LightGray)
@@ -57,12 +57,12 @@ Pass `PaddingValues(0.dp)` when the sheet closes. For a landscape sidebar, try `
 | Parameter | Description | Default |
 | --- | --- | --- |
 | `contentSize` | Original dimensions, both positive and finite | required |
-| `modifier` | Canvas bounds | `Modifier` |
 | `viewportPadding` | Insets on all four sides. Omit to use the full canvas | required for the panel overload |
-| `allowEdgeCentering` | Allow panning the drawing's edges to the visible center in the panel overload | `false` |
+| `modifier` | Canvas bounds | `Modifier` |
 | `key` | Change to reset the view for a new drawing | `Unit` |
 | `maxZoom` | Maximum zoom relative to the full view, at least 1 | `6f` |
 | `resetLabel` | Accessibility label for the overview | `LocalUiWords.current.resetOverview` |
 | `onTap` | Receives a point in drawing coordinates | `null` |
 | `drawOverview` | Optional simplified drawing for the overview. Falls back to `draw` | `null` |
+| `allowEdgeCentering` | Allow panning the drawing's edges to the visible center in the panel overload | `false` |
 | `draw` | Draws the main view | required |

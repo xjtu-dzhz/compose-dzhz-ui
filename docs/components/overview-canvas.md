@@ -29,7 +29,7 @@ OverviewCanvas(
 
 用双指缩放或旋转，变换后可用单指拖动。用鼠标时，按住 Ctrl（macOS 为 Command）滚动滚轮即可缩放。未到拖动边界时，缩放会保持双指中点或指针下的原图点不变。双击可从全貌放大到最多 2.5 倍，再双击复位。
 
-左上角的缩略图保持原方向，标出当前视口，停手两秒后淡出。点缩略图也能复位。
+左上角的缩略图保持原方向，标出当前视口，停手两秒后淡出。点缩略图也能复位。可见区太小、放不下复位按钮时，缩略图会隐藏，仍可双击画布复位。
 
 ## 给面板留出空间
 
@@ -38,8 +38,8 @@ OverviewCanvas(
 ```kotlin
 OverviewCanvas(
     contentSize = Size(1000f, 1000f),
-    modifier = Modifier.fillMaxSize(),
     viewportPadding = PaddingValues(bottom = 320.dp),
+    modifier = Modifier.fillMaxSize(),
     allowEdgeCentering = true,
 ) {
     drawRect(Color.LightGray)
@@ -56,12 +56,12 @@ OverviewCanvas(
 | 参数 | 说明 | 默认 |
 | --- | --- | --- |
 | `contentSize` | 原图尺寸，宽高须为有限正数 | 必填 |
-| `modifier` | 画布范围 | `Modifier` |
 | `viewportPadding` | 四边的遮挡量，省略时使用整个画布 | 面板重载必填 |
-| `allowEdgeCentering` | 面板重载中允许将原图边缘拖到可见区中心 | `false` |
+| `modifier` | 画布范围 | `Modifier` |
 | `key` | 换图时改变此值以复位 | `Unit` |
 | `maxZoom` | 相对于全貌的最大倍率，至少为 1 | `6f` |
 | `resetLabel` | 缩略图的无障碍描述 | `LocalUiWords.current.resetOverview` |
 | `onTap` | 收到图内点按的原图坐标 | `null` |
 | `drawOverview` | 缩略图的简化画法，省略时沿用主图 | `null` |
+| `allowEdgeCentering` | 面板重载中允许将原图边缘拖到可见区中心 | `false` |
 | `draw` | 绘制主图 | 必填 |

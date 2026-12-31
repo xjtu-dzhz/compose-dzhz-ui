@@ -2,12 +2,15 @@ package io.github.dzhz.ui.media
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -18,6 +21,49 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OverviewViewportInputTest {
+    @Test fun rtlInsetsFollowDirectionWhileOverviewStaysAtTheVisibleTopLeft() {
+        val taps = mutableListOf<Offset>()
+        InputScene.run(InputProfile.Pointer, {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OverviewCanvas(
+                    Size(1000f, 1000f),
+                    PaddingValues(start = 120.dp, end = 40.dp),
+                    onTap = { taps += it },
+                ) {}
+            }
+        }) {
+            // RTL 下可见区为 x = 40..280。放大后两侧的遮挡区都在原图内。
+            val center = Offset(160f, 400f)
+            wheel(center, -10f, ctrl = true)
+            assertEquals(50f, assertNotNull(findNode("恢复全貌")).boundsInRoot.left)
+            click(Offset(20f, 400f))
+            click(Offset(300f, 400f))
+            click(center)
+            assertEquals(listOf(Offset(500f, 500f)), taps)
+        }
+    }
+
+    @Test fun tinyViewportHidesTheResetTargetWithoutBlockingCanvasTaps() {
+        val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
+        var tapped: Offset? = null
+        InputScene.run(InputProfile.Pointer, {
+            OverviewCanvas(Size(1000f, 100f), padding.value, maxZoom = 2f, onTap = { tapped = it }) {}
+        }) {
+            wheel(Offset(200f, 240f), -10f, ctrl = true)
+            assertNotNull(find("恢复全貌"))
+            padding.value = PaddingValues(bottom = 776.dp)
+            advance(64)
+            assertNull(find("恢复全貌"))
+            // 只剩 24 px 高，原缩略图下方仍可按当前 2 倍视角命中画布。
+            click(Offset(80f, 12f))
+            assertEquals(250f, assertNotNull(tapped).x, 0.01f)
+            padding.value = PaddingValues(bottom = 320.dp)
+            advance(350)
+            click(assertNotNull(find("恢复全貌")))
+            assertNull(find("恢复全貌"))
+        }
+    }
+
     @Test fun tapUsesTheContentUnderTheFingerAtPressEvenIfTheOriginMoves() {
         val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
         val taps = mutableListOf<Offset>()
