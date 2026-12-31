@@ -22,6 +22,8 @@ A Compose Multiplatform component library for Android, iOS, HarmonyOS, desktop a
 
 每个控件都有说明和可以直接操作的演示，见[官网](https://xjtu-dzhz.github.io/compose-dzhz-ui/)。设计上的取舍写在[设计原则](docs/guide/design.md)。
 
+用 AI 助手审查界面时，可以引用 [`skills/ui-review`](skills/ui-review/SKILL.md)。
+
 ## 开始使用
 
 鸿蒙应用用独立的 [`ui/ohos` 模块](docs/guide/getting-started.md#鸿蒙)。其他平台把源码放到应用旁边，在应用的 `settings.gradle.kts` 里：
