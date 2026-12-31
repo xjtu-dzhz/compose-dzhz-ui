@@ -18,6 +18,63 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OverviewViewportInputTest {
+    @Test fun tapUsesTheContentUnderTheFingerAtPressEvenIfTheOriginMoves() {
+        val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
+        val taps = mutableListOf<Offset>()
+        InputScene.run(InputProfile.Touch, {
+            OverviewCanvas(Size(1000f, 1000f), padding.value, onTap = { taps += it }) {}
+        }) {
+            val point = Offset(200f, 240f)
+            touchDown(point)
+            padding.value = PaddingValues(start = 40.dp, top = 20.dp, bottom = 320.dp)
+            advance(64)
+            touchUp(point)
+            advance(400)
+            assertEquals(listOf(Offset(500f, 500f)), taps)
+        }
+    }
+
+    @Test fun doubleTapKeepsTheSecondPressAnchorWhenTheOriginMovesBeforeRelease() {
+        val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
+        var tapped: Offset? = null
+        InputScene.run(InputProfile.Touch, {
+            OverviewCanvas(Size(1000f, 1000f), padding.value, maxZoom = 2f, allowEdgeCentering = true, onTap = { tapped = it }) {}
+        }) {
+            val first = Offset(180f, 240f)
+            touchDown(first)
+            touchUp(first)
+            advance(64)
+            val second = Offset(200f, 240f)
+            touchDown(second)
+            padding.value = PaddingValues(start = 40.dp, top = 20.dp, bottom = 320.dp)
+            advance(64)
+            touchUp(second)
+            advance(400)
+            assertNull(tapped)
+            // 第二次按下的是原图中心。移到新视口后，放大仍应以原图中心为锚点。
+            click(Offset(220f, 250f))
+            assertEquals(Offset(500f, 500f), tapped)
+        }
+    }
+
+    @Test fun cancelledSecondPressStillDeliversTheFirstTap() {
+        val taps = mutableListOf<Offset>()
+        InputScene.run(InputProfile.Touch, {
+            OverviewCanvas(Size(1000f, 1000f), PaddingValues(bottom = 320.dp), onTap = { taps += it }) {}
+        }) {
+            val first = Offset(200f, 240f)
+            touchDown(first)
+            touchUp(first)
+            advance(64)
+            touchDown(Offset(180f, 240f))
+            val outside = Offset(-100f, 240f)
+            touchMove(outside)
+            touchUp(outside)
+            advance(400)
+            assertEquals(listOf(Offset(500f, 500f)), taps)
+        }
+    }
+
     @Test fun panelResizeDoesNotCancelADragOrRestartTouchSlop() {
         val padding = mutableStateOf(PaddingValues(bottom = 320.dp))
         var tapped: Offset? = null

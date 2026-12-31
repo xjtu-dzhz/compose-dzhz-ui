@@ -161,13 +161,26 @@ private fun OverviewCanvasImpl(
                     }
                 }
                 .pointerInput(key, contentSize, maxZoom, allowEdgeCentering) {
-                    // 等待双击的间隙可能发生滚轮缩放，单击仍按按下时看到的画面命中。
-                    var pressedView = view
+                    // 面板会移动局部原点，按下时就把这一帧的坐标和视角一起换算到原图。
+                    var firstTap: Offset? = null
+                    var pressedPoint = Offset.Zero
                     detectTapGestures(
-                        onPress = { pressedView = view },
-                        onDoubleTap = { view = if (view.isHome) latestHome.move(it, 2.5f, maxZoom) else latestHome },
+                        onPress = {
+                            pressedPoint = view.toContent(it)
+                            // 第二次按下被取消时，手势检测器仍会回传第一次单击。
+                            if (firstTap == null) {
+                                firstTap = pressedPoint
+                                if (!tryAwaitRelease()) firstTap = null
+                            }
+                        },
+                        onDoubleTap = {
+                            firstTap = null
+                            val current = latestHome
+                            view = if (view.isHome) current.move(current.toScreen(pressedPoint), 2.5f, maxZoom) else current
+                        },
                         onTap = {
-                            val point = pressedView.toContent(it)
+                            val point = firstTap ?: return@detectTapGestures
+                            firstTap = null
                             if (point.x in 0f..contentSize.width && point.y in 0f..contentSize.height) {
                                 latestTap?.invoke(point)
                             }
