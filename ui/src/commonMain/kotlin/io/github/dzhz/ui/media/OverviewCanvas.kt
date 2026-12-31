@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
+import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -44,6 +46,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -78,17 +82,53 @@ fun OverviewCanvas(
     onTap: ((Offset) -> Unit)? = null,
     drawOverview: (DrawScope.() -> Unit)? = null,
     draw: DrawScope.() -> Unit,
+) = OverviewCanvasImpl(contentSize, modifier, key, maxZoom, resetLabel, onTap, drawOverview, null, false, draw)
+
+/**
+ * 用 [viewportPadding] 为面板和侧栏留出空间。可见范围变化时保留倍率、旋转和边界允许的中心点。
+ * 完全遮挡时保留最后的视角。开启 [allowEdgeCentering] 后，放大或旋转时可将图边拖到可见区中心。
+ */
+@Composable
+fun OverviewCanvas(
+    contentSize: Size,
+    viewportPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+    key: Any? = Unit,
+    maxZoom: Float = 6f,
+    resetLabel: String = LocalUiWords.current.resetOverview,
+    onTap: ((Offset) -> Unit)? = null,
+    drawOverview: (DrawScope.() -> Unit)? = null,
+    allowEdgeCentering: Boolean = false,
+    draw: DrawScope.() -> Unit,
+) = OverviewCanvasImpl(
+    contentSize, modifier, key, maxZoom, resetLabel, onTap, drawOverview, viewportPadding, allowEdgeCentering, draw,
+)
+
+@Composable
+private fun OverviewCanvasImpl(
+    contentSize: Size,
+    modifier: Modifier,
+    key: Any?,
+    maxZoom: Float,
+    resetLabel: String,
+    onTap: ((Offset) -> Unit)?,
+    drawOverview: (DrawScope.() -> Unit)?,
+    viewportPadding: PaddingValues?,
+    allowEdgeCentering: Boolean,
+    draw: DrawScope.() -> Unit,
 ) {
     require(contentSize.width.isFinite() && contentSize.height.isFinite() && !contentSize.isEmpty())
     require(maxZoom.isFinite() && maxZoom >= 1f)
     var viewport by remember { mutableStateOf(Size.Zero) }
-    val home = remember(contentSize, viewport) { OverviewTransform(contentSize, viewport) }
-    var view by remember(key, home, maxZoom) { mutableStateOf(home) }
-    var dragging by remember(key, home, maxZoom) { mutableStateOf(false) }
-    var wheelCount by remember(key, home, maxZoom) { mutableIntStateOf(0) }
-    var visible by remember(key, home, maxZoom) { mutableStateOf(false) }
+    var view by remember(key, contentSize, maxZoom, allowEdgeCentering) {
+        mutableStateOf(OverviewTransform(contentSize, viewport, allowEdgeCentering = allowEdgeCentering))
+    }
+    // 面板连续移动时不能反复重建缩略图的淡入和计时。
+    var dragging by remember { mutableStateOf(false) }
+    var wheelCount by remember { mutableIntStateOf(0) }
+    var visible by remember(key, contentSize, maxZoom, allowEdgeCentering) { mutableStateOf(false) }
     val latestTap by rememberUpdatedState(onTap)
-    LaunchedEffect(key, home, maxZoom) {
+    LaunchedEffect(key, contentSize, maxZoom, allowEdgeCentering) {
         // 变换只触发重绘，避免每帧重组整个画布。
         snapshotFlow { Triple(view, dragging, wheelCount) }.collectLatest { (current, held, _) ->
             visible = !current.isHome
@@ -98,7 +138,17 @@ fun OverviewCanvas(
             }
         }
     }
-    Box(modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it.toSize() }) {
+    // 用同一个局部坐标系放置画布、输入区域和缩略图，无需逐个换算面板偏移。
+    val outer = modifier.fillMaxSize()
+    val area = if (viewportPadding == null) outer else outer.padding(viewportPadding)
+    Box(area.clipToBounds().onSizeChanged {
+        val size = it.toSize()
+        if (size != viewport) {
+            viewport = size
+            // 在布局时更新视角，面板动画期间绘制不会落后一帧。旧重载仍在尺寸变化时复位。
+            view = if (viewportPadding == null) OverviewTransform(contentSize, size) else view.resized(size)
+        }
+    }) {
         if (viewport.isEmpty()) return@Box
         Canvas(
             Modifier.fillMaxSize().ownsHorizontalDrag()
@@ -109,21 +159,36 @@ fun OverviewCanvas(
                         wheelCount++
                     }
                 }
-                .pointerInput(key, home, maxZoom) {
-                    // 等待双击的间隙可能发生滚轮缩放，单击仍按按下时看到的画面命中。
-                    var pressedView = view
+                .pointerInput(key, contentSize, maxZoom, allowEdgeCentering) {
+                    // 面板会移动局部原点，按下时就把这一帧的坐标和视角一起换算到原图。
+                    var firstTap: Offset? = null
+                    var pressedPoint = Offset.Zero
                     detectTapGestures(
-                        onPress = { pressedView = view },
-                        onDoubleTap = { view = if (view.isHome) home.move(it, 2.5f, maxZoom) else home },
+                        onPress = {
+                            pressedPoint = view.toContent(it)
+                            // 第二次按下被取消时，手势检测器仍会回传第一次单击。
+                            if (firstTap == null) {
+                                firstTap = pressedPoint
+                                if (!tryAwaitRelease()) firstTap = null
+                            }
+                        },
+                        onDoubleTap = {
+                            firstTap = null
+                            val current = view
+                            view = if (current.isHome) {
+                                current.move(current.toScreen(pressedPoint), 2.5f, maxZoom)
+                            } else current.reset()
+                        },
                         onTap = {
-                            val point = pressedView.toContent(it)
+                            val point = firstTap ?: return@detectTapGestures
+                            firstTap = null
                             if (point.x in 0f..contentSize.width && point.y in 0f..contentSize.height) {
                                 latestTap?.invoke(point)
                             }
                         },
                     )
                 }
-                .pointerInput(key, home, maxZoom) {
+                .pointerInput(key, contentSize, maxZoom, allowEdgeCentering) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         var zoomed = 1f
@@ -162,10 +227,18 @@ fun OverviewCanvas(
                     }
                 },
         ) { drawLayer(view, draw) }
+        // 留白后放不下复位触控区时，直接移除缩略图，避免残留的窄条截获画布点按。
+        val inset = 10.dp
+        val target = LocalViewConfiguration.current.minimumTouchTargetSize
+        val fits = with(LocalDensity.current) {
+            val margins = 2 * inset.roundToPx()
+            viewport.width >= margins + target.width.roundToPx() && viewport.height >= margins + target.height.roundToPx()
+        }
+        if (!fits) return@Box
         val colors = DzhzTheme.colors
         AnimatedVisibility(
             visible = visible,
-            modifier = Modifier.align(AbsoluteAlignment.TopLeft).padding(10.dp),
+            modifier = Modifier.align(AbsoluteAlignment.TopLeft).padding(inset),
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
@@ -175,7 +248,7 @@ fun OverviewCanvas(
                 Modifier.size(120.dp, height.dp).clip(shape).background(colors.card)
                     .border(1.dp, colors.outline, shape)
                     .semantics { contentDescription = resetLabel }
-                    .clickable { view = home },
+                    .clickable { view = view.reset() },
             ) {
                 if (size.isEmpty()) return@Canvas
                 val mini = OverviewTransform(contentSize, size)
@@ -185,7 +258,8 @@ fun OverviewCanvas(
                 val path = Path().apply {
                     val first = corner(0f, 0f)
                     moveTo(first.x, first.y)
-                    for (point in listOf(corner(viewport.width, 0f), corner(viewport.width, viewport.height), corner(0f, viewport.height))) {
+                    val (w, h) = current.viewport
+                    for (point in listOf(corner(w, 0f), corner(w, h), corner(0f, h))) {
                         lineTo(point.x, point.y)
                     }
                     close()
@@ -201,6 +275,7 @@ fun OverviewCanvas(
 }
 
 private fun DrawScope.drawLayer(view: OverviewTransform, paint: DrawScope.() -> Unit) {
+    if (size.isEmpty() || view.viewport.isEmpty()) return
     withTransform({
         translate(view.viewport.width / 2f, view.viewport.height / 2f)
         rotate(view.rotation, Offset.Zero)
@@ -226,28 +301,48 @@ internal data class OverviewTransform(
     val zoom: Float = 1f,
     val rotation: Float = 0f,
     val focus: Offset = content.center,
+    val allowEdgeCentering: Boolean = false,
 ) {
     val isHome get() = zoom == 1f && rotation == 0f
     val scale = minOf(viewport.width / content.width, viewport.height / content.height) * zoom
 
-    fun toContent(point: Offset) = focus + (point - viewport.center).rotated(-rotation) / scale
+    fun toContent(point: Offset) = if (viewport.isEmpty()) focus else focus + (point - viewport.center).rotated(-rotation) / scale
     fun toScreen(point: Offset) = viewport.center + (point - focus).rotated(rotation) * scale
 
+    // 布局更新视口后，重组前就可能松手。复位沿用绘制正在使用的视口。
+    fun reset() = OverviewTransform(content, viewport, allowEdgeCentering = allowEdgeCentering)
+
+    fun resized(size: Size): OverviewTransform {
+        if (size.isEmpty()) return this
+        return copy(viewport = size).constrainFocus(focus)
+    }
+
     fun move(center: Offset, factor: Float, maxZoom: Float, degrees: Float = 0f, pan: Offset = Offset.Zero): OverviewTransform {
+        if (viewport.isEmpty() || !center.isFinite || !pan.isFinite || !degrees.isFinite() ||
+            !factor.isFinite() || factor <= 0f || !maxZoom.isFinite() || maxZoom < 1f
+        ) return this
         val next = copy(zoom = (zoom * factor).coerceIn(1f, maxZoom), rotation = (rotation + degrees) % 360f)
-        if (next.isHome) return OverviewTransform(content, viewport)
+        if (next.isHome) return next.copy(focus = content.center)
         val target = toContent(center) - (center + pan - viewport.center).rotated(-next.rotation) / next.scale
+        return if (target.isFinite) next.constrainFocus(target) else this
+    }
+
+    private fun constrainFocus(target: Offset): OverviewTransform {
+        if (allowEdgeCentering) {
+            // 视口中心始终对应原图内的一点，即使旋转后也无法将整张图拖出视野。
+            return copy(focus = Offset(target.x.coerceIn(0f, content.width), target.y.coerceIn(0f, content.height)))
+        }
         // 将随图旋转的矩形等比缩至视口内，用其半边长限制平移，确保各个图角都可达。
-        val c = abs(cos(next.rotation.radians()))
-        val s = abs(sin(next.rotation.radians()))
+        val c = abs(cos(rotation.radians()))
+        val s = abs(sin(rotation.radians()))
         val width = viewport.width * c + viewport.height * s
         val height = viewport.height * c + viewport.width * s
         val ratio = minOf(viewport.width / (width * c + height * s), viewport.height / (width * s + height * c))
         fun clamp(value: Float, length: Float, extent: Float): Float {
-            val margin = minOf(length / 2f, extent * ratio / (2f * next.scale))
+            val margin = minOf(length / 2f, extent * ratio / (2f * scale))
             return value.coerceIn(margin, length - margin)
         }
-        return next.copy(focus = Offset(
+        return copy(focus = Offset(
             clamp(target.x, content.width, width),
             clamp(target.y, content.height, height),
         ))
