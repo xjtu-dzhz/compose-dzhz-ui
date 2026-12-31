@@ -34,9 +34,11 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class TextDecoratorDemoTest {
     @Test fun plainAndIncompleteMarkersUseOriginalText() {
-        assertNull(DraftTerms.decorate("Station"))
-        assertNull(DraftTerms.decorate("Meet at [?Old Town"))
-        assertNull(DraftTerms.decorate("[??]"))
+        for (source in listOf("Station", "Meet at [?Old Town", "[??]")) {
+            assertNull(DraftTerms.decorate(source))
+            val annotated = AnnotatedString(source, SpanStyle(fontWeight = FontWeight.Bold))
+            assertNull(DraftTerms.decorate(annotated))
+        }
     }
 
     @Test fun multipleTermsKeepStylesAndClickableLinkWithoutSpeakingMarkers() {
