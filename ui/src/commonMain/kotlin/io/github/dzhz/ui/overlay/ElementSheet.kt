@@ -359,6 +359,7 @@ private fun MorphSheetLayer(
     val overlayElementTitle = remember { MorphTextSlot() }
     val headerTitle = remember { MorphTextSlot() }
     val sheetTitle = remember { MorphTextSlot() }
+    val titleMatcher = remember { SharedTextMatcher() }
     val scroll = rememberScrollState()
     val dragModifier = Modifier.pointerInput(motion) {
         val tracker = VelocityTracker()
@@ -450,7 +451,7 @@ private fun MorphSheetLayer(
                 val f = motion.frame ?: return@drawWithContent
                 val p = motion.placement ?: return@drawWithContent
                 val elementTitle = appearance?.faceText(overlayElementTitle)
-                drawSharedTitle(f, p, f.smoothness, elementTitle, if (hasHeader) headerTitle else sheetTitle, hasHeader)
+                drawSharedTitle(f, p, f.smoothness, elementTitle, if (hasHeader) headerTitle else sheetTitle, hasHeader, titleMatcher)
             },
     ) { (handleM, bodyM, blockM, headerM, titleM), constraints ->
         val width = constraints.maxWidth
@@ -667,6 +668,7 @@ private fun DrawScope.drawSharedTitle(
     elementTitle: MorphTextSlot?,
     targetTitle: MorphTextSlot,
     inHeader: Boolean,
+    matcher: SharedTextMatcher,
 ) {
     val block = f.block
     val sx = block.width / p.boxWidth
@@ -713,7 +715,7 @@ private fun DrawScope.drawSharedTitle(
     }
     val toAlone = if (inHeader) headerContentAlpha(f.progress) else plainBodyAlpha(f.progress)
     clipPath(clipShape) {
-        drawSharedTextFlight(from, to, f.progress.coerceIn(0f, 1f), sharedTitleSwap(f.progress), toAlone)
+        drawSharedTextFlight(from, to, f.progress.coerceIn(0f, 1f), sharedTitleSwap(f.progress), toAlone, matcher)
     }
 }
 

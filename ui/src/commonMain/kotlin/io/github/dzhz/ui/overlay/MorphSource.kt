@@ -458,6 +458,7 @@ private fun Modifier.morphSourceNode(source: MorphSource, pressFeedback: Boolean
  * 两头共享的那一行字（名称、消息标题、按钮文字）：元素里那一份和接手方标题那一份各挂一个，
  * 把 [modifier] 和 [onTextLayout] 交给那个 Text。平时什么都不做；变形途中这一行由接手方统一画，
  * 从元素里的位置和字号一路插值到标题的位置和字号（整层缩放、不重新排版），全程看得见。
+ * 两头的字不必一样：列表里是短标题、详情里是全文时，都有的那几段各自飞过去，多出来的淡入。
  */
 @Stable
 class MorphSharedText internal constructor(slot: MorphTextSlot?, hidden: (() -> Boolean)?) {
@@ -585,6 +586,8 @@ internal class SharedTextEnd(
  * 按 [t] 从元素里的样子插值到标题的样子；两份按 [swap] 换手（一份淡出的同时另一份淡入，透明度之和恒为 1），
  * 任何一帧都有一行完整的字。只有一端时：只有标题那份按 [toAlone] 的透明度画，只有元素那份按 [fromAlone] 画
  * （接手方没有标题时跟着元素的其余部分一起淡出，不在落定那一帧突然消失）。
+ *
+ * 两头写得不一样、又对得上大半时，改成逐段飞，见 [drawSharedPieces]；[matcher] 记着切好的段，由接手方留着。
  */
 internal fun DrawScope.drawSharedTextFlight(
     from: SharedTextEnd?,
@@ -592,6 +595,7 @@ internal fun DrawScope.drawSharedTextFlight(
     t: Float,
     swap: Float,
     toAlone: Float,
+    matcher: SharedTextMatcher,
     fromAlone: Float = 1f,
 ) {
     if (from == null) {
@@ -602,6 +606,7 @@ internal fun DrawScope.drawSharedTextFlight(
         drawTextLayer(from.layout, from.inkLocal.center, from.center, from.kx, from.ky, fromAlone * from.alpha)
         return
     }
+    matcher.match(from.layout, to.layout)?.let { return drawSharedPieces(it, from, to, t, swap) }
     // 字号按两头各自此刻的大小插值，两份缩放到同一个字号、贴在同一个中心
     val fe = textSizeOf(from.layout)
     val fh = textSizeOf(to.layout)

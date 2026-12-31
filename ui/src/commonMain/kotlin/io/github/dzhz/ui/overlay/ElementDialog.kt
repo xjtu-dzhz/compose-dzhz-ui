@@ -87,6 +87,7 @@ internal fun ElementDialogLayer(
     // 元素那一端的共享字（组合层模式登记在这里；录层模式在元素自己那里，见 faceText）、对话框标题那一端
     val overlayElementTitle = remember { MorphTextSlot() }
     val dialogTitle = remember { MorphTextSlot() }
+    val titleMatcher = remember { SharedTextMatcher() }
 
     // 元素那一端的排版尺寸（元素原尺寸，取整）：覆盖层在那一端按它排元素的样子
     fun faceSize(): Pair<Int, Int>? {
@@ -145,7 +146,7 @@ internal fun ElementDialogLayer(
         clipPath(morphCornerPath(g.rect, g.top, g.bottom, g.smooth)) {
             drawSharedTextFlight(
                 from, to, g.size.coerceIn(0f, 1f), sharedTitleSwap(g.size),
-                toAlone = dialogContentAlpha(g.size), fromAlone = dialogFaceAlpha(g.size),
+                toAlone = dialogContentAlpha(g.size), matcher = titleMatcher, fromAlone = dialogFaceAlpha(g.size),
             )
         }
     }

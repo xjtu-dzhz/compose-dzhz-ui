@@ -22,7 +22,7 @@ MessageRow(
 
 Unread entries carry a dot and finished ones a tick, each cut out of the icon tile so any background works behind it. Once read, the dot shrinks away and the text steps back.
 
-To open it into a detail sheet, put `morphSource` on it and pass the same anchor as `anchor`; the title flies across. See [element sheet](/en/components/element-sheet).
+To open it into a detail sheet, put `morphSource` on it and pass the same anchor as `anchor`; the title flies across. The row can show a shorter title than the detail: the words they share fly to their new places and the rest fade in. See [element sheet](/en/components/element-sheet).
 
 ## Parameters
 
