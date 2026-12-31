@@ -26,6 +26,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 
+private val LeftTile = Offset(100f, 90f)
+private val RightTile = Offset(300f, 90f)
+
 class BoardExpandTest {
     private val stack = navBackStackOf(TestPage.Main)
     private var detailClicks = 0
@@ -216,6 +219,83 @@ class BoardExpandTest {
             previous = live.window
         }
         assertTrue(reversed)
+    }
+
+    /** 左右两张方卡，打开左边那张，等停稳后返回。 */
+    private fun returningFromLeft(test: InputScene.(opens: List<TestPage>) -> Unit) {
+        val opens = mutableListOf<TestPage>()
+        fun face(page: TestPage) = CardFace(page.id, SoftIcons.Add.outline, page.id, colors = CardColors.of(Color.Blue), onClick = {
+            opens += page
+            ExpandOrigins.onPush(page, aboveRoot = true)
+            stack.add(page)
+        })
+        val pages = listOf(TestPage.Library, TestPage.Settings)
+        val tiles = pages.mapIndexed { i, page -> BoardTile("tile$i", page.id, i * 2f, 0f, 2f, 2f) }
+        val layout = BoardLayout(listOf(BoardGroup("main", tiles = tiles)))
+        InputScene.run(InputProfile.Touch, {
+            PageHost(stack, {}) { expand ->
+                rootPage<TestPage.Main>(stack) {
+                    BoardScaffold(rememberBoard(layout, {}), pages.associate { it.id to face(it) }, BoardLook())
+                }
+                page<TestPage.Library>(expand(TestPage.Library::class)) {
+                    Box(Modifier.fillMaxSize().background(Color.Green).clickable { detailClicks++ })
+                }
+                page<TestPage.Settings>(expand(TestPage.Settings::class)) { Box(Modifier.fillMaxSize().background(Color.Yellow)) }
+            }
+        }) {
+            advance(900)
+            tap(LeftTile)
+            advance(1000)
+            assertEquals(listOf<TestPage>(TestPage.Library), opens)
+            stack.removeAt(stack.lastIndex)
+            test(opens)
+        }
+    }
+
+    private fun InputScene.tap(at: Offset) { touchDown(at); touchUp(at) }
+
+    private fun InputScene.returnUntil(reached: (ExpandOrigins.ContentTransition) -> Boolean): ExpandOrigins.ContentTransition {
+        repeat(40) {
+            frame()
+            val live = ExpandOrigins.contentTransition.value
+            if (live != null && live.returningToCard && !live.ending && reached(live)) return live
+        }
+        error("返回途中没有走到要点的那一刻")
+    }
+
+    private fun InputScene.opensAndSettles(page: TestPage, opens: List<TestPage>) {
+        assertEquals(listOf(TestPage.Library, page), opens)
+        advance(1000)
+        assertEquals(listOf<Any>(TestPage.Main, page), stack.toList())
+        assertEquals(null, ExpandOrigins.contentTransition.value)
+    }
+
+    @Test fun neighbourOpensWhileTheReturningCardIsLanding() = returningFromLeft { opens ->
+        val returning = returnUntil { it.away < 1f }
+        touchDown(RightTile)
+        assertTrue(ExpandOrigins.contentTransition.value === returning && !returning.ending, "应在上一张卡停稳之前点")
+        touchUp(RightTile)
+        opensAndSettles(TestPage.Settings, opens)
+    }
+
+    @Test fun theSameCardReopensWhileItIsLanding() = returningFromLeft { opens ->
+        val returning = returnUntil { it.away < 1f && CardZoom.pageAlpha(it.grown, popping = true) == 0f }
+        assertTrue(returning.progress > 0.05f, "应在导航时钟走完、退场页撤掉之前点，实际 ${returning.progress}")
+        tap(LeftTile)
+        opensAndSettles(TestPage.Library, opens)
+        // 重新打开的页要能看见、能点
+        val before = detailClicks
+        tap(Offset(200f, 400f))
+        assertEquals(before + 1, detailClicks)
+    }
+
+    @Test fun aTapEarlyInTheReturnDoesNotReachTheBoard() = returningFromLeft { opens ->
+        val returning = returnUntil { it.window.right < 290f }
+        assertTrue(returning.away >= 1f)
+        tap(RightTile)
+        advance(1000)
+        assertEquals(listOf<TestPage>(TestPage.Library), opens)
+        assertEquals(1, stack.size)
     }
 
     @Test fun wideTileCrossfadesOnReturnToTheLiveBoard() = board(4f, 1f) {

@@ -327,8 +327,11 @@ object ExpandOrigins {
 
     val contentTransition: State<ContentTransition?> get() = contentState
 
-    /** 有转场正在跑：这时不该再从别的卡片发起一次（全局只有这一份转场状态）。 */
-    val busy: Boolean get() = contentState.value?.let { !it.ending && !it.endRequested } == true
+    /**
+     * 转场占着，不该再从卡片发起一次：正在展开、手指拖着页面，或者返回的卡面离原位还远（连按两下返回，第二下不能点中底页的卡片）。
+     * 卡面飞到原位附近、真卡片接手之后就放行，不等它停稳，上一次转场由 [onPush] 当场收掉。
+     */
+    val busy: Boolean get() = contentState.value?.let { !it.ending && !it.endRequested && it.away >= 1f } == true
 
     /*
      * 谁在转场不靠猜，由页面自己的位置定（见 expandFromOrigin）：只有正在进出的那一页（−1 < d < 0）在转场，
@@ -748,6 +751,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         val blurred = blur > 0.5f && alpha > 0f
         renderEffect = if (blurred) BlurEffect(blur, blur, TileMode.Clamp) else null
         compositingStrategy = if (blurred) CompositingStrategy.Auto else modulateUnlessHidden(alpha)
+        // 缩回去的页已经看不见，却还要等导航时钟走完才撤，点击仍按图层的位置命中。移出屏幕，不再压着原卡
+        if (popping && !byHand && alpha <= 0f) translationX = -2f * full.width
     }
     return object : PageTransition by base {
         override val motion: top.yukonga.miuix.kmp.nav.transition.NavMotion
