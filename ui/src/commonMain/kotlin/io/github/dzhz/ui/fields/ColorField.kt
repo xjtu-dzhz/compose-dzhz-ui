@@ -1,7 +1,5 @@
 package io.github.dzhz.ui.fields
 
-import io.github.dzhz.ui.theme.DzhzTheme
-import io.github.dzhz.ui.controls.Text
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -11,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +17,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -29,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -40,11 +42,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.hsvComponents
@@ -54,20 +62,30 @@ import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.Corners
 
 /**
- * 取色：左上一颗圆点是现在的颜色，方块里横着调鲜艳、竖着调明暗，下面一条选色相，再下面是常用色。
+ * 取色：最上面是色值，可以直接改；方块里横着调鲜艳、竖着调明暗，下面一条选色相，再下面是常用色。
  * 没有透明度：颜色只用来画色块、图标和主题色，存的时候不带透明度，给了反而对不上。
+ *
+ * 色值认 `#RRGGBB`、`RRGGBB`、`#RGB`。输到一半还认不出时颜色不变，离开输入框就写回现在的色值。
+ *
+ * @param swatches 常用色，给空的就不显示
+ * @param hex 要不要色值那一格；页面上已经显示着这个颜色时可以不要
+ * @param label 色值那一格的标题
  */
 @Composable
-fun ColorField(color: Color, onColorChanged: (Color) -> Unit, modifier: Modifier = Modifier, swatches: List<Color> = CommonColors) {
+fun ColorField(
+    color: Color,
+    onColorChanged: (Color) -> Unit,
+    modifier: Modifier = Modifier,
+    swatches: List<Color> = CommonColors,
+    hex: Boolean = true,
+    label: String = "",
+) {
     val emit by rememberUpdatedState(onColorChanged)
     val state = remember { HsvState(color) }
     SideEffect { state.follow(color) }
     val now = state.color
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(26.dp).clip(CircleShape).background(now))
-            Text(hexOf(now), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small, fontWeight = FontWeight.Medium)
-        }
+        if (hex) HexField(state, label) { emit(state.color) }
         Shades(state) { emit(state.color) }
         Hues(state) { emit(state.color) }
         val words = LocalUiWords.current
@@ -89,14 +107,46 @@ fun ColorField(color: Color, onColorChanged: (Color) -> Unit, modifier: Modifier
     }
 }
 
+@Composable
+private fun HexField(state: HsvState, label: String, changed: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val focus = LocalFocusManager.current
+    LaunchedEffect(focused) { if (!focused) state.typed = null }
+    TextField(
+        state.typed ?: hexOf(state.color),
+        { text ->
+            val to = colorOf(text)
+            if (to != null && to != state.color) {
+                state.set(to)
+                changed()
+            }
+            state.typed = text
+        },
+        Modifier.fillMaxWidth(), label = label, singleLine = true, interactionSource = source,
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        leadingIcon = { Box(Modifier.padding(start = 16.dp, end = 12.dp).size(26.dp).clip(CircleShape).background(state.color)) },
+    )
+}
+
 /** 取色用的色相、鲜艳、明暗。拖的时候以它为准；外面塞进来新颜色才跟过去——灰阶没有色相，跟着回声走会把色相拍成 0。 */
 @Stable
 private class HsvState(color: Color) {
     var hue by mutableFloatStateOf(0f)
+        private set
     var saturation by mutableFloatStateOf(0f)
+        private set
     var value by mutableFloatStateOf(0f)
+        private set
+
+    /** 现在的颜色。选的、填的原样留着，不从三个分量折回来，免得差一点点。 */
+    var color by mutableStateOf(color)
+        private set
+
+    /** 色值框里正在打的字；没在打就是 null，框里写现在的颜色。 */
+    var typed by mutableStateOf<String?>(null)
     private var synced = color.toArgb()
-    val color: Color get() = opaqueHsv(hue, saturation, value)
 
     init { set(color) }
 
@@ -105,6 +155,16 @@ private class HsvState(color: Color) {
         if (s > 0f && v > 0f) hue = h
         saturation = s
         value = v
+        color = to.copy(alpha = 1f)
+        typed = null
+    }
+
+    fun move(hue: Float = this.hue, saturation: Float = this.saturation, value: Float = this.value) {
+        this.hue = hue
+        this.saturation = saturation
+        this.value = value
+        color = opaqueHsv(hue, saturation, value)
+        typed = null
     }
 
     fun follow(outside: Color) {
@@ -121,8 +181,7 @@ private fun Shades(state: HsvState, changed: () -> Unit) {
     val grow = animateFloatAsState(if (held) 1.25f else 1f, spring(0.7f, 420f))
     Box(
         Modifier.fillMaxWidth().height(176.dp).drag({ held = it }) { at, area ->
-            state.saturation = (at.x / area.width).coerceIn(0f, 1f)
-            state.value = 1f - (at.y / area.height).coerceIn(0f, 1f)
+            state.move(saturation = (at.x / area.width).coerceIn(0f, 1f), value = 1f - (at.y / area.height).coerceIn(0f, 1f))
             changed()
         },
     ) {
@@ -146,12 +205,22 @@ private fun Shades(state: HsvState, changed: () -> Unit) {
 private fun Hues(state: HsvState, changed: () -> Unit) {
     var held by remember { mutableStateOf(false) }
     val grow = animateFloatAsState(if (held) 1.2f else 1f, spring(0.7f, 420f))
+    val name = LocalUiWords.current.hue
+    val change by rememberUpdatedState(changed)
     val rainbow = remember { List(13) { opaqueHsv(if (it == 12) 359.9f else it * 30f, 1f, 1f) } }
     Canvas(
         Modifier.ownsHorizontalDrag().fillMaxWidth().height(30.dp).drag({ held = it }) { at, area ->
             val pad = area.height / 2f
-            state.hue = ((at.x - pad) / (area.width - pad * 2f)).coerceIn(0f, 1f) * 359.9f
+            state.move(hue = ((at.x - pad) / (area.width - pad * 2f)).coerceIn(0f, 1f) * 359.9f)
             changed()
+        }.semantics {
+            contentDescription = name
+            progressBarRangeInfo = ProgressBarRangeInfo(state.hue, 0f..359.9f)
+            setProgress { to ->
+                state.move(hue = to.coerceIn(0f, 359.9f))
+                change()
+                true
+            }
         },
     ) {
         val pad = size.height / 2f
@@ -196,6 +265,19 @@ private fun Modifier.drag(held: (Boolean) -> Unit, moved: (Offset, Size) -> Unit
 }
 
 internal fun hexOf(color: Color): String = "#" + (color.toArgb() and 0xFFFFFF).toString(16).uppercase().padStart(6, '0')
+
+/** 认 `#RRGGBB`、`RRGGBB`、`#RGB`，前后的空白不算；其余是 null。 */
+internal fun colorOf(hex: String): Color? {
+    val digits = hex.trim().removePrefix("#")
+    // toLong(16) 认得 "+abcde"，先看清楚全是十六进制的字
+    if (!digits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+    val full = when (digits.length) {
+        3 -> digits.map { "$it$it" }.joinToString("")
+        6 -> digits
+        else -> return null
+    }
+    return Color(0xFF000000 or full.toLong(16))
+}
 
 /** 一圈色相里挑的八个，深浅底上都看得清。 */
 val CommonColors: List<Color> = listOf(0xFF3482FF, 0xFF00B2A9, 0xFF34B862, 0xFFF5B400, 0xFFFF8A1F, 0xFFF0484B, 0xFFE85D9E, 0xFF8B63E8).map { Color(it) }

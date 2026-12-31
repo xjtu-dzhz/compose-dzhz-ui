@@ -4,6 +4,7 @@ import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,11 +48,14 @@ import io.github.dzhz.ui.markdown.MarkdownText
 import io.github.dzhz.ui.markdown.MarkdownWords
 import io.github.dzhz.ui.media.ChartPoint
 import io.github.dzhz.ui.media.HoldLens
+import io.github.dzhz.ui.media.ScanFrame
 import io.github.dzhz.ui.media.TouchChart
 import io.github.dzhz.ui.media.ZoomableBox
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.theme.Corners
+import io.github.dzhz.ui.theme.dominantColor
+import io.github.dzhz.ui.theme.readableOn
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -61,6 +65,8 @@ internal val MediaDemos: List<Demo> = listOf(
     Demo("touch-chart", "划着看的图表", "Touch chart", DemoGroup.Media) { TouchChartDemo() },
     Demo("hold-lens", "按住放大镜", "Hold lens", DemoGroup.Media) { HoldLensDemo() },
     Demo("zoomable-box", "看大图", "Zoomable box", DemoGroup.Media) { ZoomableBoxDemo() },
+    Demo("scan-frame", "扫码取景框", "Scan frame", DemoGroup.Media) { ScanFrameDemo() },
+    Demo("dominant-color", "从图片取色", "Color from a picture", DemoGroup.Media) { DominantColorDemo() },
     Demo("markdown", "Markdown 正文", "Markdown", DemoGroup.Media) { MarkdownDemo() },
 )
 
@@ -203,6 +209,32 @@ private object LakePictures : MarkdownImageLoader {
         picture = image
         return image
     }
+}
+
+@Composable
+private fun ScanFrameDemo() = DemoColumn {
+    val shares = listOf(0.45f, 0.62f, 0.8f)
+    var size by remember { mutableIntStateOf(1) }
+    // 拿一张风景当相机画面
+    Box(Modifier.fillMaxWidth().height(420.dp).clip(ContinuousRoundedShape(Corners.Card)).placePicture(DemoPlaces[2])) {
+        ScanFrame(hint = tr("把二维码放进框里", "Put the code inside the frame"), share = shares[size])
+    }
+    AppSegmentedTabs(listOf(tr("小", "Small"), tr("中", "Medium"), tr("大", "Large")), size, { size = it })
+}
+
+@Composable
+private fun DominantColorDemo() = DemoColumn {
+    var place by remember { mutableIntStateOf(0) }
+    val color = remember(place) {
+        val image = ImageBitmap(96, 54)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, BitmapCanvas(image), Size(96f, 54f)) { drawPlace(DemoPlaces[place]) }
+        image.dominantColor() ?: Color.Gray
+    }
+    Box(Modifier.fillMaxWidth().height(200.dp).clip(ContinuousRoundedShape(Corners.Card)).placePicture(DemoPlaces[place]))
+    Box(Modifier.fillMaxWidth().clip(ContinuousRoundedShape(Corners.Menu)).background(color).padding(18.dp)) {
+        Text(tr("取到的颜色", "The color taken"), color = readableOn(color, Color.White))
+    }
+    PillButton(tr("换一张", "Another picture"), { place = (place + 1) % DemoPlaces.size }, Modifier.fillMaxWidth())
 }
 
 @Composable

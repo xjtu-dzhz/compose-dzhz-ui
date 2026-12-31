@@ -18,9 +18,11 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.scene.ComposeScenePointer
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -168,6 +170,29 @@ internal class InputScene private constructor(
             return node.children.firstNotNullOfOrNull(::walk)
         }
         return scene.semanticsOwners.firstNotNullOfOrNull { walk(it.rootSemanticsNode) }
+    }
+
+    private val textInput: SemanticsNode
+        get() {
+            fun walk(node: SemanticsNode): SemanticsNode? =
+                if (SemanticsActions.SetText in node.config) node else node.children.firstNotNullOfOrNull(::walk)
+            return scene.semanticsOwners.firstNotNullOf { walk(it.rootSemanticsNode) }
+        }
+
+    /** 画面上那个输入框里的字。 */
+    val fieldText: String get() = textInput.config[SemanticsProperties.EditableText].text
+
+    /** 点进输入框，把里面的字换成 [text]。 */
+    fun type(text: String) {
+        click(textInput.boundsInRoot.center)
+        textInput.config[SemanticsActions.SetText].action!!(AnnotatedString(text))
+        advance(100)
+    }
+
+    /** 按键盘上的完成键。 */
+    fun imeDone() {
+        textInput.config[SemanticsActions.OnImeAction].action!!()
+        advance(100)
     }
 
     companion object {

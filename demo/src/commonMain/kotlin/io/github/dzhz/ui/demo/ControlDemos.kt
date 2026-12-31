@@ -341,6 +341,7 @@ private fun DatePickerDemo() = DemoColumn(20.dp) {
     AppDatePickerDialog(asking, tr("出发日期", "Departure"), date, first, last, { asking = false }, { date = it; asking = false })
 }
 
+@Suppress("DEPRECATION")
 @Composable
 private fun ColorPickerDemo() = DemoColumn(18.dp) {
     var color by remember { mutableStateOf(Color(0xFF3E7BD6)) }

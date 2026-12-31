@@ -89,5 +89,5 @@ private fun ColorFieldDemo() = DemoColumn(20.dp) {
     Box(Modifier.fillMaxWidth().height(64.dp).clip(ContinuousRoundedShape(Corners.Menu)).background(color), Alignment.Center) {
         Text(tr("行程的颜色", "Trip color"), color = readableOn(color, Color.White), fontWeight = FontWeight.Medium)
     }
-    ColorField(color, { color = it }, Modifier.fillMaxWidth())
+    ColorField(color, { color = it }, Modifier.fillMaxWidth(), label = tr("色值", "Hex"))
 }

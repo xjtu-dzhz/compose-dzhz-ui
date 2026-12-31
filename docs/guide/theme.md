@@ -22,7 +22,7 @@ DzhzTheme(dark = isSystemInDarkTheme(), seed = Color(0xFF3E7BD6)) {
 | `dark` | 深色 | 跟随系统 |
 | `dynamicColor` | 从系统壁纸取色 | `false` |
 | `seed` | 用户自选的主题色 | `null` |
-| `wallpaperSeed` | 从应用自己的壁纸里取出的颜色；给了 `seed` 就不看它 | `null` |
+| `wallpaperSeed` | 从应用自己的壁纸里取出的颜色，用 [`dominantColor`](/components/dominant-color) 取；给了 `seed` 就不看它 | `null` |
 | `skin` | 整套皮肤；同时给了 `seed` 时只换掉皮肤的主色 | `null` |
 | `applySystemBars` | 状态栏、导航栏的图标跟着明暗走 | `true` |
 | `inputProfile` | 触屏还是鼠标键盘的手感 | 按平台定 |

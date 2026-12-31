@@ -16,7 +16,7 @@ order: 14
 SwatchRow(colors, selected = color, onSelect = { color = it }, more = { showPalette = true })
 ```
 
-放不下时横着滑。给了 `more`，最后会多一颗调色盘，用来打开完整的[取色面板](/components/color-picker)。
+放不下时横着滑。给了 `more`，最后会多一颗调色盘，用来打开完整的[取色面板](/components/color-field)。
 
 ## 参数
 

@@ -22,7 +22,7 @@ DzhzTheme(dark = isSystemInDarkTheme(), seed = Color(0xFF3E7BD6)) {
 | `dark` | Dark theme | follows the system |
 | `dynamicColor` | Take colors from the system wallpaper | `false` |
 | `seed` | Accent color chosen by the user | `null` |
-| `wallpaperSeed` | Color taken from the app's own wallpaper; ignored when `seed` is set | `null` |
+| `wallpaperSeed` | Color taken from the app's own wallpaper, with [`dominantColor`](/en/components/dominant-color); ignored when `seed` is set | `null` |
 | `skin` | A complete skin; with `seed`, only its accent color is replaced | `null` |
 | `applySystemBars` | Match the status and navigation bar icons to light or dark | `true` |
 | `inputProfile` | Behavior for touch, or for mouse and keyboard | by platform |
