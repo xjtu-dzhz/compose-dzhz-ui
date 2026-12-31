@@ -389,7 +389,7 @@ private fun StatTilesDemo() = DemoColumn(18.dp) {
         selected = at, onSelect = { at = it },
     )
     PillButton(tr("多一个想法", "Add an idea"), { ideas++ }, small = true)
-    StatTiles(listOf(StatItem(tr("早餐", "Breakfast"), "¥6.5"), StatItem(tr("午餐", "Lunch"), "¥18"), StatItem(tr("晚餐", "Dinner"), "¥22")))
+    StatTiles(listOf(StatItem(tr("早餐", "Breakfast"), "¥6.5"), StatItem(tr("午餐", "Lunch"), "¥18"), StatItem(tr("晚餐", "Dinner"), "¥22"), StatItem(tr("合计", "Total"), "¥46.5", emphasized = true)))
 }
 
 @Composable
