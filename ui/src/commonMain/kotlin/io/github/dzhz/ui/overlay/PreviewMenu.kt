@@ -196,7 +196,7 @@ fun Modifier.previewMenuAnchor(state: PreviewMenuState): Modifier = this
  *
  * 不给 [preview] 时那一条原样抬起来：太高就只留放得下的一段，字不缩小，截断的那头渐隐。
  *
- * @param cornerRadius 那一条自己的圆角；[containerColor] 是浮起来的底，列表里的行本身没有底色，要给所在卡片的颜色。
+ * @param cornerRadius 那一条自己的圆角，自己有底色的（例如未读的消息行）要给准，对不上时四角会露出 [containerColor]；[containerColor] 是浮起来的底，列表里的行本身没有底色，要给所在卡片的颜色。
  * @param sourceColor 那一条自己的底色（分类的颜色），变成 [preview] 时外框从这个颜色过渡到 [containerColor]；没有就不给。
  * @param header 菜单最上面的说明，例如这条消息属于哪一类。
  * @param accessory 浮在上面的一条，例如评论的表情回应；能点，点完自己调 [PreviewMenuState.close]。
@@ -395,7 +395,7 @@ private fun PreviewFrame(motion: PreviewMotion, radius: Dp, fill: Color, source:
         Modifier.fillMaxSize().graphicsLayer {
             alpha = if (motion.shown()) motion.fill else 0f
             shadowElevation = 16.dp.toPx() * motion.shadow
-            shape = RoundRectIn(motion.rect, motion.radius(radius.toPx(), PreviewRadius.toPx()))
+            shape = RoundRectIn(motion.rect, motion.radius(radius.toPx(), PreviewRadius.toPx()), smooth = true)
             clip = true
         }.drawBehind { drawRect(lerp(source, fill, motion.tint)) },
     )
@@ -411,7 +411,7 @@ private fun Modifier.previewContent(motion: PreviewMotion, radius: Dp): Modifier
     scaleX = fit
     scaleY = fit
     alpha = if (motion.shown()) motion.preview else 0f
-    shape = RoundRectIn(Rect(Offset.Zero, rect.size / fit), motion.radius(radius.toPx(), PreviewRadius.toPx()) / fit)
+    shape = RoundRectIn(Rect(Offset.Zero, rect.size / fit), motion.radius(radius.toPx(), PreviewRadius.toPx()) / fit, smooth = true)
     clip = true
 }
 
@@ -432,7 +432,7 @@ private fun Modifier.previewFace(motion: PreviewMotion, state: PreviewMenuState,
     alpha = if (motion.shown()) motion.face else 0f
     // 行按着时的压暗是方的，浮起来跟着外框收圆
     val seen = if (motion.rich) size.toRect() else Rect(0f, from, size.width, from + rect.height / fit)
-    shape = RoundRectIn(seen, motion.radius(radius.toPx(), radius.toPx()) * motion.fill)
+    shape = RoundRectIn(seen, motion.radius(radius.toPx(), radius.toPx()) * motion.fill, smooth = true)
     clip = true
 }.drawBehind {
     val layer = state.layer?.takeIf { !it.isReleased } ?: return@drawBehind
