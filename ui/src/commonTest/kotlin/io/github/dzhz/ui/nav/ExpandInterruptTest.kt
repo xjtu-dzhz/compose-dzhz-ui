@@ -98,6 +98,7 @@ class ExpandInterruptTest {
     fun pageTakingOverStartsFromWhereItWasReceding() {
         // 详情页刚开始往卡片上收，底下那页（自己也是从卡片打开的）正被它压着往后退
         val origin = openDetailFromCard()
+        ExpandOrigins.atRest(origin)
         reportPop(origin, 0.9f)
 
         val before = Recede.behind(0.99f)

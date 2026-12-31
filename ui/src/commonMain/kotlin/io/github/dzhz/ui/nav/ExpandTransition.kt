@@ -362,7 +362,8 @@ object ExpandOrigins {
 
     /** 正在进出的那一页每帧上报（绘制阶段）。 */
     internal fun report(origin: Origin, progress: Float, full: Size, popping: Boolean, running: Boolean, held: Boolean, pull: Offset? = null): Frame {
-        if (scope.pending === origin) scope.pending = null
+        val pendingOpen = scope.pending === origin
+        if (pendingOpen) scope.pending = null
         if (origin.gone) return Frame.Hide
         val current = contentState.value
         if (!running) {
@@ -377,7 +378,8 @@ object ExpandOrigins {
             if (current != null && current.origin !== origin && current.returningToCard) current.origin.gone = true
             val motion = when {
                 carried != null -> carried.motion
-                popping -> CardMotion(Rect(0f, 0f, full.width, full.height))
+                // 松手后还没画出展开的第一帧就返回，此时屏幕上仍是按下的卡片。
+                popping && !pendingOpen -> CardMotion(Rect(0f, 0f, full.width, full.height))
                 else -> CardMotion(pressed(origin))
             }
             // 被顶掉的那次返回还没落地：这一页的内容正被它压着往后退，接着从那个深度回来，不先跳回原大
@@ -523,7 +525,10 @@ object ExpandOrigins {
 
     /** 从压栈到叠加层第一次绘制之间，只有被点的卡片沿用松手时的缩放。 */
     internal fun pendingPress(source: ZoomOrigin): Origin? {
-        val opening = scope.pending ?: contentState.value?.takeIf { !it.popping && !it.overlayReady && !it.ending }?.origin
+        // 展开首帧前已改为返回，也要保持按压，直到叠加层接手，避免先恢复原大再缩回去。
+        val opening = scope.pending ?: contentState.value?.takeIf {
+            !it.overlayReady && !it.ending && (!it.popping || it.grown == 0f)
+        }?.origin
         return opening?.takeIf { it.source === source }
     }
 
