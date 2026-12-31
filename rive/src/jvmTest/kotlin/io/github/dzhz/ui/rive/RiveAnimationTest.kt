@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -258,6 +259,58 @@ class RiveAnimationTest {
             assertTrue(inputs.isPlaying)
             assertEquals(listOf("value=6.0"), player.messages)
             assertEquals(1, opens)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun lostRendererClosesReadySessionsAndAllowsRemount() {
+        val sessions = mutableListOf<RiveSession>()
+        val failures = mutableListOf<() -> Unit>()
+        val generation = mutableStateOf(0)
+        var stills = 0
+        var closed = 0
+        val source = RiveSource { _, _, _, ready, fail ->
+            DisposableEffect(Unit) {
+                failures += fail
+                ready(binding.required, Player())
+                onDispose { closed++ }
+            }
+        }
+        val scene = scene {
+            key(generation.value) {
+                Row {
+                    repeat(2) {
+                        RiveAnimation(source, binding, Modifier.size(64.dp), onReady = { sessions += it }) {
+                            DisposableEffect(Unit) {
+                                stills++
+                                onDispose { stills-- }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            scene.advance()
+            assertEquals(2, sessions.size)
+            assertTrue(sessions.all { it.isPlaying })
+            val lost = failures.toList()
+            lost.forEach { it() }
+            scene.advance()
+            assertEquals(2, closed)
+            assertEquals(2, stills)
+            assertTrue(sessions.none { it.isPlaying })
+
+            generation.value++
+            scene.advance()
+            lost.forEach { it() }
+            scene.advance()
+            assertEquals(4, sessions.size)
+            assertTrue(sessions.takeLast(2).all { it.isPlaying })
+            assertEquals(2, closed)
+            assertEquals(0, stills)
         } finally {
             scene.close()
         }

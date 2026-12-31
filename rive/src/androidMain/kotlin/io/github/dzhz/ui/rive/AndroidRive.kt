@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import app.rive.RenderContextStatus
 import app.rive.Result
 import app.rive.Rive
 import app.rive.RiveFileSource
@@ -45,6 +47,9 @@ private class AndroidRiveSource(private val source: RiveFileSource) : RiveSource
     ) {
         val context = LocalContext.current
         val worker = remember { WorkerLease(context) }.worker ?: return LoadFailure(onFailed)
+        // SDK 检测到上下文丢失后会永久停止绘制，已就绪的会话也要回退。
+        val status by worker.renderContextStatus.collectAsState()
+        if (status == RenderContextStatus.Lost) return LoadFailure(onFailed)
         val file = when (val result = rememberRiveFile(source, worker)) {
             is Result.Loading -> return
             is Result.Error -> return LoadFailure(onFailed, result.throwable)
@@ -139,43 +144,46 @@ private class AndroidSink(private val instance: ViewModelInstance) : RiveSink {
 
 /** 组合可能中途作废，那时 DisposableEffect 不会执行。 */
 private class WorkerLease(context: Context) : RememberObserver {
-    val worker: RiveWorker? = SharedWorker.acquire(context)
-    private var released = worker == null
+    private var shared = SharedWorker.acquire(context)
+    val worker: RiveWorker? get() = shared?.worker
 
     override fun onRemembered() = Unit
     override fun onForgotten() = release()
     override fun onAbandoned() = release()
 
     private fun release() {
-        if (released) return
-        released = true
-        SharedWorker.release()
+        val held = shared ?: return
+        shared = null
+        held.release()
     }
 }
 
 /** 主线程共享一条工作线程和一个 GL 上下文，最后一个实例离开时释放，不启动音频引擎。 */
-private object SharedWorker {
-    private var worker: RiveWorker? = null
+private class SharedWorker private constructor(val worker: RiveWorker) {
     private var users = 0
-
-    fun acquire(context: Context): RiveWorker? {
-        val current = worker ?: try {
-            app.rive.runtime.kotlin.core.Rive.init(context.applicationContext)
-            RiveWorker().also { worker = it }
-        } catch (e: Throwable) {
-            // 缺失或不匹配的原生库会抛出 LinkageError。
-            if (e is CancellationException || (e !is LinkageError && e !is Exception)) throw e
-            Log.w(TAG, "Cannot initialize Rive worker", e)
-            return null
-        }
-        users++
-        return current
-    }
 
     fun release() {
         if (--users > 0) return
-        val idle = worker
-        worker = null
-        idle?.release(TAG, "No active Rive players")
+        if (current === this) current = null
+        worker.release(TAG, "No active Rive players")
+    }
+
+    companion object {
+        private var current: SharedWorker? = null
+
+        fun acquire(context: Context): SharedWorker? {
+            // 旧会话可能尚未退出。新挂载不能复用失效的 worker，两者各自计数和释放。
+            val shared = current?.takeIf { it.worker.renderContextStatus.value == RenderContextStatus.Ready } ?: try {
+                app.rive.runtime.kotlin.core.Rive.init(context.applicationContext)
+                SharedWorker(RiveWorker()).also { current = it }
+            } catch (e: Throwable) {
+                // 缺失或不匹配的原生库会抛出 LinkageError。
+                if (e is CancellationException || (e !is LinkageError && e !is Exception)) throw e
+                Log.w(TAG, "Cannot initialize Rive worker", e)
+                return null
+            }
+            shared.users++
+            return shared
+        }
     }
 }
