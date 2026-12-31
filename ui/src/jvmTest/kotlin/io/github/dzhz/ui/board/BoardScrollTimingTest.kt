@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
+import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,7 +15,7 @@ import kotlin.test.assertTrue
 
 /** 拖动阈值是有意保留的距离。单独记录从按下起算的时间和滚动接管后逐帧的位移。 */
 class BoardScrollTimingTest {
-    @Test fun scrollStartsWhenTouchSlopIsCrossedThenFollowsEveryMove() {
+    @Test fun scrollStartsWhenTouchSlopIsCrossedThenFollowsEveryMove() = SwingUtilities.invokeAndWait {
         val layout = BoardLayout(List(6) { index ->
             BoardGroup("g$index", "组 $index", tiles = listOf(BoardTile("tile$index", "page$index", 0f, 0f, 4f, 2f)))
         })

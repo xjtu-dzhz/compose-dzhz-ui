@@ -15,12 +15,14 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+// 场景与 Compose 的延迟布局回调共用 EDT，避免关闭时并发修改 RectList。
 class BoardScrollBandsTest {
-    @Test fun slowScrollChecksFewerCoordinatesAndResizeResetsTheStep() {
+    @Test fun slowScrollChecksFewerCoordinatesAndResizeResetsTheStep() = SwingUtilities.invokeAndWait {
         val scroll = ScrollState(0)
         val height = mutableIntStateOf(800)
         val checked = mutableListOf<Int>()
@@ -49,7 +51,7 @@ class BoardScrollBandsTest {
         }
     }
 
-    @Test fun consecutiveLargeReversalsDrawTheDestinationOnTheFirstFrame() {
+    @Test fun consecutiveLargeReversalsDrawTheDestinationOnTheFirstFrame() = SwingUtilities.invokeAndWait {
         val scroll = ScrollState(0)
         val layout = BoardLayout(List(12) { i ->
             BoardGroup("g$i", tiles = listOf(BoardTile("t$i", "p$i", 0f, 0f, 4f, 2f)))
