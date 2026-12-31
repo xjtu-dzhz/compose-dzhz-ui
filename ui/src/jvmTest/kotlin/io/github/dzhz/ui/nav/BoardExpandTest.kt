@@ -54,30 +54,51 @@ class BoardExpandTest {
         }) { advance(900); test() }
     }
 
-    @Test fun pressedTileDoesNotGrowBackBeforeHandoff() = board(2f, 2f) {
-        fun height(): Int {
-            val pixels = framePixels()
-            return (0 until 800).count { y ->
-                val i = (400 * y + 100) * 4
-                (pixels[i + 2].toInt() and 255) > 160 && (pixels[i + 1].toInt() and 255) < 60
-            }
+    private fun InputScene.tileHeight(): Int {
+        val pixels = framePixels()
+        return (0 until 800).count { y ->
+            val i = (400 * y + 100) * 4
+            (pixels[i + 2].toInt() and 255) > 160 && (pixels[i + 1].toInt() and 255) < 60
         }
-        val rest = height()
+    }
+
+    @Test fun pressedTileDoesNotGrowBackBeforeHandoff() = board(2f, 2f) {
+        val rest = tileHeight()
         val at = Offset(100f, 90f)
         touchDown(at)
         // touchDown、frame、height 内的 framePixels 分别推进 16 ms。
         frame()
-        assertTrue(height() in 1 until rest, "按下后应尽早出现可见反馈")
+        assertTrue(tileHeight() in 1 until rest, "按下后应尽早出现可见反馈")
         advance(192)
-        val pressed = height()
+        val pressed = tileHeight()
         assertTrue(pressed in 1..rest - 3, "原高 $rest，按下 $pressed")
         touchUp(at)
-        val heights = List(6) { height() }.takeWhile { it > 0 }
+        val heights = List(6) { tileHeight() }.takeWhile { it > 0 }
         assertTrue(heights.isNotEmpty() && heights.all { abs(it - pressed) <= 1 }, "松手 $pressed，交接 $heights")
         advance(900)
         stack.removeAt(stack.lastIndex)
         advance(1300)
-        assertEquals(rest, height())
+        assertEquals(rest, tileHeight())
+    }
+
+    @Test fun backBeforeTheFirstOpeningFrameKeepsThePressedTile() = board(2f, 2f) {
+        val at = Offset(100f, 90f)
+        touchDown(at)
+        advance(96)
+        val pressed = tileHeight()
+        assertTrue(pressed > 0)
+        touchUp(at)
+        frame() // 松手后两帧，已压栈，但还没上报展开。
+        assertEquals(TestPage.Library, stack.last())
+        assertEquals(null, ExpandOrigins.contentTransition.value)
+        stack.removeAt(stack.lastIndex)
+
+        // 红色只在原卡上。详情闪到全屏时高度为零，提前放开按压时则会先变回原高。
+        val heights = List(4) { tileHeight() }
+        assertTrue(heights.all { abs(it - pressed) <= 1 }, "按下 $pressed，立即返回 $heights")
+        advance(900)
+        assertEquals(null, ExpandOrigins.contentTransition.value)
+        assertEquals(TestPage.Main, stack.last())
     }
 
     @Test fun smallTileOpensWithoutAJumpAndReturnsAtTheSamePace() = board(1f, 1f) {
