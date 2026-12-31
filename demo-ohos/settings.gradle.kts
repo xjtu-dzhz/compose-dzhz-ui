@@ -31,4 +31,6 @@ dependencyResolutionManagement {
 rootProject.name = "dzhz-ui-ohos"
 include(":client")
 include(":ui")
+include(":rive")
+project(":rive").projectDir = file("../rive/ohos")
 project(":ui").projectDir = file("../ui/ohos")

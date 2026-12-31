@@ -147,6 +147,14 @@ class OverlayHostState internal constructor(internal val window: Any, internal v
     val blocking: Boolean
         get() = entries.any { it.interactive && it.privacy?.canDrawOverlay != false }
 
+    /**
+     * 当前宿主或同一窗口的外层宿主仍在显示 [OverlayLayer]，包括停止交互后的退场和淡出的最后一帧。
+     * 不统计 [AboveOverlays] 的提示、单独登记的面板或其他窗口的浮层。判断是否拦截触摸请用 [blocking]。
+     */
+    val hasVisibleOverlayLayer: Boolean
+        get() = leaving.isNotEmpty() || entries.any { it.privacy?.canDrawOverlay != false } ||
+            (outer != null && outer.window === window && outer.hasVisibleOverlayLayer)
+
     /** 有交互中的层在忙，这时不该冒提醒（对话框、菜单）。底部面板开着时提醒照样画在它上面，不算。 */
     val coversNotices: Boolean
         get() = entries.any { it.interactive && it.coversNotices && it.privacy?.canDrawOverlay != false }

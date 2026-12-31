@@ -1,0 +1,50 @@
+name: Rive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ui/**"
+      - "rive/**"
+      - "gradle/libs.versions.toml"
+      - "kotlin-js-store/wasm/yarn.lock"
+      - ".github/workflows/rive.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ui/**"
+      - "rive/**"
+      - "gradle/libs.versions.toml"
+      - "kotlin-js-store/wasm/yarn.lock"
+      - ".github/workflows/rive.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rive-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  player:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - name: 验证鸿蒙纹理生命周期
+        run: node --test rive/ohos/host/rive.test.mjs
+      - name: 安装 Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" --channel=3
+      - name: 编译 Android、Web 并验证播放和回退
+        run: bash ./gradlew --console=plain --continue :rive:assembleAndroidMain :rive:compileKotlinWasmJs :rive:jvmTest
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rive-test-reports
+          path: rive/build/reports/tests

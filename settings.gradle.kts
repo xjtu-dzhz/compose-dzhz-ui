@@ -11,6 +11,7 @@ dependencyResolutionManagement {
 rootProject.name = "compose-dzhz-ui"
 include(":ui")
 include(":markdown")
+include(":rive")
 include(":demo")
 include(":demo-lite")
 include(":demo-android")

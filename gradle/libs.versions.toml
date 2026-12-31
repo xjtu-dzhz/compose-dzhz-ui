@@ -14,7 +14,13 @@ kotlinxDatetime = "0.8.0"
 jetbrainsLifecycle = "2.11.0"
 kotlinxBrowser = "0.5.0"
 
+riveAndroid = "11.17.2"
+riveCmp = "0.7.0"
+riveWeb = "2.61.0"
+
 [libraries]
+rive-android = { module = "app.rive:rive-android", version.ref = "riveAndroid" }
+rive-cmp-jvm = { module = "dev.muazkadan:rive-cmp-jvm", version.ref = "riveCmp" }
 latex-fonts-katex = { group = "io.github.huarangmeng", name = "latex-fonts-katex", version.ref = "latex" }
 latex-renderer = { group = "io.github.huarangmeng", name = "latex-renderer", version.ref = "latex" }
 highlights = { group = "dev.snipme", name = "highlights", version.ref = "highlights" }

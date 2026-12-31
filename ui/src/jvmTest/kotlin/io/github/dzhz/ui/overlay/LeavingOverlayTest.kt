@@ -19,15 +19,37 @@ import io.github.dzhz.ui.input.InputScene
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** 弹层怎么走：被页面直接拿走的也有收场；收起途中不再收触摸。 */
 class LeavingOverlayTest {
     private var picked by mutableStateOf<String?>(null)
+    private lateinit var host: OverlayHostState
+
+    @Test fun visibleLayersRespectWindowAndPrivacyBoundaries() {
+        val window = Any()
+        val outer = OverlayHostState(window)
+        val nested = OverlayHostState(window, outer)
+        val other = OverlayHostState(Any(), outer)
+        val privacy = object : OverlayPrivacy {
+            override var canDrawOverlay = false
+            override val capturePermit: Any? = null
+        }
+        outer.notices.add(NoticeEntry())
+        outer.sheets.add(1, separateWindow = true)
+        outer.entries.add(OverlayEntry(privacy))
+        assertFalse(nested.hasVisibleOverlayLayer)
+        privacy.canDrawOverlay = true
+        assertTrue(nested.hasVisibleOverlayLayer)
+        assertFalse(outer.blocking)
+        assertFalse(other.hasVisibleOverlayLayer)
+    }
 
     @Test fun `写在 if 里的对话框被直接拿走也会淡掉`() = InputScene.run(InputProfile.Touch, {
         OverlayHost {
+            host = checkNotNull(rememberOverlayHost())
             Box(Modifier.fillMaxSize().background(Color.White))
             picked?.let { name -> RoundDialog(show = true, { picked = null }, name) { Text(name) } }
         }
@@ -40,7 +62,11 @@ class LeavingOverlayTest {
         picked = null
         val first = framePixels()
         assertTrue(change(open, first) < change(open, empty) * 0.5f, "拿走的那一帧就没了")
+        advance(48)
+        assertFalse(host.blocking)
+        assertTrue(host.hasVisibleOverlayLayer)
         advance(500)
+        assertFalse(host.hasVisibleOverlayLayer)
         assertEquals(0f, change(empty, framePixels()), 0.001f)
     }
 
@@ -49,6 +75,7 @@ class LeavingOverlayTest {
         val got = mutableListOf<Int>()
         InputScene.run(InputProfile.Touch, {
             OverlayHost {
+                host = checkNotNull(rememberOverlayHost())
                 Box(Modifier.fillMaxSize())
                 RoundSheet(show, { show = false }, "提醒") {
                     Column { for (i in 0..5) Box(Modifier.fillMaxWidth().height(48.dp).clickable { got += i; show = false }) { Text("第 $i 项") } }
@@ -60,8 +87,11 @@ class LeavingOverlayTest {
             val at = assertNotNull(find("第 3 项"))
             touchDown(at); touchUp(at)
             repeat(4) { frame() }
+            assertFalse(host.blocking)
+            assertTrue(host.hasVisibleOverlayLayer)
             touchDown(at); touchUp(at)
             advance(900)
+            assertFalse(host.hasVisibleOverlayLayer)
             assertEquals(listOf(3), got)
         }
     }
