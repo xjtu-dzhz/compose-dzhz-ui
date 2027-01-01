@@ -48,7 +48,8 @@ order: 1.5
 | --- | --- |
 | 两到五个并列的视图 | [分段切换条](/components/segmented-tabs) |
 | 更多的分类 | [胶囊](/components/chip) |
-| 从几项里选一个，每项有说明 | [问卷选项](/components/choice-list) |
+| 从几项里选，扫一眼就能定 | [选项组](/components/option-group) |
+| 从几项里选，每项都要读一段话 | [问卷选项](/components/choice-list) |
 | 从几项里选一个，每项有图 | `PictureChoices` |
 | 有先后的几档 | [滑杆](/components/slider) |
 | 排序、筛选这类不常改的单选 | [下拉菜单](/components/dropdown-menu) |

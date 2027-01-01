@@ -48,7 +48,8 @@ Give `primary` to one button per screen. Other actions use the plain grey style,
 | --- | --- |
 | Two to five parallel views | [Segmented tabs](/en/components/segmented-tabs) |
 | More categories | [Chips](/en/components/chip) |
-| Pick one, each with a description | [Choice list](/en/components/choice-list) |
+| Pick from options that read at a glance | [Option group](/en/components/option-group) |
+| Pick from options that each need reading | [Choice list](/en/components/choice-list) |
 | Pick one, each with a picture | `PictureChoices` |
 | A few ordered steps | [Slider](/en/components/slider) |
 | A rarely changed choice such as sorting | [Dropdown menu](/en/components/dropdown-menu) |

@@ -3,7 +3,6 @@ package io.github.dzhz.ui.fields
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.surface.PressGround
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -37,7 +36,6 @@ import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.surface.LayerColors
-import io.github.dzhz.ui.surface.LocalInCard
 import io.github.dzhz.ui.surface.rememberTouch
 import io.github.dzhz.ui.surface.solidSurface
 import io.github.dzhz.ui.surface.touchable
@@ -53,7 +51,7 @@ internal fun FieldShell(focused: Boolean, corner: Dp, modifier: Modifier = Modif
     val touch = rememberTouch(enabled, SpotlightPreset.OpaqueMedium2, follow = false, press = false)
     val raised = animateFloatAsState(if (focused) 1f else 0f, spring(1f, 260f))
     val card = LayerColors.card
-    val rest = fill.takeOrElse { if (LocalInCard.current) LayerColors.button.copy(alpha = 0.62f).compositeOver(card) else card }
+    val rest = fill.takeOrElse { LayerColors.cell }
     val shape = remember(corner) { ContinuousRoundedShape(corner) }
     // 底单独一层：字不跟着底一起裁，光标和选字的把手露得出来
     Box(modifier.touchable(touch).graphicsLayer { alpha = if (enabled) 1f else 0.5f }) {

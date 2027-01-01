@@ -114,6 +114,7 @@ fun ChoiceList(state: ChoiceState, options: List<String>, allowOther: Boolean, m
 /**
  * 投票、问卷的一个选项：整块圆角卡片可点，文字占满左侧、长了自然折行，选中标记在右边，
  * 就是库里的单选、多选框。选中时底色和文字一起染上主色。
+ * 扫一眼就能选的短选项用 [AppOptionGroup]，合成一张卡。
  *
  * @param note 选项下面一句说明
  */
@@ -128,14 +129,14 @@ fun ChoiceTile(
     enabled: Boolean = true,
 ) {
     val scheme = DzhzTheme.colors
-    val card = LayerColors.card
+    val card = LayerColors.cell
     val tint = LayerColors.tint()
     val fill by animateColorAsState(if (selected) tint else card, tween(180))
     val ink by animateColorAsState(if (selected) scheme.accent else scheme.ink, tween(180))
     val touch = rememberTouch(enabled, SpotlightPreset.OpaqueMedium1, follow = false, letGoOnScroll = true)
     val source = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.42f }.touchable(touch).solidSurface(touch, ContinuousRoundedShape(Corners.Menu), fill)
+        modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.42f }.touchable(touch).solidSurface(touch, ContinuousRoundedShape(Corners.Menu), fill, edge = false)
             .then(if (multiple) Modifier.toggleable(selected, source, null, enabled, role = Role.Checkbox) { onClick() } else Modifier.selectable(selected, source, null, enabled, role = Role.RadioButton, onClick = onClick))
             .heightIn(min = 50.dp).padding(horizontal = 16.dp, vertical = 11.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,

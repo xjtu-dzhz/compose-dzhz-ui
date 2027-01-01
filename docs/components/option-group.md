@@ -6,16 +6,16 @@ order: 13
 
 # 选项组 AppOptionGroup
 
-对话框、面板里的一组选项。`AppOptionGroup` 是一张圆角卡片，里面放几行 `AppCheckRow`。
+一组扫一眼就能选的选项，用在页面、对话框和面板里。`AppOptionGroup` 是一张圆角卡片，里面放几行 `AppCheckRow`。
 
-<Demo id="option-group" :height="360" />
+<Demo id="option-group" :height="620" />
 
 ## 用法
 
 ```kotlin
 AppOptionGroup {
     notices.forEach { notice ->
-        AppCheckRow(notice.name, selected = notice in on, onClick = { toggle(notice) })
+        AppCheckRow(notice.name, selected = notice in on) { toggle(notice) }
     }
 }
 ```
@@ -24,7 +24,21 @@ AppOptionGroup {
 
 卡片里不限于 `AppCheckRow`，也可以放自己的行，例如文字加[单选](/components/radio)或[开关](/components/switch)。
 
-选项是整句话、或者要能自己填，用[问卷选项](/components/choice-list)。
+每一项都要停下来读一段话，或者要能自己填，用[问卷选项](/components/choice-list)。
+
+## 只能选一项
+
+`multiple` 传 `false`，卡片加上 `selectableGroup()`，读屏就会念成单选。文字下面可以带一句说明。
+
+```kotlin
+AppOptionGroup(Modifier.selectableGroup()) {
+    calendars.forEach { calendar ->
+        AppCheckRow(calendar.name, calendar == target, note = calendar.owner, multiple = false) { target = calendar }
+    }
+}
+```
+
+只有一句话要勾选的，用[勾选框](/components/checkbox)带一句话的写法，不用卡片。
 
 ## 参数
 
@@ -34,4 +48,7 @@ AppOptionGroup {
 | --- | --- | --- |
 | `text` | 文字，长了折行 | 必填 |
 | `selected` | 是否选中 | 必填 |
+| `note` | 文字下面一句说明 | `""` |
+| `multiple` | 能选好几项；`false` 是只能选一项 | `true` |
+| `enabled` | 能不能点；不能点时变淡 | `true` |
 | `onClick` | 点了做什么 | 必填 |

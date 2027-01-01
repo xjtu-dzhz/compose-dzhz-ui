@@ -99,9 +99,11 @@ fun Modifier.touchLight(touch: Touch): Modifier = if (touch.light == null) this 
  * @param solid 主色那种饱和的底
  * @param raised 浮起几成，影子跟着它；深色下没有影子，靠底色亮一级分开
  * @param shown 整块显出几成
+ * @param edge 平时画不画上沿的光，见 [softRim]
  */
 fun Modifier.solidSurface(
     touch: Touch, shape: Shape, fill: Color, solid: Boolean = false, elevation: Dp = 12.dp, raised: () -> Float = { 0f }, shown: () -> Float = { 1f },
+    edge: Boolean = true,
 ): Modifier = graphicsLayer {
     alpha = shown().coerceIn(0f, 1f)
     shadowElevation = if (touch.dark) 0f else elevation.toPx() * raised().coerceIn(0f, 1f)
@@ -109,7 +111,7 @@ fun Modifier.solidSurface(
     spotShadowColor = FloatShade
     this.shape = shape
     clip = true
-}.softRim(shape, fill, solid, touch.dark, touch.rim).touchLight(touch)
+}.softRim(shape, fill, solid, touch.dark, touch.rim, edge = edge).touchLight(touch)
 
 /** 浮起来的东西影子的颜色，各处同一个。 */
 internal val FloatShade = Color.Black.copy(alpha = 0.3f)

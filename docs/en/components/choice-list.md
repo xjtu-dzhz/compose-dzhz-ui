@@ -40,7 +40,7 @@ To use only the card and manage the state yourself, use `ChoiceTile`:
 ChoiceTile("Hiking", selected = picked, multiple = false, onClick = { picked = !picked })
 ```
 
-For short options in a sheet, the [option group](/en/components/option-group) takes less space.
+For short options that people can pick at a glance, use an [option group](/en/components/option-group), which puts them on one card instead of stacking a card for each.
 
 ## Parameters
 

@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -376,8 +377,19 @@ private fun OptionGroupDemo() = DemoColumn(20.dp) {
     val notices = listOf(tr("账单到期", "Bills due"), tr("行程变动", "Trip changes"), tr("照片整理好了", "Photo albums ready"))
     var on by remember { mutableStateOf(setOf(0, 1)) }
     AppOptionGroup {
-        notices.forEachIndexed { i, name -> AppCheckRow(name, i in on, { on = if (i in on) on - i else on + i }) }
+        notices.forEachIndexed { i, name -> AppCheckRow(name, i in on) { on = if (i in on) on - i else on + i } }
     }
+    val calendars = listOf(
+        tr("本机日历", "On this device") to tr("只在这台手机上看得到", "Visible on this phone only"),
+        tr("家庭", "Family") to tr("三个人共用", "Shared by three people"),
+        tr("节假日", "Holidays") to tr("只能看，不能写入", "Read only"),
+    )
+    var target by remember { mutableIntStateOf(0) }
+    AppOptionGroup(Modifier.selectableGroup()) {
+        calendars.forEachIndexed { i, (name, note) -> AppCheckRow(name, i == target, note = note, multiple = false, enabled = i != 2) { target = i } }
+    }
+    var keep by remember { mutableStateOf(true) }
+    AppCheckbox(keep, { keep = it }, tr("以后都写进这个日历", "Always use this calendar"))
     val rooms = listOf(tr("客厅", "Living room"), tr("厨房", "Kitchen"), tr("卧室", "Bedroom"), tr("书房", "Study"))
     var picked by remember { mutableStateOf(setOf(1)) }
     rooms.indices.chunked(2).forEach { pair ->

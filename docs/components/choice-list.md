@@ -40,7 +40,7 @@ PillButton("提交", { submit(state.answers) }, enabled = state.answers.isNotEmp
 ChoiceTile("爬山", selected = picked, multiple = false, onClick = { picked = !picked })
 ```
 
-面板里的短选项用[选项组](/components/option-group)更紧凑。
+扫一眼就能选的短选项用[选项组](/components/option-group)，合成一张卡，不要一项一张地叠起来。
 
 ## 参数
 
