@@ -7,12 +7,15 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.captionBar
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.scrollableArea
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -75,6 +79,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -389,16 +394,27 @@ private fun MorphSheetLayer(
                 Box(dragModifier) { SheetHandle() }
             },
             {
+                val layoutDirection = LocalLayoutDirection.current
                 Column(
                     Modifier
                         .closingInert(visible)
                         .semantics { paneTitle = pane }
                         .overlayInitialFocus(visible)
                         .watchHeld { motion.held = it }
+                        // 留白也接收拖动。共用正文的滚动进度，滚回顶端才把余量交给弹层。
                         .nestedScroll(connection)
-                        .verticalScroll(scroll)
-                        .padding(contentPadding)
-                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
+                        .scrollableArea(scroll, Orientation.Vertical)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
+                        .padding(
+                            top = contentPadding.calculateTopPadding(),
+                            bottom = contentPadding.calculateBottomPadding(),
+                        )
+                        // 内层只按实际视口测量、裁剪和移动正文，不再接第二份手势或越界效果。
+                        .verticalScroll(scroll, enabled = false, overscrollEffect = null)
+                        .padding(
+                            start = contentPadding.calculateStartPadding(layoutDirection),
+                            end = contentPadding.calculateEndPadding(layoutDirection),
+                        ),
                 ) { OnSheet { content() } }
             },
             { MorphSheetBlock(motion, appearance, blockBackground, dragModifier, overlayElementTitle) },
@@ -554,8 +570,8 @@ private fun MorphSheetLayer(
                     translationX = f.sheet.left + (x - sheet.left) * sheetScale - x
                     translationY = f.sheet.top + (y - sheet.top) * sheetScale - y
                     this.alpha = alpha
-                    // 只有变形途中外框比弹层小，要裁；停稳、滑动、尺寸冲过头时外框都包得住它
-                    clip = f.progress < 1f
+                    // 始终按当前弹层形状裁剪，避免停稳后溢出滚动内容直接贴住屏幕下沿或露出直角。
+                    clip = true
                     // 此刻的外框换算回这个孩子自己（缩放前）的坐标
                     shape = MorphSheetClipShape(
                         Rect(
