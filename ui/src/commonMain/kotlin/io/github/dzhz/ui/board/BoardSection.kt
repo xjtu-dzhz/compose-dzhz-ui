@@ -256,7 +256,8 @@ internal fun BoardSection(
                                 onStartEdit = onStartEdit,
                                 onRemoveTile = onRemoveTile,
                                 onPlacedCoords = { session.tileCoords[tile.id] = it },
-                                enterIndex = if (bornWithGroup[0]) enterIndex else GROUP_ENTER_MAX,
+                                // 入场序号只在这张卡加入时决定。组再重组时，已在场的卡不用改成跳过入场。
+                                enterIndex = remember { if (bornWithGroup[0]) enterIndex else GROUP_ENTER_MAX },
                             )
                         }
                     }

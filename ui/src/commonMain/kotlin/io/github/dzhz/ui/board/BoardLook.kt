@@ -5,10 +5,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
@@ -99,4 +99,5 @@ private val FrostOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
 /** 压在头图上的那一组（每列第一组）：标题用 [ink]。玻璃卡片从 [front] 透出头图；实色卡片铺成不透明的，头图不从里面透出来。 */
 internal class HeadOverlap(val ink: Color, val front: GlassFront?)
 
-internal val LocalHeadOverlap = staticCompositionLocalOf<HeadOverlap?> { null }
+// 头图就绪会更新取样层与字色。只让读它的卡面、组标题等重组，保留首组的手势与编辑角标。
+internal val LocalHeadOverlap = compositionLocalOf<HeadOverlap?> { null }

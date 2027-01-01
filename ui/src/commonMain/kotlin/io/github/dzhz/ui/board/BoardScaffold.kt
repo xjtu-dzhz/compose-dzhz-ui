@@ -447,6 +447,8 @@ private fun GroupContent(env: BoardEnv, index: Int, group: BoardGroup) {
     val board = env.board
     val session = board.session
     val editing = board.editing
+    // 头图取色等变化会重建 env。移除操作只在点击时读最新卡面与回调，别让每张卡跟着换闭包。
+    val latest by rememberUpdatedState(env)
     BoardSection(
         group = group,
         faces = env.faces,
@@ -473,7 +475,7 @@ private fun GroupContent(env: BoardEnv, index: Int, group: BoardGroup) {
         onAddTile = { editing.addTo = group },
         addTileMenu = { env.addMenu(group) },
         onDeleteGroup = { editing.confirmDelete = group },
-        onRemoveTile = { id -> if (!board.removeTile(id)) board.layout.tile(id)?.let { env.faces[it.faceKey] }?.let(env.onLastTile) },
+        onRemoveTile = { id -> if (!board.removeTile(id)) board.layout.tile(id)?.let { latest.faces[it.faceKey] }?.let(latest.onLastTile) },
         enterIndex = index,
         boardWidthPx = {
             val total = session.boardWidth.takeIf { it > 0f } ?: env.staging.estimatedBoardWidth
