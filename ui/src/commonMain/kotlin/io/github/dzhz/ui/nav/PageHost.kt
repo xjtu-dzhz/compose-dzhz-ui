@@ -154,7 +154,7 @@ fun PageFrame(
         Box(Modifier.fillMaxSize().swallowTouches { settling && !scope.canUseOpeningPage(type) }) {
             RecedePage({ Recede.ofPage(type, scope.relativeDepth) }) {
                 Box(Modifier.fillMaxSize(), content = background)
-                RecedingContent(Modifier.fillMaxSize(), behind) { content() }
+                RecedingPage(Modifier.fillMaxSize(), behind) { content() }
             }
         }
     }

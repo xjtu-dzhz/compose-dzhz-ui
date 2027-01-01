@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
@@ -25,8 +26,12 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
+import io.github.dzhz.ui.overlay.OverlayHost
+import io.github.dzhz.ui.overlay.OverlayLayer
+import io.github.dzhz.ui.page.AppPageScaffold
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -34,7 +39,7 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** 往后退：背景铺满不动，正文和底栏绕页面中心一起缩；回来以后原样。页面 400×800。 */
+/** 往后退：标了要退的内容绕页面中心一起缩，其余不动；回来以后原样。页面 400×800。 */
 @OptIn(ExperimentalComposeUiApi::class)
 class PageRecedeTest {
     @Test fun aRepeatedFrameReusesItsClipAndMatrixWithoutSnappingSubpixels() {
@@ -124,6 +129,80 @@ class PageRecedeTest {
         }
     }
 
+    /** 页面用了骨架：只有正文往后退，顶栏、底部操作区和悬浮按钮留在原处。 */
+    @Test fun barsOfAScaffoldPageStayPut() {
+        for (glassScaffold in listOf(true, false)) {
+            val seen = mutableMapOf<String, LayoutCoordinates>()
+            val mark: @Composable (String) -> Unit = { name -> Box(Modifier.size(48.dp).onGloballyPositioned { seen[name] = it }) }
+            recedes({ depth ->
+                RecedePage(depth) {
+                    RecedingPage(Modifier.fillMaxSize()) {
+                        if (glassScaffold) PageScaffold("标题", navigationIcon = { mark("顶栏") }, bottomBar = { mark("底部") }, floatingActionButton = { mark("悬浮") }) { mark("正文") }
+                        else AppPageScaffold(topBar = { mark("顶栏") }, bottomBar = { mark("底部") }, floatingActionButton = { mark("悬浮") }) { mark("正文") }
+                    }
+                }
+            }, seen) { rest, back ->
+                for (bar in listOf("顶栏", "底部", "悬浮")) assertEquals(rest[bar], back[bar], "$bar 应留在原处，新骨架=$glassScaffold")
+                assertReceded(rest.getValue("正文"), back.getValue("正文"))
+            }
+        }
+    }
+
+    /** 没用骨架的全屏页整页退。底栏上的页面外面还有一层，里外都认得出来，不会退两次。 */
+    @Test fun pagesWithoutAScaffoldRecedeAsAWholeAndOnlyOnce() {
+        for (nested in listOf(false, true)) {
+            val seen = mutableMapOf<String, LayoutCoordinates>()
+            val page: @Composable () -> Unit = { Box(Modifier.size(48.dp).onGloballyPositioned { seen["整页"] = it }) }
+            recedes({ depth ->
+                RecedePage(depth) {
+                    RecedingPage(Modifier.fillMaxSize()) {
+                        if (nested) RecedePage({ 0f }) { RecedingPage(Modifier.fillMaxSize()) { page() } } else page()
+                    }
+                }
+            }, seen) { rest, back -> assertReceded(rest.getValue("整页"), back.getValue("整页")) }
+        }
+    }
+
+    /** 弹层从页面里打开，却不在那一页里：自己不退，里面用了骨架也不改变那一页怎么退。 */
+    @Test fun overlaysDoNotRecedeWithThePageThatOpenedThem() {
+        val seen = mutableMapOf<String, LayoutCoordinates>()
+        val mark: @Composable (String) -> Unit = { name -> Box(Modifier.size(48.dp).onGloballyPositioned { seen[name] = it }) }
+        recedes({ depth ->
+            OverlayHost {
+                RecedePage(depth) {
+                    RecedingPage(Modifier.fillMaxSize()) {
+                        mark("整页")
+                        OverlayLayer(interactive = true) { AppPageScaffold { mark("弹层") } }
+                    }
+                }
+            }
+        }, seen) { rest, back ->
+            assertEquals(rest["弹层"], back["弹层"])
+            assertReceded(rest.getValue("整页"), back.getValue("整页"))
+        }
+    }
+
+    private fun assertReceded(rest: Offset, back: Offset) {
+        assertEquals(200 + (rest.x - 200) * Recede.SCALE, back.x, 0.5f)
+        assertEquals(400 + (rest.y - 400) * Recede.SCALE, back.y, 0.5f)
+    }
+
+    /** 退之前、退到底时各个标记在屏幕上的位置，退回来要和原来一样。 */
+    private fun recedes(content: @Composable (() -> Float) -> Unit, seen: Map<String, LayoutCoordinates>, check: (Map<String, Offset>, Map<String, Offset>) -> Unit) {
+        var depth by mutableFloatStateOf(0f)
+        InputScene.run(InputProfile.Touch, { content { depth } }) {
+            fun places() = seen.mapValues { it.value.localToRoot(Offset.Zero) }
+            advance(500)
+            val rest = places()
+            depth = 1f
+            advance(64)
+            check(rest, places())
+            depth = 0f
+            advance(64)
+            assertEquals(rest, places())
+        }
+    }
+
     @Test
     fun onlyContentRecedes() {
         var depth by mutableFloatStateOf(0f)
@@ -167,7 +246,7 @@ class PageRecedeTest {
                 assertEquals(Color.Red, at(px, py), "背景应铺满：$px,$py")
             }
             assertEquals(Color.Blue, at(x(0) + 3, y(0) + 3))
-            assertEquals(Color.Blue, at(200, y(744) - 3), "底栏上沿和正文一起往中间收")
+            assertEquals(Color.Blue, at(200, y(744) - 3), "标了的几块一起往中间收")
             assertEquals(Color.Green, at(x(0) + 3, y(744) + 3))
             assertEquals(Color.Green, at(x(400) - 3, y(800) - 3))
             // 返回时卡片落到哪，读的就是退着的位置

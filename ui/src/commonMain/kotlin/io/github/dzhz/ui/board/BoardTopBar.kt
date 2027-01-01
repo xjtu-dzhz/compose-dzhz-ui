@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.board
 
+import io.github.dzhz.ui.nav.RecedingContent
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
@@ -271,7 +272,10 @@ fun BoardTopBar(
                             translationY = -BOARD_BAR_HEIGHT.toPx() * fold
                         },
                     contentAlignment = Alignment.CenterStart,
-                ) { greeting() }
+                ) {
+                    // 停在顶部时它是正文的一部分，打开下一页跟着卡片往后退；栏上其他东西不动
+                    RecedingContent { greeting() }
+                }
             }
         }
     }

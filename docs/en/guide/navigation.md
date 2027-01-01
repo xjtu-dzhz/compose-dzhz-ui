@@ -45,7 +45,12 @@ Send every push through the same `open`, and do not skip `ExpandOrigins.onPush`.
 - Opened from a card: register the card with `rememberZoomOrigin`. The page grows out of it and shrinks back on return.
 - Opened any other way: the page slides in from the right.
 
-The main screen and any covered page recede a little. To move the content while the background stays put, wrap the content in `RecedingContent`. Pages registered with `page` are already wrapped; pass their background as `background`.
+When another page opens, the body of the page underneath recedes. Everything else stays put: the background, the top bar, the action area at the bottom of the page and floating buttons.
+
+- Pages registered with `page` that use `PageScaffold` or `AppPageScaffold` need nothing more. Full-screen pages without a scaffold recede as a whole.
+- If you use `AppPageScaffold` and record the glass source yourself, pass `recedeBody = false` and wrap the body in `RecedingBody` inside `glassSource`, so that the blur in the bar matches what shows below it.
+- Pass the background as the `background` parameter of `page`.
+- For the main screen, wrap the scrolling body in `RecedingContent` and keep the top bar outside. If it hosts other pages whose layout you do not know, use `RecedingPage`.
 
 If you return all the way to the main screen and switch tabs, call `ExpandOrigins.clear()` so nothing tries to shrink into a card that is no longer there.
 
