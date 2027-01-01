@@ -93,23 +93,3 @@ fun AppCheckRow(
         Canvas(Modifier.padding(start = 8.dp).size(18.dp)) { drawTick(colors.accent, written.value, 1.dp.toPx(), arcLine(2.2.dp.toPx())) }
     }
 }
-
-/** 单独一句要勾选的话，例如「同时删除缓存」「已经核对过」：勾选框在前，整行可点，没有底色。 */
-@Composable
-fun AppCheckLine(text: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val haptics = LocalHapticFeedback.current
-    Row(
-        modifier
-            .fillMaxWidth()
-            .toggleable(checked, remember { MutableInteractionSource() }, null, enabled, Role.Checkbox) {
-                haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-                onCheckedChange(it)
-            }
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) {
-        AppCheckbox(checked, null, enabled = enabled)
-        Text(text, Modifier.weight(1f).graphicsLayer { alpha = if (enabled) 1f else 0.42f }, style = DzhzTheme.type.small)
-    }
-}

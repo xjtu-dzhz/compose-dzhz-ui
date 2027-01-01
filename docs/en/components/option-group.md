@@ -38,13 +38,7 @@ AppOptionGroup(Modifier.selectableGroup()) {
 }
 ```
 
-## A single line
-
-For one statement to tick, such as "Also delete cached data" before deleting, use `AppCheckLine`. The checkbox comes first and there is no card behind it.
-
-```kotlin
-AppCheckLine("Also delete cached data", checked = wipe, onCheckedChange = { wipe = it })
-```
+For a single statement to tick, use a [checkbox](/en/components/checkbox) with a label instead of a card.
 
 ## Parameters
 

@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 
@@ -20,6 +21,10 @@ object LayerColors {
     /** 页面、面板里一块内容的底。 */
     val card: Color
         @Composable get() = DzhzTheme.colors.card
+
+    /** 可以点、可以填的一格的底：直接放在页面、面板上就是 [card]；放在卡片里换成浅灰，不然和卡片融成一片。 */
+    val cell: Color
+        @Composable get() = if (LocalInCard.current) button.copy(alpha = 0.62f).compositeOver(card) else card
 
     /**
      * 淡淡染上 [hue] 的底：选中的一格、次一级的主操作。全库只用这一个算法。
@@ -41,13 +46,14 @@ private val LocalOnSheet = staticCompositionLocalOf { false }
  */
 @Composable
 fun OnSheet(content: @Composable () -> Unit) {
+    // 从卡片里弹出来的面板，里面不算在卡片里
     if (LocalOnSheet.current || !LocalIsDarkTheme.current) {
-        content()
+        CompositionLocalProvider(LocalInCard provides false, content = content)
         return
     }
     val colors = DzhzTheme.colors
     val lifted = remember(colors) { colors.lifted() }
-    ProvideColors(lifted) { CompositionLocalProvider(LocalOnSheet provides true, content = content) }
+    ProvideColors(lifted) { CompositionLocalProvider(LocalOnSheet provides true, LocalInCard provides false, content = content) }
 }
 
 /** 每一级往上挪一格。 */

@@ -18,6 +18,14 @@ var done by remember { mutableStateOf(false) }
 AppCheckbox(done, onCheckedChange = { done = it })
 ```
 
+## With a label
+
+For a statement such as "Also delete cached data" before deleting, or "I have checked this" before submitting, pass `label`. Tapping the text works too, and screen readers announce one item.
+
+```kotlin
+AppCheckbox(wipe, onCheckedChange = { wipe = it }, label = "Also delete cached data")
+```
+
 ## Making the whole row tappable
 
 In a list, a tap anywhere on the row usually counts. Put the click handling on the row and pass `null` as `onCheckedChange`. The checkbox then only shows the state, and screen readers announce the row once.
@@ -40,4 +48,5 @@ If only one item can be selected, use a [radio](/en/components/radio). For a set
 | `checked` | Whether it is checked | required |
 | `onCheckedChange` | Receives the new value; display only when `null` | required |
 | `modifier` | The mark is always 24dp. Padding added here enlarges the touch area | `Modifier` |
+| `label` | The statement after the checkbox; leave it out for the checkbox alone | none |
 | `enabled` | Whether it responds; faded when it does not | `true` |

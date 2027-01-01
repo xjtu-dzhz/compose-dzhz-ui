@@ -50,7 +50,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.LocalUiWords
-import io.github.dzhz.ui.controls.AppCheckLine
 import io.github.dzhz.ui.controls.AppCheckRow
 import io.github.dzhz.ui.controls.AppCheckbox
 import io.github.dzhz.ui.controls.AppChipTabRow
@@ -390,7 +389,7 @@ private fun OptionGroupDemo() = DemoColumn(20.dp) {
         calendars.forEachIndexed { i, (name, note) -> AppCheckRow(name, i == target, note = note, multiple = false, enabled = i != 2) { target = i } }
     }
     var keep by remember { mutableStateOf(true) }
-    AppCheckLine(tr("以后都写进这个日历", "Always use this calendar"), keep, { keep = it })
+    AppCheckbox(keep, { keep = it }, tr("以后都写进这个日历", "Always use this calendar"))
     val rooms = listOf(tr("客厅", "Living room"), tr("厨房", "Kitchen"), tr("卧室", "Bedroom"), tr("书房", "Study"))
     var picked by remember { mutableStateOf(setOf(1)) }
     rooms.indices.chunked(2).forEach { pair ->

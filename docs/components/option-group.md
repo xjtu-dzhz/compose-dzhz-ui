@@ -38,13 +38,7 @@ AppOptionGroup(Modifier.selectableGroup()) {
 }
 ```
 
-## 单独一句
-
-删除前的「同时删除缓存」、提交前的「已经核对过」，只有一句话要勾选，用 `AppCheckLine`。勾选框在前，没有卡片底。
-
-```kotlin
-AppCheckLine("同时删除缓存", checked = wipe, onCheckedChange = { wipe = it })
-```
+只有一句话要勾选的，用[勾选框](/components/checkbox)带一句话的写法，不用卡片。
 
 ## 参数
 

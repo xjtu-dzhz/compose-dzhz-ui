@@ -1,10 +1,8 @@
 package io.github.dzhz.ui.controls
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -38,19 +36,6 @@ class OptionRowsTest {
             val off = assertNotNull(find("节假日"))
             touchDown(off); touchUp(off); frame()
             assertEquals(1, picked)
-        }
-    }
-
-    /** 单独一句的勾选：点文字也算。 */
-    @Test fun checkLineTogglesFromItsText() {
-        var on by mutableStateOf(false)
-        InputScene.run(InputProfile.Touch, { Column { AppCheckLine("同时删除缓存", on, { on = it }) } }) {
-            frame()
-            val row = assertNotNull(findNode("同时删除缓存"))
-            assertEquals(Role.Checkbox, row.config.getOrNull(SemanticsProperties.Role))
-            val at = row.boundsInRoot.center
-            touchDown(at); touchUp(at); frame()
-            assertEquals(true, on)
         }
     }
 }

@@ -1,7 +1,5 @@
 package io.github.dzhz.ui.fields
 
-import androidx.compose.ui.graphics.compositeOver
-import io.github.dzhz.ui.surface.LocalInCard
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Glyphs
 import androidx.compose.animation.core.animateFloatAsState
@@ -124,7 +122,7 @@ internal fun SearchCapsule(
     val colors = DzhzTheme.colors
     val tone = LocalSkinTone.current
     // 和别的输入框同一条规则：在白卡片里换浅灰，不然看不出边界
-    val fill = tone?.card ?: if (LocalInCard.current) LayerColors.button.copy(alpha = 0.62f).compositeOver(LayerColors.card) else LayerColors.card
+    val fill = tone?.card ?: LayerColors.cell
     val ink = colors.ink
     val muted = colors.muted
     // 长条不缩，只跟手、有光

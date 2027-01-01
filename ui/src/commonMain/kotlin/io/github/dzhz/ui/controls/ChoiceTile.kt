@@ -129,7 +129,7 @@ fun ChoiceTile(
     enabled: Boolean = true,
 ) {
     val scheme = DzhzTheme.colors
-    val card = LayerColors.card
+    val card = LayerColors.cell
     val tint = LayerColors.tint()
     val fill by animateColorAsState(if (selected) tint else card, tween(180))
     val ink by animateColorAsState(if (selected) scheme.accent else scheme.ink, tween(180))
