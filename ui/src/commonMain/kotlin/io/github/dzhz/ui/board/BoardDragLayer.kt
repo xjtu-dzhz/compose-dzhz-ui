@@ -116,19 +116,8 @@ internal fun Modifier.boardDragLayer(
                 currentOnDown(grab, press.position)
                 var finished = false
                 try {
-                    while (true) {
-                        val change = awaitPointerEvent(PointerEventPass.Initial)
-                            .changes.firstOrNull { it.id == press.id } ?: break
-                        // 被系统或祖先接走的抬手是取消，不能把预览落盘。
-                        if (change.isConsumed) break
-                        if (!change.pressed) {
-                            finished = true
-                            currentOnUp()
-                            break
-                        }
-                        currentOnMove(change.position)
-                        change.consume()
-                    }
+                    finished = dragAfterPickup(down, session) { currentOnMove(it) }
+                    if (finished) currentOnUp()
                 } finally {
                     if (!finished) currentOnCancel()
                 }
@@ -185,26 +174,51 @@ internal fun Modifier.boardDragLayer(
                     started = true
                     currentOnDown(hit, press.position)
                     press.consume()
-                    // 拿起之后的每一帧都在 Initial pass 上吃掉：这一层是滚动列的祖先，
-                    // 先于它看到事件，手指再快也不会被滚动列抢走
-                    while (true) {
-                        val change = awaitPointerEvent(PointerEventPass.Initial)
-                            .changes.firstOrNull { it.id == press.id } ?: break
-                        if (change.isConsumed) break
-                        if (!change.pressed) {
-                            finished = true
-                            currentOnUp()
-                            break
-                        }
-                        currentOnMove(change.position)
-                        change.consume()
-                    }
+                    finished = dragAfterPickup(down, session) { currentOnMove(it) }
+                    if (finished) currentOnUp()
                 }
             } finally {
                 // 手势被系统抢走 / 组合被销毁：整场作废（拖动中从不写草稿，清会话即可）
                 if (started && !finished) currentOnCancel()
             }
         }
+    }
+}
+
+/**
+ * 长按定时器有时先于积压的移动或抬起事件执行。若采样证明手指或笔在长按前
+ * 已松开或已越过阈值，撤销拿起，仍由下层接手这次输入。
+ * 没有这样的采样就保留长按，低帧率、原地等很久或已经开始拖动都不会撤销。
+ */
+private suspend fun AwaitPointerEventScope.dragAfterPickup(
+    down: PointerInputChange,
+    session: BoardDragSession,
+    move: (Offset) -> Unit,
+): Boolean {
+    val timeout = viewConfiguration.longPressTimeoutMillis
+    val slop = viewConfiguration.touchSlop
+    var waitingForMove = down.type == PointerType.Touch || down.type == PointerType.Stylus
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return false
+        if (change.isConsumed) return false
+        if (waitingForMove) {
+            fun early(time: Long) = time - down.uptimeMillis in 0 until timeout
+            fun crossed(at: Offset) = (at - down.position).getDistance() > slop
+            val beforeTimeout = early(change.uptimeMillis)
+            if ((beforeTimeout && (!change.pressed || crossed(change.position))) ||
+                change.historical.any { early(it.uptimeMillis) && crossed(it.position) }
+            ) {
+                // 误拿起的组从未跟手移动。先同步清除，避免 onCancel 将它置顶并启动归位动画。
+                if (session.mode == BoardDragMode.GROUP) session.abort()
+                return false
+            }
+            // 定时器前也可能先积压了几帧轻微晃动。别先消费这些位移，让滚动判定能连续观察。
+            if (beforeTimeout) continue
+            if (change.positionChangedIgnoreConsumed()) waitingForMove = false
+        }
+        if (!change.pressed) return true
+        move(change.position)
+        change.consume()
     }
 }
 

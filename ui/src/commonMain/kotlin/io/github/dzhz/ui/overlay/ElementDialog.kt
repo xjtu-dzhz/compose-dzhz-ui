@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +89,9 @@ internal fun ElementDialogLayer(
     val overlayElementTitle = remember { MorphTextSlot() }
     val dialogTitle = remember { MorphTextSlot() }
     val titleMatcher = remember { SharedTextMatcher() }
+    // 退场的末段只剩来源元素。透明的表单如果仍参与命中，closingInert 会吃掉再次点来源按钮的按下。
+    // 继续测量，保持标题和回弹的终点，重新打开时立即恢复放置。
+    val formVisible by remember(motion) { derivedStateOf { dialogContentAlpha(motion.sizeProgress) > 0f } }
 
     // 元素那一端的排版尺寸（元素原尺寸，取整）：覆盖层在那一端按它排元素的样子
     fun faceSize(): Pair<Int, Int>? {
@@ -186,6 +190,17 @@ internal fun ElementDialogLayer(
                 Box(
                     Modifier
                         .widthIn(max = RoundDialogDefaults.MaxWidth)
+                        .layout { measurable, constraints ->
+                            val form = measurable.measure(constraints)
+                            layout(form.width, form.height) {
+                                if (show || motion.lost || formVisible) {
+                                    form.place(0, 0)
+                                } else {
+                                    // 透明内容不再放置，旋转或分窗时仍按外层占位更新动画终点。
+                                    coordinates?.let { motion.end = Rect(it.positionInWindow() - host.originInWindow, it.size.toSize()) }
+                                }
+                            }
+                        }
                         .onGloballyPositioned { motion.end = Rect(it.positionInWindow() - host.originInWindow, it.size.toSize()) }
                         .graphicsLayer {
                             // 内容按对话框排好的样子画，整体缩放到此刻容器的宽度、顶边对齐，裁到容器里
