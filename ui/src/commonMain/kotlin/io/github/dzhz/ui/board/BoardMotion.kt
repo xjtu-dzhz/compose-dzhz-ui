@@ -1,5 +1,8 @@
 package io.github.dzhz.ui.board
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
@@ -15,6 +18,14 @@ import io.github.dzhz.ui.motion.springOver
  * 不会出现「拖到一起挤成一条线」。
  */
 internal val BoardTileGap = 8.dp
+
+/** 只跳过已经停在目标值的动画。回弹途中经过目标、或者刚取消旧目标时仍要接管。 */
+internal fun <T, V : AnimationVector> Animatable<T, V>.settledAt(target: T): Boolean =
+    !isRunning && value == target && targetValue == target
+
+internal suspend fun <T, V : AnimationVector> Animatable<T, V>.animateIfNeeded(target: T, spec: AnimationSpec<T>) {
+    if (!settledAt(target)) animateTo(target, spec)
+}
 
 /** 卡片入场、松开回弹的时长。 */
 internal const val BOARD_TILE_MOTION_MS = 400

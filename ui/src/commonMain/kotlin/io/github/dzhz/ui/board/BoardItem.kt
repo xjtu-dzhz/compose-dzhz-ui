@@ -108,7 +108,7 @@ import io.github.dzhz.ui.motion.springOver
  * 缩回来落在原尺寸上，不会落定后再弹一下。按压与可见性只在这里读，变化时不重组整张卡。
  */
 @Composable
-private fun TilePressDepth(
+internal fun TilePressDepth(
     press: MutableInteractionSource,
     editing: Boolean,
     depth: Animatable<Float, AnimationVector1D>,
@@ -116,16 +116,18 @@ private fun TilePressDepth(
     val pressed by press.collectIsPressedAsState()
     val pageVisible = LocalPageVisible.current
     LaunchedEffect(pressed, editing, pageVisible) {
+        // 还没按过的卡片没有按压要复原。按下、松开、编辑态变化都会重新进这里。
+        val down = pressed && !editing
+        if (!down && depth.settledAt(0f)) return@LaunchedEffect
         snapshotFlow { pageVisible.value }.collectLatest { visible ->
             if (visible) {
-                val down = pressed && !editing
                 // 进编辑态（长按拿起）不晃，免得和拿起动效叠在一起
                 val spec = when {
                     down -> TilePressIn
                     editing -> BoardTileMotion
                     else -> TileJellyOut
                 }
-                depth.animateTo(if (down) 1f else 0f, spec)
+                depth.animateIfNeeded(if (down) 1f else 0f, spec)
             } else {
                 depth.snapTo(0f)
             }
@@ -693,7 +695,9 @@ private fun rememberTileSpan(tile: BoardTile, resizeSpan: () -> Offset?): () -> 
     LaunchedEffect(spanAnimation) {
         snapshotFlow { resizeSpanState.value() to targetSpan.value }.collectLatest { (finger, target) ->
             if (finger != null) spanAnimation.snapTo(finger)
-            else spanAnimation.animateTo(target, springOver(0.86f, 0.32f, Offset(0.002f, 0.002f)))
+            else if (!spanAnimation.settledAt(target)) {
+                spanAnimation.animateTo(target, springOver(0.86f, 0.32f, Offset(0.002f, 0.002f)))
+            }
         }
     }
     // 连续尺寸只在测量、绘制和形态阈值判断里读取，不让指针每动一像素就重组整张卡面。

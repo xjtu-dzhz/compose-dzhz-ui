@@ -290,24 +290,24 @@ private fun rememberGroupReorderMotion(
     val reordering = session.mode == BoardDragMode.GROUP
     val shiftAnim = remember { Animatable(0f) }
     LaunchedEffect(reorderShift, lifted, reordering) {
-        when {
-            lifted -> shiftAnim.snapTo(0f)
-            !reordering -> shiftAnim.snapTo(0f)
-            else -> launch { shiftAnim.animateTo(reorderShift, GroupAvoidMotion) }
+        if (lifted || !reordering) {
+            if (!shiftAnim.settledAt(0f)) shiftAnim.snapTo(0f)
+        } else {
+            launch { shiftAnim.animateIfNeeded(reorderShift, GroupAvoidMotion) }
         }
     }
     // 被拿起的这一组像一张大卡片那样浮起来；其余的组退后一层（缩一点、变淡），
     // 这样它越过别的组时是「上面一层盖过下面一层」，不是两块内容互相穿过去
     val held = reordering && session.groupId == groupId
     val lift = remember { Animatable(0f) }
-    LaunchedEffect(held) { lift.animateTo(if (held) 1f else 0f, if (held) BoardGrabMotion else BoardEditMotion) }
+    LaunchedEffect(held) { lift.animateIfNeeded(if (held) 1f else 0f, if (held) BoardGrabMotion else BoardEditMotion) }
     val recede = remember { Animatable(0f) }
-    LaunchedEffect(reordering && !held) { recede.animateTo(if (reordering && !held) 1f else 0f, BoardEditMotion) }
+    LaunchedEffect(reordering && !held) { recede.animateIfNeeded(if (reordering && !held) 1f else 0f, BoardEditMotion) }
     // 挨近先被推开：弹簧阻尼很小，被拿起的组掠过时这一组晃一下再回正
     val pushAt = rememberUpdatedState(reorderPush)
     val push = remember { Animatable(0f) }
     LaunchedEffect(push) {
-        snapshotFlow { pushAt.value() }.collectLatest { push.animateTo(it, GroupNudgeMotion) }
+        snapshotFlow { pushAt.value() }.collectLatest { push.animateIfNeeded(it, GroupNudgeMotion) }
     }
     return GroupReorderMotion(shiftAnim, lift, recede, push)
 }
