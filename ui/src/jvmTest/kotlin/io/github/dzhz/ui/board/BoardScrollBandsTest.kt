@@ -28,7 +28,7 @@ class BoardScrollBandsTest {
         InputScene.run(InputProfile.Touch, {
             Spacer(Modifier.verticalScroll(scroll).height(3000.dp))
             LaunchedEffect(scroll) { snapshotFlow { scroll.value }.collect { previous++ } }
-            ObserveBoardScrollBands(scroll, height.intValue) { checked += scroll.value }
+            rememberBoardScrollBands(scroll, height.intValue).Register { checked += scroll.value }
         }) {
             repeat(34) {
                 scroll.dispatchRawDelta(4f)
@@ -46,6 +46,33 @@ class BoardScrollBandsTest {
                 frame()
             }
             assertEquals(listOf(136, 150, 149, 1349, 149), checked.drop(3))
+        }
+    }
+
+    @Test fun eachGroupChecksOnceAndDisposedGroupsStopChecking() {
+        val scroll = ScrollState(0)
+        val count = mutableIntStateOf(3)
+        val checks = List(3) { mutableListOf<Int>() }
+        InputScene.run(InputProfile.Touch, {
+            Spacer(Modifier.verticalScroll(scroll).height(3000.dp))
+            val bands = rememberBoardScrollBands(scroll, 800)
+            repeat(count.intValue) { index ->
+                bands.Register { checks[index] += scroll.value }
+            }
+        }) {
+            scroll.dispatchRawDelta(100f)
+            frame()
+            count.intValue = 1
+            advance(48)
+            scroll.dispatchRawDelta(600f)
+            frame()
+            count.intValue = 3
+            advance(48)
+            scroll.dispatchRawDelta(-700f)
+            frame()
+            assertEquals(listOf(0, 100, 700, 0), checks[0])
+            assertEquals(listOf(0, 100, 0), checks[1])
+            assertEquals(checks[1], checks[2])
         }
     }
 
