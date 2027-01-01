@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -59,12 +60,16 @@ import io.github.dzhz.ui.glass.base.asComposeShader
 import io.github.dzhz.ui.glass.base.isRuntimeShaderSupported
 import io.github.dzhz.ui.glass.base.movedFrom
 import io.github.dzhz.ui.glass.base.toLinearShader
+import io.github.dzhz.ui.page.LocalPageTransitionRunning
+import io.github.dzhz.ui.page.PageSignal
 import io.github.dzhz.ui.surface.frostedCardFinish
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * 壁纸卡片的玻璃：背景快照 + 每张卡一趟着色器。
@@ -84,6 +89,9 @@ private const val CAPTURE_SETTLE_MS = 120L
 
 /** 抓完后隔这么久补抓一次（壁纸淡入 180ms，留足余量）。 */
 private const val CAPTURE_FOLLOW_UP_MS = 450L
+
+/** 手势可以一直按着，连续进出也不能让已更新的壁纸一直不生效。 */
+private const val MAX_CAPTURE_DEFERRAL_MS = 1_500L
 
 /**
  * 壁纸背景的快照与它在页面里的位置。卡片取样的坐标都相对背景层算。
@@ -260,9 +268,10 @@ fun rememberWallpaperGlass(
     val direction = LocalLayoutDirection.current
     val glass = remember(backgroundLayer, frostRadius, density, direction) { WallpaperGlass() }
     val sourceSize = glass.sourceSize
+    val transition = LocalPageTransitionRunning.current
     val frostLayer = rememberGraphicsLayer()
     // 尺寸改变时取消旧的退避和补抓等待，等新尺寸稳定后再抓。
-    LaunchedEffect(glass, enabled, sourceSize) {
+    LaunchedEffect(glass, enabled, sourceSize, transition) {
         if (!enabled) {
             glass.clear()
             return@LaunchedEffect
@@ -296,21 +305,44 @@ fun rememberWallpaperGlass(
             trace("compose-dzhz-ui:glass:publish") { glass.publish(frost) }
             return true
         }
-        // 连着几轮都没变：背景在被反复重录但画面没动，等稳的时间逐轮加倍（最多 16 倍），不整屏空抓
-        var idle = 0
-        for (signal in glass.dirty) {
-            delay(CAPTURE_SETTLE_MS shl idle.coerceAtMost(4))
-            while (glass.dirty.tryReceive().isSuccess) Unit
-            var changed = capture()
-            // 壁纸有自己的图层：它解码后的淡入只重画那一层，外面这层不重录、不会再通知。
-            // 隔一会儿再抓一次，接住这类只在子层里发生的变化
-            delay(CAPTURE_FOLLOW_UP_MS)
-            // 这期间背景又重画过：放回去，下一轮照常走「等稳 → 抓」；没有就补抓
-            if (glass.dirty.tryReceive().isSuccess) glass.dirty.trySend(Unit) else changed = capture() || changed
-            idle = if (changed) 0 else idle + 1
-        }
+        runWallpaperCaptures(glass.dirty, transition, { glass.ready }, ::capture)
     }
     return glass
+}
+
+/** 只推迟已有快照时的整层读回。首次采样和尺寸变化后的重建仍按原时间执行。 */
+internal suspend fun runWallpaperCaptures(
+    dirty: Channel<Unit>,
+    transition: PageSignal,
+    ready: () -> Boolean,
+    capture: suspend () -> Boolean,
+) {
+    suspend fun waitForIdle() {
+        if (!ready() || !transition.value) return
+        withTimeoutOrNull(MAX_CAPTURE_DEFERRAL_MS) {
+            while (transition.value) {
+                snapshotFlow { transition.value }.first { !it }
+                // 让卡片落位，若刚好又点开另一张，仍让新转场先走。
+                delay(CAPTURE_SETTLE_MS)
+            }
+        }
+    }
+
+    // 连着几轮都没变：背景在被反复重录但画面没动，等稳的时间逐轮加倍（最多 16 倍）。
+    var idle = 0
+    for (signal in dirty) {
+        delay(CAPTURE_SETTLE_MS shl idle.coerceAtMost(4))
+        waitForIdle()
+        dirty.tryReceive() // CONFLATED 只保留一条，下一次采样已经包含这段时间的重画
+        var changed = capture()
+        // 子图层解码、淡入不会触发外层重录。即使没有新通知也要补抓最后的画面。
+        delay(CAPTURE_FOLLOW_UP_MS)
+        // 已有新通知就直接进下一轮，不为同一轮重画等待两次转场。
+        val pending = dirty.tryReceive().isSuccess
+        if (!pending) waitForIdle()
+        if (pending || dirty.tryReceive().isSuccess) dirty.trySend(Unit) else changed = capture() || changed
+        idle = if (changed) 0 else idle + 1
+    }
 }
 
 /** 这台设备能不能跑玻璃着色器（Android 13 起）。 */
