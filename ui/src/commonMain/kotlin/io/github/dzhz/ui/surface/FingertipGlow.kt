@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,18 +77,28 @@ fun rememberCardLight(): CardLight {
     val scope = rememberCoroutineScope()
     val bright = LocalBrightLight.current
     DisposableEffect(bright) { onDispose { bright?.ask?.invoke(false) } }
-    return remember(scope, bright) { CardLight(scope, bright) }
+    val shaders = remember { cardShaders() }
+    return remember(scope, bright, shaders) { CardLight(scope, bright, shaders) }
 }
 
+/** 只复用编译结果，每张卡的着色器和参数仍然独立。跟着光场释放，包括组合中途放弃的情况。 */
+internal interface CardShaders : RememberObserver {
+    fun create(): RuntimeShader
+    override fun onRemembered() = Unit
+    override fun onAbandoned() = onForgotten()
+}
+
+internal expect fun cardShaders(): CardShaders
+
 @Composable
-private fun rememberCardShader(): RuntimeShader? =
-    remember { if (isRuntimeShaderSupported()) runCatching { RuntimeShader(CARD_LIGHT) }.getOrNull() else null }
+private fun rememberCardShader(light: CardLight): RuntimeShader? =
+    remember(light.shaders) { if (isRuntimeShaderSupported()) runCatching { light.shaders.create() }.getOrNull() else null }
 
 /** 被拿起、跟着手走的那一张。手指始终按在卡片的同一点上，所以光从那一点亮开。 */
 @Composable
 fun Modifier.liftedGlow(light: CardLight, shape: Shape, corner: Dp): Modifier {
     val dark = LocalIsDarkTheme.current
-    val shader = rememberCardShader()
+    val shader = rememberCardShader(light)
     return drawWithCache {
         val edge = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
         onDrawWithContent {
@@ -105,7 +116,7 @@ fun Modifier.fingertipGlow(shape: Shape, corner: Dp = 24.dp): Modifier {
     val light = LocalCardLight.current ?: return this
     val dark = LocalIsDarkTheme.current
     val card = remember { CardPlace() }
-    val shader = rememberCardShader()
+    val shader = rememberCardShader(light)
     return onGloballyPositioned { card.coordinates = it }.drawWithCache {
         val edge = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
         onDrawWithContent {
@@ -167,7 +178,7 @@ private fun DrawScope.paintLight(light: CardLight, shader: RuntimeShader?, sourc
 private fun Size.getDiagonal() = Offset(width, height).getDistance()
 
 /** 离拿起的那张卡越近越亮，按两张卡的边算距离，所以光是贴着边的一条，不是一个圆。 */
-private const val CARD_LIGHT = """
+internal const val CARD_LIGHT = """
 uniform float2 size;
 uniform float corner;
 uniform float4 source;
@@ -217,7 +228,11 @@ half4 main(float2 p) {
 
 /** 一片卡片共用的那束光：手指在哪、按下几成 [lit]、长按几成 [lift]。光心用弹簧追手指，拖着时有一点拖尾。 */
 @Stable
-class CardLight internal constructor(private val scope: CoroutineScope, internal val bright: BrightLight? = null) {
+class CardLight internal constructor(
+    private val scope: CoroutineScope,
+    internal val bright: BrightLight?,
+    internal val shaders: CardShaders,
+) {
     private val x = Animatable(0f)
     private val y = Animatable(0f)
     internal val lit = Animatable(0f)
