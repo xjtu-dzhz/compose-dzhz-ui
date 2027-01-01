@@ -73,8 +73,11 @@ fun Modifier.trackRimTouch(touch: RimTouch, enabled: Boolean): Modifier = pointe
  *
  * @param solid 主色那种饱和的底：白光要亮一点才看得见
  * @param answers 这一下按的是不是它，不是就不亮；绘制时读
+ * @param edge 平时画不画上沿的光。几块同样的东西叠在一起时给 `false`，只在按住时亮，不然像一摞按钮
  */
-fun Modifier.softRim(shape: Shape, fill: Color, solid: Boolean, dark: Boolean, touch: RimTouch, answers: () -> Boolean = { true }): Modifier = drawWithCache {
+fun Modifier.softRim(
+    shape: Shape, fill: Color, solid: Boolean, dark: Boolean, touch: RimTouch, answers: () -> Boolean = { true }, edge: Boolean = true,
+): Modifier = drawWithCache {
     val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
     // 描边压在轮廓上，外面那半被裁掉，看见的是一半宽
     val fine = Stroke(2.dp.toPx())
@@ -99,10 +102,12 @@ fun Modifier.softRim(shape: Shape, fill: Color, solid: Boolean, dark: Boolean, t
     val start = 20.dp.toPx()
     val end = 120.dp.toPx()
     onDrawBehind {
-        drawRect(body)
-        drawPath(path, below, style = fine)
-        drawPath(path, sheen, style = wide)
-        drawPath(path, above, style = fine)
+        if (edge) {
+            drawRect(body)
+            drawPath(path, below, style = fine)
+            drawPath(path, sheen, style = wide)
+            drawPath(path, above, style = fine)
+        } else drawRect(fill)
         val lit = if (answers()) touch.lit else 0f
         if (lit > 0.01f) {
             // 从手指旁边一小段起，和里面的指尖光一起往两边漫；要比里面的光弱，不然看不出漫开
