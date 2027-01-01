@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -37,7 +38,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.DrawModifierNode
@@ -59,12 +59,22 @@ import io.github.dzhz.ui.glass.base.asComposeShader
 import io.github.dzhz.ui.glass.base.isRuntimeShaderSupported
 import io.github.dzhz.ui.glass.base.movedFrom
 import io.github.dzhz.ui.glass.base.toLinearShader
+import io.github.dzhz.ui.page.LocalPageTransitionRunning
+import io.github.dzhz.ui.page.PageSignal
 import io.github.dzhz.ui.surface.frostedCardFinish
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * 壁纸卡片的玻璃：背景快照 + 每张卡一趟着色器。
@@ -84,6 +94,9 @@ private const val CAPTURE_SETTLE_MS = 120L
 
 /** 抓完后隔这么久补抓一次（壁纸淡入 180ms，留足余量）。 */
 private const val CAPTURE_FOLLOW_UP_MS = 450L
+
+/** 手势可以一直按着，连续进出也不能让已更新的壁纸一直不生效。 */
+private const val MAX_CAPTURE_DEFERRAL_MS = 1_500L
 
 /**
  * 壁纸背景的快照与它在页面里的位置。卡片取样的坐标都相对背景层算。
@@ -260,9 +273,10 @@ fun rememberWallpaperGlass(
     val direction = LocalLayoutDirection.current
     val glass = remember(backgroundLayer, frostRadius, density, direction) { WallpaperGlass() }
     val sourceSize = glass.sourceSize
+    val transition = LocalPageTransitionRunning.current
     val frostLayer = rememberGraphicsLayer()
     // 尺寸改变时取消旧的退避和补抓等待，等新尺寸稳定后再抓。
-    LaunchedEffect(glass, enabled, sourceSize) {
+    LaunchedEffect(glass, enabled, sourceSize, transition) {
         if (!enabled) {
             glass.clear()
             return@LaunchedEffect
@@ -271,7 +285,7 @@ fun rememberWallpaperGlass(
         // 上一次发布的画面的指纹：抓到的和它一样就不再发布
         var published = 0
         /** 抓一次；画面和上次发布的不一样才发布，返回有没有变。 */
-        suspend fun capture(): Boolean {
+        suspend fun capture(readback: WallpaperReadback): Boolean {
             val clear = runCatching { backgroundLayer.toImageBitmap() }.getOrNull() ?: return false
             if (clear.width <= 0 || clear.height <= 0 || glass.sourceSize != sourceSize) return false
             if (sourceSize != IntSize.Zero && sourceSize != IntSize(clear.width, clear.height)) return false
@@ -287,30 +301,77 @@ fun rememberWallpaperGlass(
             val frost = runCatching { frostLayer.toImageBitmap() }.getOrNull() ?: return false
             // 导出图层时可能挂起，回来时窗口已经换了尺寸。
             if (glass.sourceSize != sourceSize) return false
-            // 缩小后的那张读回来算指纹（很小，读一次不贵）：背景层被重录不等于画面变了，
+            // 缩小后的那张读回来算指纹。背景层被重录不等于画面变了，
             // 一样的画面再发布一遍只会让所有读它的地方白重画，重画又可能再触发重录
-            val pixels = runCatching { frost.toPixelMap() }.getOrNull()
-            val print = pixels?.buffer?.contentHashCode() ?: 0
-            if (pixels != null && glass.ready && print == published) return false
-            published = print
+            val print = runCatching { readback.fingerprint(frost) }.getOrNull()
+            if (print != null && glass.ready && print == published) return false
+            published = print ?: 0
             trace("compose-dzhz-ui:glass:publish") { glass.publish(frost) }
             return true
         }
-        // 连着几轮都没变：背景在被反复重录但画面没动，等稳的时间逐轮加倍（最多 16 倍），不整屏空抓
-        var idle = 0
-        for (signal in glass.dirty) {
-            delay(CAPTURE_SETTLE_MS shl idle.coerceAtMost(4))
-            while (glass.dirty.tryReceive().isSuccess) Unit
-            var changed = capture()
-            // 壁纸有自己的图层：它解码后的淡入只重画那一层，外面这层不重录、不会再通知。
-            // 隔一会儿再抓一次，接住这类只在子层里发生的变化
-            delay(CAPTURE_FOLLOW_UP_MS)
-            // 这期间背景又重画过：放回去，下一轮照常走「等稳 → 抓」；没有就补抓
-            if (glass.dirty.tryReceive().isSuccess) glass.dirty.trySend(Unit) else changed = capture() || changed
-            idle = if (changed) 0 else idle + 1
-        }
+        runWallpaperCaptures(glass.dirty, transition, { glass.ready }, ::capture)
     }
     return glass
+}
+
+/** 同一来源的连续抓取复用像素数组。补抓结束就放手，静止的壁纸只保留已发布的图片。 */
+internal class WallpaperReadback {
+    private var buffer: IntArray? = null
+
+    fun fingerprint(image: ImageBitmap): Int {
+        val count = image.width * image.height
+        val pixels = buffer?.takeIf { it.size == count } ?: IntArray(count).also { buffer = it }
+        image.readPixels(pixels)
+        return pixels.contentHashCode()
+    }
+
+    fun release() { buffer = null }
+}
+
+/** 只推迟已有快照时的整层读回。首次采样和尺寸变化后的重建仍按原时间执行。 */
+@OptIn(FlowPreview::class)
+internal suspend fun runWallpaperCaptures(
+    dirty: Channel<Unit>,
+    transition: PageSignal,
+    ready: () -> Boolean,
+    capture: suspend (WallpaperReadback) -> Boolean,
+) {
+    // 把原定读回前的最后 120 ms 当作静默窗口。窗口内哪怕只动一下，也从停稳时重新计时。
+    suspend fun waitForQuiet() {
+        if (!ready()) return delay(CAPTURE_SETTLE_MS)
+        withTimeoutOrNull(CAPTURE_SETTLE_MS + MAX_CAPTURE_DEFERRAL_MS) {
+            snapshotFlow { transition.value }.debounce(CAPTURE_SETTLE_MS).first { !it }
+        }
+    }
+
+    // 补抓可以被新的重画通知替代。到原定时间再消费通知，避免重复推迟或提前进入下一轮。
+    suspend fun needsFreshCycle(): Boolean = coroutineScope {
+        delay(CAPTURE_FOLLOW_UP_MS - CAPTURE_SETTLE_MS)
+        val quiet = launch(start = CoroutineStart.UNDISPATCHED) { waitForQuiet() }
+        delay(CAPTURE_SETTLE_MS)
+        select {
+            dirty.onReceive { quiet.cancel(); true }
+            quiet.onJoin { false }
+        }
+    }
+
+    // 连着几轮都没变：背景在被反复重录但画面没动，等稳的时间逐轮加倍（最多 16 倍）。
+    var idle = 0
+    val readback = WallpaperReadback()
+    for (signal in dirty) {
+        delay((CAPTURE_SETTLE_MS shl idle.coerceAtMost(4)) - CAPTURE_SETTLE_MS)
+        waitForQuiet()
+        dirty.tryReceive() // CONFLATED 只保留一条，下一次采样已经包含这段时间的重画
+        var changed = capture(readback)
+        // 子图层解码、淡入不会触发外层重录。即使没有新通知也要补抓最后的画面。
+        if (needsFreshCycle()) {
+            dirty.trySend(Unit)
+        } else {
+            changed = capture(readback) || changed
+            readback.release()
+        }
+        idle = if (changed) 0 else idle + 1
+    }
 }
 
 /** 这台设备能不能跑玻璃着色器（Android 13 起）。 */

@@ -34,6 +34,9 @@ val LocalEnterAnimations = staticCompositionLocalOf { PageSignal.True }
  */
 val LocalPageSettling = staticCompositionLocalOf { PageSignal.False }
 
+/** 当前导航宿主（含外层）正在转场，被覆盖的底页也要推迟非必要的重活。 */
+internal val LocalPageTransitionRunning = staticCompositionLocalOf { PageSignal.False }
+
 /**
  * 所在页面此刻是否真的显示着。被别的页盖住、不是底栏当前那一格时为假：常驻动画停下，开着的面板和菜单跟着消失。
  * 由 [io.github.dzhz.ui.nav.PageHost] 和 [TabPageHost] 提供；自己写宿主的要自己给。

@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.preferredFrameRate
 import io.github.dzhz.ui.page.LocalEnterAnimations
 import io.github.dzhz.ui.page.LocalPageSettling
+import io.github.dzhz.ui.page.LocalPageTransitionRunning
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.page.PageSignal
 import io.github.dzhz.ui.page.excludeFromPageText
@@ -205,7 +206,14 @@ internal fun Modifier.swallowTouches(active: () -> Boolean): Modifier = pointerI
 private fun StableNavScope(content: @Composable () -> Unit) {
     val live = rememberUpdatedState(LocalNavTransitionScope.current)
     val stable = remember { ForwardingNavTransitionScope(live) }
-    CompositionLocalProvider(LocalNavTransitionScope provides stable, content = content)
+    // 只观察本页所在的导航树。另一窗口切到前台时，不能跟着切换等待的转场。
+    val outer = LocalPageTransitionRunning.current
+    val running = remember(outer) { PageSignal { stable.isRunning || outer.value } }
+    CompositionLocalProvider(
+        LocalNavTransitionScope provides stable,
+        LocalPageTransitionRunning provides running,
+        content = content,
+    )
 }
 
 @Stable
