@@ -156,7 +156,13 @@ object ExpandOrigins {
          * 返回时飞着的那一块离原位还有多远：1 以上 = 还远，0 = 就在原位。大小差到 [NEAR_SIZE]、位置差到短边的 [NEAR_SHIFT] 各算 1，取大的。
          * 小于 1 起由真元素自己接着飞（见 [ExpandOrigins.follow]），叠加层的替身同时淡出。
          */
-        internal val away: Float get() = if (returningToCard) awayFrom(origin.bounds) else Float.MAX_VALUE
+        internal val away: Float
+            get() {
+                if (!returningToCard) return Float.MAX_VALUE
+                // 底页缩放和叠加层的图层回调没有固定次序。交接双方都用帧初弹簧追的那个位置，
+                // 否则同一帧里先后读到两份原卡坐标，替身的透明度就会随回调次序变化。
+                return awayFrom(origin.landing ?: origin.bounds)
+            }
 
         internal fun awayFrom(anchor: Rect): Float {
             val at = window
@@ -301,10 +307,10 @@ object ExpandOrigins {
     internal fun follow(source: ZoomOrigin): ElementTransform? {
         val transition = contentState.value ?: return null
         if (transition.origin.source !== source || transition.ending || !transition.overlayReady) return null
-        if (!transition.returningToCard) return null
+        if (transition.away >= 1f) return null
+        // 是否接手已经按帧初位置确定。实际绘制还要按此刻的底页缩放换回本地坐标。
         val live = source.liveBounds()
         val rest = live ?: transition.origin.fallbackBounds
-        if (transition.awayFrom(rest) >= 1f) return null
         val size = source.localSize() ?: return null
         val at = transition.window
         val shift = at.topLeft - rest.topLeft
