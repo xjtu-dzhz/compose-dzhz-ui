@@ -318,7 +318,10 @@ class BoardExpandTest {
         InputScene.run(InputProfile.Touch, {
             PageHost(stack, {}) { expand ->
                 rootPage<TestPage.Main>(stack) {
-                    BoardScaffold(rememberBoard(layout, {}), pages.associate { it.id to face(it) }, BoardLook())
+                    // 给半透明卡面提供固定的背景，像素读回才是最终合成颜色。
+                    Box(Modifier.fillMaxSize().background(Color.White)) {
+                        BoardScaffold(rememberBoard(layout, {}), pages.associate { it.id to face(it) }, BoardLook())
+                    }
                 }
                 page<TestPage.Library>(expand(TestPage.Library::class)) {
                     Box(Modifier.fillMaxSize().background(Color.Green).clickable { detailClicks++ })
@@ -381,6 +384,40 @@ class BoardExpandTest {
         advance(1000)
         assertEquals(listOf<TestPage>(TestPage.Library), opens)
         assertEquals(1, stack.size)
+    }
+
+    @Test fun returningFaceDoesNotRevealTheDetailAgainOrLandUnderAScrim() = returningFromLeft {
+        var handoffs = 0
+        var lastBacking = -1
+        var biggestChange = 0
+        repeat(43) {
+            val pixels = framePixels()
+            val t = ExpandOrigins.contentTransition.value ?: return@repeat
+            if (!t.returningToCard || !t.overlayReady || t.ending || t.away > 1.4f) return@repeat
+            val rect = t.window
+            if (t.away < 1f) {
+                handoffs++
+                assertEquals(0f, t.detailAlpha(CardZoom.pageAlpha(t.grown, true)))
+                assertEquals(1f, t.faceAlignment)
+                // 详情是纯绿，原卡是蓝色。用实际合成像素检查交接后是否又透出详情。
+                for (row in 2..8) for (col in 2..8) {
+                    val y = (rect.top + rect.height * row / 10).toInt()
+                    val x = (rect.left + rect.width * col / 10).toInt()
+                    val i = (y * 400 + x) * 4
+                    val b = pixels[i].toInt() and 255
+                    val g = pixels[i + 1].toInt() and 255
+                    val r = pixels[i + 2].toInt() and 255
+                    assertTrue(g <= maxOf(b, r) + 5, "详情在返回途中重新露出 ($r, $g, $b)")
+                }
+            }
+            val x = (rect.left + rect.width * 0.67f).toInt()
+            val y = (rect.top + rect.height * 0.47f).toInt()
+            val blue = pixels[(y * 400 + x) * 4].toInt() and 255
+            if (lastBacking >= 0) biggestChange = maxOf(biggestChange, abs(blue - lastBacking))
+            lastBacking = blue
+        }
+        assertTrue(handoffs > 1)
+        assertTrue(biggestChange < 16, "原卡交接时亮度突变 $biggestChange")
     }
 
     @Test fun wideTileCrossfadesOnReturnToTheLiveBoard() = board(4f, 1f) {
