@@ -200,9 +200,11 @@ object ExpandOrigins {
             val m = motion
             if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
             when {
-                !popping -> {
+                !popping || (held && !origin.round && (aligningCancel || endRequested)) -> {
                     if (openTarget.size != full) openTarget = Rect(Offset.Zero, full)
-                    m.advance(frameNanos, openTarget, CardMotion.Mode.Open, scale, alignPage = !origin.round && !held)
+                    // 反悔末段保持跟手弹簧和速度，只把目标改为精确的全屏，和展开共用四边落位。
+                    val mode = if (held) CardMotion.Mode.Held else CardMotion.Mode.Open
+                    m.advance(frameNanos, openTarget, mode, scale, alignPage = !origin.round)
                 }
                 // 返回手势按着（或反悔后正弹回去）：整页带着阻尼缩小一截，松手才收成卡片
                 held -> m.advance(frameNanos, heldWindow(full, progress, pull), CardMotion.Mode.Held, scale)
@@ -245,6 +247,13 @@ object ExpandOrigins {
 
         /** 最近一次上报时手势正按着：按住不动时导航库不续报，不能当残留收掉。 */
         internal var held = false
+
+        /** 导航的取消弹簧还在运行，但剩余行程已进入全屏落位段。手势重新接管时立即退出。 */
+        internal var aligningCancel = false
+
+        /** 极短的返回可直接结束导航。几何还没到位就沿用已有的收尾，不再等一次导航事件。 */
+        internal val restoringPage: Boolean
+            get() = held && endRequested && !ending && !origin.round && window != Rect(Offset.Zero, full)
 
         /** 距上次上报过了几帧：叠加层每帧加一，上报时清零（见 [OriginContentOverlay]）。 */
         internal var framesSinceReport = 0
@@ -701,8 +710,12 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         }
         // 停稳在栈顶：在动的是别的页（上面刚压进来或刚退走一页），这一页原样画
         if (d >= 0f) {
-            if (ExpandOrigins.atRest(origin) == ExpandOrigins.Frame.Hide) alpha = 0f
-            return@navGraphicsTransition
+            if (ExpandOrigins.atRest(origin) == ExpandOrigins.Frame.Hide) {
+                alpha = 0f
+                return@navGraphicsTransition
+            }
+            val tail = ExpandOrigins.contentTransition.value
+            if (tail?.origin !== origin || !tail.restoringPage) return@navGraphicsTransition
         }
         // 已经出屏
         if (d <= -1f) {
@@ -720,7 +733,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
             Offset(side, (it.touchY - it.initialTouchY).takeIf { dy -> dy.isFinite() } ?: 0f)
         }
         // 登记进度：叠加层和「藏原件」都读它
-        val frame = ExpandOrigins.report(origin, p, full, popping, running = scope.isRunning, held = byHand, pull = pull)
+        val frame = if (d >= 0f) ExpandOrigins.Frame.Draw
+        else ExpandOrigins.report(origin, p, full, popping, running = scope.isRunning, held = byHand, pull = pull)
         if (frame == ExpandOrigins.Frame.Hide) {
             alpha = 0f
             return@navGraphicsTransition
@@ -731,6 +745,10 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         // 内容交接和展开同时开始，不单独停在起点等待淡入。
         // 窗口由这一次转场自己的弹簧给（和叠加层读的是同一份）；没登记上（另一张卡正在飞）就按进度直线走
         val live = ExpandOrigins.contentTransition.value?.takeIf { it.origin === origin }
+        if (live != null && d < 0f) {
+            // 取消弹簧会把最后一小段直接报成 0。在剩余 0.8% 以内提前接手，让四边以零速度到位。
+            live.aligningCancel = scope.settle?.phase == NavSettlePhase.Cancel && p >= 0.992f
+        }
         // 保留上面的 report 和导航时钟；交还输入时用全屏原位命中，不能让圆角或亚像素缝隙露出底页。
         if (live?.openingAtRest == true) return@navGraphicsTransition
         val window = live?.window ?: ExpandOrigins.mix(origin.bounds, Rect(0f, 0f, full.width, full.height), p)
@@ -764,9 +782,9 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         val blur = if (!origin.recorded) 0f
         else (ButtonZoom.MorphBlur.toPx() * ButtonZoom.contentBlur(grown) / s).coerceAtMost(PAGE_BLUR_MAX_PX)
         val blurred = blur > 0.5f && alpha > 0f
-        // 开、关和反向共用屏幕里的窗口，只在最后一步决定由哪一层做变换。
-        // Skiko 展开时整页线性采样到停稳，避免文字分别取整。其余帧不额外离屏。
-        val sampled = if (!popping && !byHand && !blurred && alpha == 1f && live != null && !live.ending) {
+        // 开关和跟手共用同一种采样，换向时文字仍随整页做亚像素变换。
+        // 透明和模糊阶段沿用各自的合成方式，避免叠加第二个滤镜。
+        val sampled = if (!blurred && alpha == 1f && live != null && !live.ending) {
             live.layers.transform(s, window.topLeft)
         } else null
         transformOrigin = TransformOrigin(0f, 0f)
@@ -814,6 +832,8 @@ internal class CardLayers {
     private var clipShape: RoundRectIn? = null
 
     fun transform(scale: Float, offset: Offset): RenderEffect? {
+        // 首次收起从全屏原位开始。完全重合时无需创建滤镜和离屏缓冲，亚像素位移仍须保留。
+        if (scale == 1f && offset == Offset.Zero) return null
         if (sampleScale != scale || sampleOffset != offset) {
             sampleEffect = cardPageTransform(scale, offset)
             sampleScale = scale

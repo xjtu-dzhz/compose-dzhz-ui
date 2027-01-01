@@ -54,12 +54,15 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
         val frames = report?.let { TransitionFrames(it) }
         try {
             while (true) {
-                // 弹簧只在这里推：帧开头、绘制之前，时间用这一帧的。导航库收尾之后（卡面还在落位回弹）也是这里接着推
-                val now = androidx.compose.runtime.withFrameNanos { it }
-                live = ExpandOrigins.contentTransition.value?.takeIf { it.motion === transition.motion } ?: return@LaunchedEffect
-                live.overlayReady = true
-                frames?.frame(now, scale.value > 0f && (live.moving || (!live.held && live.framesSinceReport == 0)))
-                live.advance(now, scale.value)
+                // 在帧回调里推进。只取时间戳再等协程恢复，绘制可能已经用上一帧的窗口画完了。
+                live = androidx.compose.runtime.withFrameNanos { now ->
+                    val active = ExpandOrigins.contentTransition.value?.takeIf { it.motion === transition.motion }
+                        ?: return@withFrameNanos null
+                    active.overlayReady = true
+                    frames?.frame(now, scale.value > 0f && (active.moving || (!active.held && active.framesSinceReport == 0)))
+                    active.advance(now, scale.value)
+                    active
+                } ?: return@LaunchedEffect
                 if (live.lost) break
                 // 导航库不报转场结束，收尾动画每帧都会上报：连着几帧没人报，就是没人会来收尾的残留。
                 // 手势按着不动时没人上报是正常的，但久到离谱也照样收掉，不让卡面一直盖在页面上
@@ -67,7 +70,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
                 val over = live.endRequested ||
                     (idle && (!live.held || live.framesSinceReport > HELD_STALE_FRAMES))
                 // 返回要等卡面停稳再和原卡换手，最多等 [TAIL_FRAMES] 帧
-                if (over && (!live.popping || !live.moving || ++tail > TAIL_FRAMES)) break
+                if (over && (!live.popping || (!live.moving && !live.restoringPage) || ++tail > TAIL_FRAMES)) break
             }
         } finally {
             frames?.clear()

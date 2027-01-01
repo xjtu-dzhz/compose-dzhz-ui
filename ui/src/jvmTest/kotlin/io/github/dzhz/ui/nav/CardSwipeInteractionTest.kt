@@ -4,10 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
@@ -41,7 +47,12 @@ class CardSwipeInteractionTest {
 
     @AfterTest fun reset() = ExpandOrigins.clear()
 
-    private fun scene(predictiveBack: DirectNavigationEventInput? = null, corner: Float = 0f, test: InputScene.() -> Unit) {
+    private fun scene(
+        predictiveBack: DirectNavigationEventInput? = null,
+        corner: Float = 0f,
+        detail: @Composable () -> Unit = {},
+        test: InputScene.() -> Unit,
+    ) {
         val dispatcher = NavigationEventDispatcher()
         if (predictiveBack != null) dispatcher.addInput(predictiveBack)
         val owner = object : NavigationEventDispatcherOwner { override val navigationEventDispatcher = dispatcher }
@@ -64,7 +75,9 @@ class CardSwipeInteractionTest {
                             BoardScaffold(rememberBoard(layout, {}), mapOf(page.id to face), BoardLook())
                         }
                         page<TestPage.Library>(expand(TestPage.Library::class)) {
-                            Box(Modifier.fillMaxSize().background(Color.Green).clickable { pageClicks++ })
+                            Box(Modifier.fillMaxSize().background(Color.Green).clickable { pageClicks++ }, contentAlignment = Alignment.Center) {
+                                detail()
+                            }
                         }
                     }
                 }
@@ -141,6 +154,88 @@ class CardSwipeInteractionTest {
         // 同样滑过 96 px，分别以 250、1000 px/s 松手。
         swipe(end = 160, frameMs = 32, commit = false)
         swipe(end = 160, frameMs = 8, commit = true)
+    }
+
+    /** 用红色文字的重心核对实际输出。单看窗口坐标会漏掉绘制落后一帧和文字各自取整。 */
+    @Test fun textFollowsTheCurrentFrameOnOpeningClosingAndReversal() {
+        val input = DirectNavigationEventInput()
+        scene(input, detail = { BasicText("H", style = TextStyle(color = Color.Red, fontSize = 24.sp)) }) {
+            fun centerY(pixels: ByteArray, x: Int, y: Int): Float {
+                var weight = 0
+                var sum = 0L
+                for (row in y - 30..y + 30) for (column in x - 24..x + 24) {
+                    val red = pixels[(row * 400 + column) * 4 + 2].toInt() and 255
+                    weight += red
+                    sum += row * red
+                }
+                assertTrue(weight > 0)
+                return sum.toFloat() / weight + 0.5f
+            }
+
+            openCard()
+            val baseline = centerY(framePixels(), 200, 400)
+            fun checkFrame(): Boolean {
+                val pixels = framePixels()
+                val live = ExpandOrigins.contentTransition.value ?: return false
+                if (!live.overlayReady || live.ending || live.grown !in 0.86f..0.99999f) return false
+                val window = live.window
+                val scale = CardZoom.pageScale(window, live.full)
+                val expected = window.top + scale * baseline
+                val actual = centerY(pixels, (window.left + scale * 200f).toInt(), expected.toInt())
+                assertEquals(expected, actual, 0.25f, "文字没有随当前窗口移动，返回=${live.popping}，窗口=$window")
+                return true
+            }
+
+            fun backAt(progress: Float) = NavigationEvent(
+                swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress, touchX = 400f * progress, touchY = 400f,
+            )
+            input.backStarted(backAt(0f))
+            input.backProgressed(backAt(0.4f))
+            repeat(16) { frame() }
+            // 同一帧先向右再折回，弹簧和文字都应接着最后一个触点走。
+            val held = assertNotNull(ExpandOrigins.contentTransition.value)
+            val width = held.window.width
+            input.backProgressed(backAt(0.8f))
+            input.backProgressed(backAt(0.2f))
+            assertTrue(checkFrame())
+            assertTrue(held.window.width > width)
+            input.backCancelled()
+            advance(900)
+            assertEquals(Rect(0f, 0f, 400f, 800f), held.window, "反悔完成前窗口必须精确回到全屏")
+            stack.removeAt(stack.lastIndex)
+            assertTrue((1..24).count { checkFrame() } >= 2)
+            advance(900)
+            val at = Offset(100f, 90f)
+            touchDown(at); touchUp(at)
+            assertTrue((1..32).count { checkFrame() } >= 5)
+        }
+    }
+
+    @Test fun immediateCancellationKeepsThePageInteractiveUntilTheLastEdgeLands() {
+        val input = DirectNavigationEventInput()
+        scene(input) {
+            openCard()
+            fun event(f: Float) = NavigationEvent(
+                swipeEdge = NavigationEvent.EDGE_LEFT, progress = f, touchX = 400f * f, touchY = 400f,
+            )
+            input.backStarted(event(0f))
+            input.backProgressed(event(0.5f))
+            repeat(8) { frame() }
+            input.backProgressed(event(0.001f))
+            repeat(10) { frame() }
+            val held = assertNotNull(ExpandOrigins.contentTransition.value)
+            assertTrue(held.window.height < 800f)
+            input.backCancelled()
+            frame()
+            assertTrue(!ExpandOrigins.busy)
+            val at = Offset(200f, 400f)
+            touchDown(at); touchUp(at)
+            assertEquals(1, pageClicks, "收尾期间不应拦住当前页面的点击")
+            advance(500)
+            assertEquals(Rect(0f, 0f, 400f, 800f), held.window)
+            assertNull(ExpandOrigins.contentTransition.value)
+            assertEquals(0, backs)
+        }
     }
 
     @Test fun returningCardHandsOffAgainstOneTargetPerFrame() = scene {

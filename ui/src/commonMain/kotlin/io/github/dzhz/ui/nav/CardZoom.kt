@@ -165,7 +165,7 @@ class CardMotion(start: Rect) {
     fun advance(nowNanos: Long, to: Rect, next: Mode) = advance(nowNanos, to, next, SystemMotion.scale)
 
     internal fun advance(nowNanos: Long, to: Rect, next: Mode, scale: Float, alignPage: Boolean = false) {
-        if (!alignPage || next != Mode.Open || target != to || scale <= 0f) landingStart = null
+        if (!alignPage || next == Mode.Pop || target != to || scale <= 0f) landingStart = null
         if (next == Mode.Open && mode == Mode.Open && to != target) {
             // 分屏等场景里目标会移动到当前位置的另一侧，按新方向判断过冲。
             sideW = sign(w - to.width)
@@ -255,7 +255,7 @@ class CardMotion(start: Rect) {
                 step * rate
             } else step
             // 按积分子步接手，避免低刷新率的一整帧跨过收尾区间。
-            if (alignPage && mode == Mode.Open && launchTime >= LAUNCH_SECONDS &&
+            if (alignPage && mode != Mode.Pop && launchTime >= LAUNCH_SECONDS &&
                 (landingStart != null || abs(w - to.width) <= to.width * 0.02f && abs(h - to.height) <= to.height * 0.02f)
             ) {
                 landOnPage(to, dt + left)

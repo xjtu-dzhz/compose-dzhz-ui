@@ -36,6 +36,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -47,6 +48,7 @@ class PageRecedeTest {
         val rect = Rect(0.1f, 0.2f, 1279.9f, 2831.8f)
         val clip = layers.clipAt(rect, 96f)
         val transform = assertNotNull(layers.transform(0.9999f, rect.topLeft))
+        assertNull(layers.transform(1f, Offset.Zero))
         assertSame(clip, layers.clipAt(rect, 96f))
         assertSame(transform, layers.transform(0.9999f, rect.topLeft))
         assertNotSame(clip, layers.clipAt(rect, 95.999f))
