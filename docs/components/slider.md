@@ -20,6 +20,8 @@ AppSlider(volume, onValueChange = { volume = it })
 
 点轨道上任意一处，滑块会滑过去。`onValueChange` 在拖动时不断回调；保存、发请求放在 `onValueChangeFinished`。
 
+键盘按 Tab 选中后，左右键每次移动一档，没有档位的移动二十分之一，松开按键时回调 `onValueChangeFinished`。两头都能拖的，每一头单独选中。
+
 ## 固定几档
 
 `steps` 是两头之间有几个停留点，不含两头。1 到 6 共六档，中间是 4 个：

@@ -23,7 +23,7 @@ FloatingTools(
 )
 ```
 
-Tap a tool, or hold, slide to the one you want and release. Releasing outside the bar selects nothing.
+Tap a tool, or hold, slide to the one you want and release. Releasing outside the bar selects nothing. From the keyboard, Tab moves between tools and Enter or Space activates one.
 
 ## Adding and removing tools
 

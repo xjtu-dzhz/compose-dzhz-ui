@@ -20,6 +20,8 @@ AppSlider(volume, onValueChange = { volume = it })
 
 Tap anywhere on the track and the knob slides there. `onValueChange` runs continuously during a drag. Put saving and network requests in `onValueChangeFinished`.
 
+With keyboard focus, the left and right arrows move one stop at a time, or a twentieth of the range when there are no stops. `onValueChangeFinished` runs when the key is released. Each knob of a range slider takes focus separately.
+
 ## Fixed stops
 
 `steps` is the number of stops between the two ends, not counting the ends. From 1 to 6 there are six values, so four in between:

@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.controls
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.geometry.Offset
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -39,5 +40,21 @@ class FloatingToolsTest {
         val third = Offset(104f, 22f)
         touchDown(third); touchUp(third); advance(200)
         assertEquals(listOf("一", "二"), done)
+    }
+
+    /** Tab 逐个走，回车和空格触发；不能用的跳过。 */
+    @Test fun toolsWorkFromTheKeyboard() = run({
+        FloatingTools(
+            listOf(
+                FloatingTool(SoftIcons.Check.outline, "一") { done += "一" },
+                FloatingTool(SoftIcons.Check.outline, "二", enabled = false) { done += "二" },
+                FloatingTool(SoftIcons.Check.outline, "三") { done += "三" },
+            ),
+        )
+    }) {
+        advance(400)
+        press(Key.Tab); press(Key.Enter)
+        press(Key.Tab); press(Key.Spacebar)
+        assertEquals(listOf("一", "三"), done)
     }
 }
