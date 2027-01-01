@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -89,6 +90,7 @@ import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.nav.zoomOrigin
 import io.github.dzhz.ui.page.LocalEnterAnimations
 import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.surface.fingertipGlow
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.math.exp
@@ -471,7 +473,7 @@ private fun BoxScope.TileRemoveBadge(
     // 样子同 CornerClose：白底、灰叉、一圈软影；影子要占地方，四周多留 [REMOVE_HALO]
     val badgeFill = LayerColors.card
     val cross = DzhzTheme.colors.muted
-    val badge = rememberMark(REMOVE_SIZE, REMOVE_SIZE, REMOVE_HALO, badgeFill, cross) {
+    val badge = rememberMark(REMOVE_SIZE, REMOVE_SIZE, REMOVE_HALO, removeMarkKey(badgeFill, cross)) {
         val far = size.width / 2f + REMOVE_HALO.toPx()
         drawCircle(Brush.radialGradient(0.55f to Color.Black.copy(alpha = 0.2f), 1f to Color.Transparent, center = center, radius = far), far)
         drawCircle(badgeFill)
@@ -527,7 +529,7 @@ private fun BoxScope.TileResizeGrip(face: CardFace, radius: Dp, chromeProgress: 
     // 括线画在卡片外面、探进卡片间的缝里（这一层不裁剪）
     val gripColor = face.colors.label(LocalIsDarkTheme.current)
     // 进场演完后的样子存成小图：弧线探到这块画布外面半条线宽，四周多留一圈
-    val gripRest = rememberMark(RESIZE_HANDLE_TOUCH, RESIZE_HANDLE_TOUCH, RESIZE_GRIP_STROKE, gripColor, radius) {
+    val gripRest = rememberMark(RESIZE_HANDLE_TOUCH, RESIZE_HANDLE_TOUCH, RESIZE_GRIP_STROKE, gripMarkKey(gripColor, radius)) {
         val arc = radius.toPx().coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
         drawArc(
             color = gripColor,
@@ -698,6 +700,19 @@ private fun rememberTileSpan(tile: BoardTile, resizeSpan: () -> Offset?): () -> 
     return remember { { resizeSpanState.value() ?: spanAnimation.value } }
 }
 
+// 同一块看板、同一密度下，移除叉和同色同圆角的把手都能共用。每张卡仍记住正在贴的图，
+// 缓存只为后来加入的卡片留一小份，限制换主题、调圆角后旧图占的空间。
+internal val LocalBoardMarks = compositionLocalOf<BitmapLruCache?> { null }
+
+// 3 倍密度下一个把手约 95 KiB，3 MiB 能留住约 32 种。按需放入，空看板不创建位图。
+private const val BOARD_MARK_BYTES = 3L * 1024 * 1024
+
+@Composable
+internal fun rememberBoardMarks() = remember(LocalDensity.current.density) { BitmapLruCache(budgetBytes = BOARD_MARK_BYTES) }
+
+internal fun removeMarkKey(fill: Color, cross: Color) = "remove/${fill.value}/${cross.value}"
+internal fun gripMarkKey(color: Color, radius: Dp) = "grip/${color.value}/${radius.value.toBits()}"
+
 /**
  * 把一小块固定的记号（删除叉、缩放把手）画成小图，之后每帧只贴图。
  * 圆头线、圆头弧每画一次都要先在 CPU 上把描边展开成路径；编辑态每张卡各有一份，
@@ -705,9 +720,11 @@ private fun rememberTileSpan(tile: BoardTile, resizeSpan: () -> Offset?): () -> 
  * 图比 [width]×[height] 四周各大出 [pad]，画的时候坐标原点在留白以内。
  */
 @Composable
-private fun rememberMark(width: Dp, height: Dp, pad: Dp, vararg keys: Any?, draw: DrawScope.() -> Unit): ImageBitmap {
+private fun rememberMark(width: Dp, height: Dp, pad: Dp, key: String, draw: DrawScope.() -> Unit): ImageBitmap {
     val density = LocalDensity.current
-    return remember(density, width, height, pad, *keys) {
+    val marks = LocalBoardMarks.current
+    return remember(marks, density, width, height, pad, key) {
+        marks?.get(key)?.let { return@remember it }
         with(density) {
             val p = pad.toPx()
             val size = Size(width.toPx(), height.toPx())
@@ -716,6 +733,7 @@ private fun rememberMark(width: Dp, height: Dp, pad: Dp, vararg keys: Any?, draw
                 drawContext.transform.translate(p, p)
                 draw()
             }
+            marks?.set(key, image)
             image
         }
     }

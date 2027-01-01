@@ -292,7 +292,7 @@ private fun BoardScroll(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, s
         // 编辑态把头部压暗，视线落到卡片组上
         Box(Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }) { CompositionLocalProvider(LocalHeadSides provides sides) { head(contentWidth) } }
         Column(Modifier.padding(sides).widthIn(max = contentWidth).fillMaxWidth()) {
-            BoardGroups(env)
+            CompositionLocalProvider(LocalBoardMarks provides rememberBoardMarks()) { BoardGroups(env) }
             // 「新建分组」和角标、标题区走同一根装饰进度，高度连续展开
             Box(
                 Modifier
