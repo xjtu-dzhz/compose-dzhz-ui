@@ -34,6 +34,7 @@ import io.github.dzhz.ui.surface.LayerColors
 import kotlin.reflect.KClass
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.runtime.NavChange
 import top.yukonga.miuix.kmp.nav.transition.NavRole
 import top.yukonga.miuix.kmp.nav.transition.NavSettlePhase
@@ -42,6 +43,10 @@ import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 
 // 锚点在根布局坐标系里。嵌套导航共用最外层的画面和时钟，不能各自推进同一次转场。
 private val LocalHasExpandOverlay = staticCompositionLocalOf { false }
+
+// 宿主的静态圆角半径为 0，跳过这层空裁剪，避免首次进场加载 Squircle。
+// 卡片和圆钮的动态圆角仍由 expandFromOrigin 按窗口大小和屏幕圆角绘制。
+private val PageHostEffects = NavDisplayEffects(enableCornerClip = false)
 
 /**
  * 整个应用的页面：栈底一页用 [rootPage] 登记，其余用 [page]。从卡片、圆钮打开的页从那一块长大，返回收回去；
@@ -66,7 +71,7 @@ fun PageHost(
     Box(modifier.fillMaxSize().swipeBack { backStack.size > 1 && canSwipeBack() }) {
         val nested = LocalHasExpandOverlay.current
         CompositionLocalProvider(LocalHasExpandOverlay provides true) {
-            NavDisplay(backStack = backStack, onBack = onBack) { pages(expand) }
+            NavDisplay(backStack = backStack, onBack = onBack, effects = PageHostEffects) { pages(expand) }
         }
         if (!nested) ExpandOverlay(screenCornerPx)
         OpeningTouchGuard(backStack)
@@ -168,15 +173,17 @@ private fun NavTransitionScope.canUseOpeningPage(type: KClass<out PageRoute>): B
 @Composable
 fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @Composable () -> Unit) = StableNavScope {
     val scope = LocalNavTransitionScope.current
-    // 上面的页缩回去时还算盖着，落定才恢复
-    val covered by remember(scope) { derivedStateOf { scope.relativeDepth > 0.001f } }
+    // 压栈时先看栈顶，深度随后才开始变化。出栈后仍等上层页面退完再恢复可见性。
+    val covered by remember(scope, backStack) {
+        derivedStateOf { backStack.size > 1 || scope.relativeDepth > 0.001f }
+    }
     val outerVisible = LocalPageVisible.current
-    val visible = remember(scope, backStack, outerVisible) { PageSignal { outerVisible.value && backStack.size <= 1 && !covered } }
+    val visible = remember(scope, backStack, outerVisible) { PageSignal { outerVisible.value && !covered } }
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer { if (seeThrough) alpha = 1f - scope.relativeDepth.coerceIn(0f, 1f) }
-            .excludeFromPageText(covered || backStack.size > 1),
+            .excludeFromPageText(covered),
     ) {
         CompositionLocalProvider(LocalPageVisible provides visible) { RecedePage({ Recede.ofRoot(scope.relativeDepth) }) { content() } }
         // 由此刻的深度现算：页面落定时深度必为 0，不会残留

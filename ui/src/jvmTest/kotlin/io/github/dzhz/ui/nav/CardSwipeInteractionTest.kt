@@ -143,6 +143,27 @@ class CardSwipeInteractionTest {
         swipe(end = 160, frameMs = 8, commit = true)
     }
 
+    @Test fun returningCardHandsOffAgainstOneTargetPerFrame() = scene {
+        openCard()
+        stack.removeAt(stack.lastIndex)
+        var sampled = 0
+        repeat(64) {
+            frame(8)
+            val live = ExpandOrigins.contentTransition.value ?: return@repeat
+            val target = live.origin.landing ?: return@repeat
+            val source = assertNotNull(live.origin.source)
+            val distance = live.awayFrom(target)
+            // 底页缩放会在弹簧取完目标之后更新原卡坐标，验证交接阶段确实遇到过这两份位置。
+            if (distance !in 0.3f..1.2f || target == source.liveBounds()) return@repeat
+            assertEquals(distance, live.away, "同一帧的交接距离不能随图层执行顺序变化")
+            assertEquals(distance >= 1f, ExpandOrigins.isHidden(source))
+            assertEquals(distance < 1f, ExpandOrigins.follow(source) != null)
+            assertEquals(1f - live.standIn, ExpandOrigins.presence(source))
+            sampled++
+        }
+        assertTrue(sampled > 0, "未覆盖原卡接手阶段")
+    }
+
     /** 对齐导航进度，避免用固定延迟猜卡片展开到了哪一帧。 */
     private fun InputScene.openUntil(fraction: Float): ExpandOrigins.ContentTransition {
         val at = Offset(100f, 90f)
