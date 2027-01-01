@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package io.github.dzhz.ui.overlay
 
 import io.github.dzhz.ui.controls.Text
@@ -10,8 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalPlatformWindowInsets
+import androidx.compose.ui.platform.PlatformInsets
+import androidx.compose.ui.platform.PlatformWindowInsets
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -193,35 +201,129 @@ class ElementSheetTest {
         assertTrue(x.all { it > 380f }, "两边留了白：$x")
     }
 
-    /** 内容超出弹层高度时，顶/底留白保持在滚动视口之外，避免卡片贴住弹层圆角被硬切。 */
-    @Test fun overflowingContentKeepsTopAndBottomPaddingOutsideScroll() {
-        var viewportTop = 0f
-        var viewportBottom = 0f
-        var firstChildTop = 0f
+    private class Insets : PlatformInsets {
+        override var bottom by mutableIntStateOf(0)
+        override val left = 0
+        override val right = 0
+        override val top = 0
+    }
+
+    private val insets = object : PlatformWindowInsets {
+        override val navigationBars = Insets()
+        override val systemBars = navigationBars
+        override val ime = Insets()
+        override val displayCutout = Insets()
+    }
+    private lateinit var body: LayoutCoordinates
+    private var requested = 0
+
+    private fun overflowingSheet(
+        padding: PaddingValues = PaddingValues(top = 14.dp, bottom = 20.dp),
+        check: InputScene.() -> Unit,
+    ) {
+        show = false
+        requested = 0
+        closed = 0
         InputScene.run(InputProfile.Touch, {
-            OverlayHost {
-                Box(Modifier.fillMaxSize().background(Color.White)) {
-                    Box(Modifier.offset(20.dp, 60.dp).morphSource(anchor, cornerRadius = 18.dp).size(120.dp, 48.dp).background(Color.Red))
-                }
-                ElementSheet(
-                    show, {}, {}, anchor,
-                    title = "标题",
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 20.dp),
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth().height(1200.dp).onGloballyPositioned {
-                            firstChildTop = it.boundsInRoot().top
-                            viewportTop = it.parentLayoutCoordinates?.boundsInRoot()?.top ?: 0f
-                            viewportBottom = it.parentLayoutCoordinates?.boundsInRoot()?.bottom ?: 0f
-                        },
-                    )
+            CompositionLocalProvider(LocalPlatformWindowInsets provides insets) {
+                OverlayHost {
+                    Box(Modifier.offset(20.dp, 60.dp).morphSource(anchor, cornerRadius = 18.dp).size(120.dp, 48.dp))
+                    ElementSheet(
+                        show, { requested++; show = false }, { closed++ }, anchor,
+                        backgroundColor = Color.White, contentPadding = padding,
+                    ) {
+                        Box(Modifier.fillMaxWidth().height(1200.dp).onGloballyPositioned { body = it }.background(Color.Red))
+                    }
                 }
             }
         }) {
-            show = false; advance(200); show = true; advance(1500)
-            // First child top sits below the sheet's outer top padding (viewport is inside top/bottom padding).
-            assertTrue(firstChildTop > 0f, "expected measured child top, got $firstChildTop")
-            assertTrue(viewportBottom > viewportTop, "expected non-empty viewport")
+            advance(200)
+            show = true
+            advance(1200)
+            assertEquals(0f, anchor.presence, "应走元素变形路径")
+            check()
+        }
+    }
+
+    // InputScene 是 400 × 800、密度 1 的 BGRA 画面。只有溢出的正文是纯红色。
+    private fun ByteArray.isBody(x: Int, y: Int): Boolean {
+        val i = (400 * y + x) * 4
+        return this[i] == 0.toByte() && this[i + 1] == 0.toByte() && this[i + 2] == (-1).toByte()
+    }
+
+    private fun InputScene.checkViewport(bottomInset: Int) {
+        val pixels = framePixels()
+        val top = ElementSheetDefaults.HandleAreaHeight.value.toInt() + 14
+        val bottom = 800 - RoundSheetGeometry.INSET_DP.toInt() - 20 - bottomInset
+        for (y in 0 until 800) {
+            assertEquals(y in top until bottom, pixels.isBody(200, y), "y=$y, viewport=[$top, $bottom)")
+        }
+    }
+
+    private fun InputScene.scrollUp() {
+        val at = Offset(200f, 420f)
+        touchDown(at)
+        for (i in 1..12) touchMove(at - Offset(0f, 10f * i))
+        advance(200)
+        touchUp(at - Offset(0f, 120f))
+        advance(800)
+        assertTrue(body.positionInRoot().y < 0f, "正文应已滚动")
+    }
+
+    @Test fun overflowingContentKeepsTopAndBottomPaddingOutsideScroll() = overflowingSheet {
+        checkViewport(0)
+        insets.navigationBars.bottom = 48
+        advance(120)
+        checkViewport(48)
+        scrollUp()
+        checkViewport(48)
+        insets.ime.bottom = 260
+        advance(120)
+        checkViewport(260)
+        insets.ime.bottom = 0
+        advance(120)
+        checkViewport(48)
+    }
+
+    @Test fun settledSheetClipsBothBottomCorners() = overflowingSheet(PaddingValues(0.dp)) {
+        val pixels = framePixels()
+        assertTrue(pixels.isBody(200, 789))
+        assertFalse(pixels.isBody(10, 789))
+        assertFalse(pixels.isBody(389, 789))
+    }
+
+    // 导航区为 80px 时分别从上留白、下留白、导航栏留白和正文起手，滑动在窗口内结束。
+    private val dragStarts = listOf(29f, 702f, 724f, 80f)
+
+    @Test fun draggingFromPaddingAndNavigationBarScrollsTheBodyFirst() {
+        insets.navigationBars.bottom = 80
+        for (y in dragStarts) overflowingSheet {
+            val at = Offset(200f, y)
+            scrollUp()
+            val before = body.positionInRoot().y
+            touchDown(at)
+            for (i in 1..8) touchMove(at + Offset(0f, 8f * i))
+            advance(200)
+            touchUp(at + Offset(0f, 64f))
+            advance(800)
+            assertEquals(0, requested, "中段误关，y=$y")
+            val after = body.positionInRoot().y
+            assertTrue(after > before && after < 0f, "中段未滚动，y=$y, $before → $after")
+        }
+    }
+
+    @Test fun draggingFromPaddingAndNavigationBarDismissesAtTheTop() {
+        insets.navigationBars.bottom = 80
+        for (y in dragStarts) overflowingSheet {
+            val at = Offset(200f, y)
+            val rest = body.positionInRoot().y
+            touchDown(at)
+            for (i in 1..8) touchMove(at + Offset(0f, 8f * i), frameMs = 4)
+            assertTrue(body.positionInRoot().y > rest, "弹层未跟手，y=$y")
+            touchUp(at + Offset(0f, 64f))
+            advance(1200)
+            assertEquals(1, requested, "关闭请求，y=$y")
+            assertEquals(1, closed, "收起完成，y=$y")
         }
     }
 }

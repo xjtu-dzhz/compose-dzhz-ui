@@ -7,6 +7,7 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.scrollableArea
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -399,13 +401,16 @@ private fun MorphSheetLayer(
                         .semantics { paneTitle = pane }
                         .overlayInitialFocus(visible)
                         .watchHeld { motion.held = it }
+                        // 留白也接收拖动。共用正文的滚动进度，滚回顶端才把余量交给弹层。
+                        .nestedScroll(connection)
+                        .scrollableArea(scroll, Orientation.Vertical)
                         .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
                         .padding(
                             top = contentPadding.calculateTopPadding(),
                             bottom = contentPadding.calculateBottomPadding(),
                         )
-                        .nestedScroll(connection)
-                        .verticalScroll(scroll)
+                        // 内层只按实际视口测量、裁剪和移动正文，不再接第二份手势或越界效果。
+                        .verticalScroll(scroll, enabled = false, overscrollEffect = null)
                         .padding(
                             start = contentPadding.calculateStartPadding(layoutDirection),
                             end = contentPadding.calculateEndPadding(layoutDirection),
