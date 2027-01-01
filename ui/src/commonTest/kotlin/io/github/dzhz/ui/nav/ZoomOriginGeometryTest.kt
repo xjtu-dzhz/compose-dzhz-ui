@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.lists.GroupRowShape
 import io.github.dzhz.ui.overlay.ElementTransform
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +26,18 @@ class ZoomOriginGeometryTest {
         assertEquals(0f, cornerRadiusOf(RoundedCornerShape(0.dp), size, LayoutDirection.Ltr, density), 0.001f)
         // 还没量过尺寸
         assertEquals(0f, cornerRadiusOf(RoundedCornerShape(12.dp), Size.Zero, LayoutDirection.Ltr, density), 0.001f)
+    }
+
+    /** 一组里的首行、末行、单独一条都从圆角长出来，只有夹在中间的是直角。 */
+    @Test
+    fun groupRowsKeepTheirRoundedEnd() {
+        val size = Size(900f, 200f)
+        fun corner(first: Boolean, last: Boolean) =
+            cornerRadiusOf(GroupRowShape(first, last, corner = 26.dp), size, LayoutDirection.Ltr, density)
+        assertEquals(26f * 2.75f, corner(first = true, last = false), 0.001f)
+        assertEquals(26f * 2.75f, corner(first = false, last = true), 0.001f)
+        assertEquals(26f * 2.75f, corner(first = true, last = true), 0.001f)
+        assertEquals(0f, corner(first = false, last = false), 0.001f)
     }
 
     /** 跟飞换成「绕中心缩放」后，元素上每一点画到的位置和「平移 + 绕左上角缩放」一模一样。 */
