@@ -12,13 +12,40 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.unit.Density
 import io.github.dzhz.ui.theme.DzhzTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 
 @OptIn(ExperimentalComposeUiApi::class)
 class FillIconTest {
+    @Test fun staticVariantsShareOnlyTheMatchingPathData() {
+        val body = "M4 4H20V20H4Z"
+        val line = "M8 12H16"
+        fun path(icon: ImageVector, index: Int): VectorPath {
+            var part = icon.root
+            while (part[0] is VectorGroup) part = part[0] as VectorGroup
+            return part[index] as VectorPath
+        }
+        val icon = SoftIcon("sample", body, line)
+        val outline = path(icon.outline, 0).pathData
+        assertSame(outline, path(icon.duo, 0).pathData)
+        assertSame(outline, path(icon.duo, 1).pathData)
+        assertSame(outline, path(icon.solid, 0).pathData)
+        assertSame(path(icon.outline, 1).pathData, path(icon.duo, 2).pathData)
+        assertEquals(0.24f, path(icon.duo, 0).fillAlpha)
+        assertEquals(1f, path(icon.solid, 0).fillAlpha)
+
+        val split = SoftIcon("sample", listOf(IconPart(body, line, fill = "M6 6H18V18H6Z")))
+        assertNotSame(path(split.duo, 0).pathData, path(split.duo, 1).pathData)
+        assertSame(path(split.duo, 0).pathData, path(split.solid, 0).pathData)
+    }
+
     /** 白底上画一个图标，取 24 见方画布上这几个点的颜色。 */
     private fun colorsAt(icon: SoftIcon, on: Boolean, vararg at: Pair<Float, Float>): List<Color> {
         val scene = ImageComposeScene(240, 240, Density(10f)) {
