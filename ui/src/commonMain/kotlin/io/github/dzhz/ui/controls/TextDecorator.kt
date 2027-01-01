@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
@@ -112,7 +113,11 @@ internal fun WithTextOverlay(
         val layoutState = remember { mutableStateOf<TextLayoutResult?>(null) }
         effectiveModifier = modifier.drawWithContent {
             drawContent()
-            layoutState.value?.let { layout -> drawOverlay(layout, color()) }
+            layoutState.value?.let { layout ->
+                // 和 BasicText 裁字的条件一致，放不下的那截文字被裁掉时，装饰不留在外面
+                if (layout.hasVisualOverflow && layout.layoutInput.overflow != TextOverflow.Visible) clipRect { drawOverlay(layout, color()) }
+                else drawOverlay(layout, color())
+            }
         }
         effectiveOnTextLayout = { result ->
             layoutState.value = result
