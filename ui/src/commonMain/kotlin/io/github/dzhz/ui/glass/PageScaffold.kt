@@ -18,8 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import io.github.dzhz.ui.nav.LocalRecedingScope
-import io.github.dzhz.ui.nav.RecedingContent
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.feedback.LocalPageRefresh
 import io.github.dzhz.ui.feedback.PageRefresh
@@ -224,9 +223,7 @@ fun PageScaffold(
                 LocalGlassScrollReporter provides reporter,
                 LocalPageRefresh provides refresh,
             ) {
-                val body = @Composable { content(PageContentPadding(top = top, glass = glass, scaffold = padding)) }
-                // 在采样层里面退：顶栏糊的就是缩着的正文，和栏下面露出来的对得上
-                if (LocalRecedingScope.current == null) body() else RecedingContent { body() }
+                RecedingBody { content(PageContentPadding(top = top, glass = glass, scaffold = padding)) }
             }
         }
     }

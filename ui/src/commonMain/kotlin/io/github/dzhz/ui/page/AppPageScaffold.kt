@@ -33,8 +33,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import io.github.dzhz.ui.background.pageBackgroundColor
-import io.github.dzhz.ui.nav.LocalRecedingScope
-import io.github.dzhz.ui.nav.RecedingContent
+import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.nav.TakeOverReceding
 
 /**
@@ -42,7 +41,7 @@ import io.github.dzhz.ui.nav.TakeOverReceding
  * 有顶栏让顶栏，没有就让状态栏，底下同理。外层已经让过的不再让一遍。
  * 上面打开下一页时只有正文往后退，顶栏、底栏、悬浮按钮留在原处。
  *
- * @param recedeBody 正文由骨架来退；正文里自己用 `RecedingContent` 标了的给 `false`
+ * @param recedeBody 正文由骨架来退；正文里自己用 `RecedingBody` 包了的给 `false`
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,7 +62,6 @@ fun AppPageScaffold(
     // 量完顶栏底栏才知道正文让多少，正文却先拿到这一份：同一份对象，量的时候换里面的数，不必多等一帧
     val room = remember { ScaffoldPadding() }
     TakeOverReceding()
-    val receding = recedeBody && LocalRecedingScope.current != null
     Box(
         modifier
             .onConsumedWindowInsetsChanged(onTaken)
@@ -100,7 +98,7 @@ fun AppPageScaffold(
                     right = bare.calculateRightPadding(layoutDirection),
                     bottom = if (dock.height > 0) dock.height.toDp() else bare.calculateBottomPadding(),
                 )
-                val body = slot(ScaffoldSlot.Body) { if (receding) RecedingContent { content(room) } else content(room) }.measure(loose)
+                val body = slot(ScaffoldSlot.Body) { if (recedeBody) RecedingBody { content(room) } else content(room) }.measure(loose)
 
                 layout(width, height) {
                     body.place(0, 0)

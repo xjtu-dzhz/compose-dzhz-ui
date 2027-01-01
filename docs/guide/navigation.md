@@ -48,6 +48,7 @@ fun App() {
 打开下一页时，底下那页的正文往后退，其余留在原处：背景、顶栏、贴在页面底部的操作区和悬浮按钮。
 
 - `page` 登记的页面用了 `PageScaffold` 或 `AppPageScaffold`，不用再写什么。没用骨架的全屏页整页一起退。
+- 用 `AppPageScaffold` 又自己给玻璃顶栏录采样层的，传 `recedeBody = false`，在 `glassSource` 里面用 `RecedingBody` 包住正文，顶栏糊的内容才和露出来的对得上。
 - 背景写在 `page` 的 `background` 参数里。
 - 主界面自己排：把会滚动的正文包进 `RecedingContent`，顶栏放在外面。里面装的是别的页面、不知道怎么排的，用 `RecedingPage`。
 

@@ -162,6 +162,15 @@ fun RecedingPage(modifier: Modifier = Modifier, behind: Color = Color.Unspecifie
     }
 }
 
+/**
+ * 骨架的正文。自己给顶栏录采样层的页面用它：放在 `glassSource` 里面，骨架传 `recedeBody = false`，顶栏糊的就是缩着的正文，和栏下面露出来的对得上。
+ * 不在 [RecedingPage] 里（弹层、面板）时原样画，不跟着底下的页退。
+ */
+@Composable
+fun RecedingBody(content: @Composable () -> Unit) {
+    if (LocalRecedingScope.current == null) content() else RecedingContent { content() }
+}
+
 /** @param whole 此刻是不是由这一层来缩 */
 @Composable
 private fun Receding(recede: PageRecede?, whole: () -> Boolean, modifier: Modifier, behind: Color, content: @Composable BoxScope.() -> Unit) {
