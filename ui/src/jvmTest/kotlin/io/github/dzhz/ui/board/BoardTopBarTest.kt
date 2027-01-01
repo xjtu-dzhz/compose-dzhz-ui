@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.live.DesktopGraphics
+import io.github.dzhz.ui.feedback.rememberRefreshState
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -34,6 +36,39 @@ class BoardTopBarTest {
 
     @Test fun fullyCollapsedScrollDoesNotRedrawSolidBar() = checkCollapsedBar(glass = false)
     @Test fun fullyCollapsedScrollDoesNotRedrawGlassBar() = checkCollapsedBar(glass = true)
+
+    @Test fun refreshRingFadesWithoutRecomposingTheAvatarOnEachFrame() {
+        val busy = mutableStateOf(false)
+        var avatars = 0
+        InputScene.run(InputProfile.Touch, {
+            val refresh = rememberRefreshState(busy.value) {}
+            BoardTopBar(
+                progress = { 0f }, topInset = 0.dp, pageBackdrop = null,
+                onTapCollapsed = {}, actions = null, refresh = refresh,
+                avatar = {
+                    SideEffect { avatars++ }
+                    Spacer(it.background(Color.Red))
+                },
+            )
+        }) {
+            val idle = framePixels()
+            busy.value = true
+            advance(80)
+            val rising = framePixels()
+            val before = avatars
+            advance(100)
+            assertTrue(!rising.contentEquals(framePixels()))
+            assertEquals(before, avatars)
+            advance(180)
+            busy.value = false
+            advance(100)
+            val fading = avatars
+            advance(150)
+            assertEquals(fading, avatars)
+            advance(200)
+            assertTrue(idle.contentEquals(framePixels()))
+        }
+    }
 
     private fun checkCollapsedBar(glass: Boolean) {
         DesktopGraphics.accelerated = glass

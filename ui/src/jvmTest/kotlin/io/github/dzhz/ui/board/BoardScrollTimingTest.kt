@@ -25,6 +25,30 @@ class BoardScrollTimingTest {
         id to CardFace(id, SoftIcons.Add.outline, id, colors = CardColors.of(Color.Blue), onClick = { clicks++ })
     }
 
+    @Test fun movesDeliveredTogetherReachTheLatestPositionInOneFrame() {
+        val scroll = ScrollState(0)
+        val look = BoardLook()
+        InputScene.run(InputProfile.Touch, {
+            BoardScaffold(rememberBoard(layout, {}, scroll = scroll), faces, look)
+        }) {
+            advance(900)
+            val from = Offset(96f, 640f)
+            fun at(dy: Float) = from - Offset(0f, dy)
+            touchDown(from)
+            touchMove(at(40f))
+            val initial = scroll.value
+            assertTrue(initial > 0)
+            touchBurst(listOf(at(42.25f), at(48.5f), at(59f)))
+            assertEquals(initial + 19, scroll.value)
+            touchBurst(listOf(at(55f), at(46.75f), at(43f)))
+            assertEquals(initial + 3, scroll.value)
+            frame()
+            assertEquals(initial + 3, scroll.value)
+            touchUp(at(43f))
+            assertEquals(0, clicks)
+        }
+    }
+
     @Test fun steadyVerticalDragsStartWithinThreeFramesAndFollowEveryMove() {
         for (step in listOf(4, 16)) {
             val scroll = ScrollState(0)

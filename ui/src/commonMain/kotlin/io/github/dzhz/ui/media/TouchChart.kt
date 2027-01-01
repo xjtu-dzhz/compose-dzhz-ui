@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -113,9 +114,10 @@ fun TouchChart(
             if (bars) drawBars(points, part, grow.value, at, focus, color) else drawCurve(points, part, grow.value, at, focus, color)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            for (label in listOf(points.first().label, points.last().label)) {
-                Text(label, style = DzhzTheme.type.note, color = colors.muted.copy(alpha = 1f - 0.5f * focus))
-            }
+            // 选点时只有颜色逐帧变化，文字和手势不需要重新组合。
+            val ink = ColorProducer { colors.muted.copy(alpha = 1f - 0.5f * focus) }
+            Text(points.first().label, style = DzhzTheme.type.note, color = ink)
+            Text(points.last().label, style = DzhzTheme.type.note, color = ink)
         }
     }
 }

@@ -45,7 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -289,11 +289,13 @@ private fun BarAvatar(avatar: @Composable (Modifier) -> Unit, progress: () -> Fl
         tween(if (refreshing) 220 else 360),
         label = "boardBarBusy",
     )
+    // 只在环出现和完全消失时增删动画；中间各帧由绘制和头像图层直接读取透明度。
+    val showRing by remember(busy) { derivedStateOf { busy.value > 0f } }
     val ringColor = DzhzTheme.colors.accent
     // 环画在头像格子外面：这一层不能带 graphicsLayer，带了透明度会进离屏图，格子外的部分被裁掉
     Box(
         Modifier.size(28.dp).then(
-            if (busy.value > 0f) Modifier.busyRing(ringColor, alpha = { busy.value }) else Modifier,
+            if (showRing) Modifier.busyRing(ringColor, alpha = { busy.value }) else Modifier,
         ),
     ) {
         avatar(
@@ -316,18 +318,21 @@ private fun Modifier.busyRing(color: Color, alpha: () -> Float): Modifier {
         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
         label = "boardBarRingAngle",
     )
-    return drawBehind {
+    return drawWithCache {
         val stroke = 1.5.dp.toPx()
         val radius = size.minDimension / 2f + 2.5.dp.toPx() + stroke / 2f
-        val topLeft = Offset(center.x - radius, center.y - radius)
+        val topLeft = Offset(size.width / 2f - radius, size.height / 2f - radius)
         val arcSize = Size(radius * 2f, radius * 2f)
-        val a = alpha()
-        drawCircle(color, radius, center, alpha = 0.18f * a, style = Stroke(stroke))
-        drawArc(
-            color, angle.value - 90f, 100f, useCenter = false,
-            topLeft = topLeft, size = arcSize, alpha = a,
-            style = Stroke(stroke, cap = StrokeCap.Round),
-        )
+        val circle = Stroke(stroke)
+        val arc = Stroke(stroke, cap = StrokeCap.Round)
+        onDrawBehind {
+            val a = alpha()
+            drawCircle(color, radius, center, alpha = 0.18f * a, style = circle)
+            drawArc(
+                color, angle.value - 90f, 100f, useCenter = false,
+                topLeft = topLeft, size = arcSize, alpha = a, style = arc,
+            )
+        }
     }
 }
 
