@@ -226,7 +226,7 @@ fun BoardScaffold(
     DisposableEffect(Unit) { onDispose { board.saveDraftOnDispose() } }
 
     val estimated = with(density) { (minOf(room, contentWidth) - 32.dp).coerceAtLeast(0.dp).toPx() }
-    val staging = rememberGroupStaging(board.visibleGroups, editShown, board.scroll, density, estimated, metrics)
+    val staging = rememberGroupStaging(board, editShown, density, estimated, metrics)
     val overlap = head?.takeIf { it.image != HeadImage.None }?.let { remember(it.ink, it.front) { HeadOverlap(it.ink, it.front) } }
     val env = BoardEnv(board, faces, look, staging, rememberCardLight(), overlap, overlay, addMenu, onLastTile)
 
@@ -477,10 +477,7 @@ private fun GroupContent(env: BoardEnv, index: Int, group: BoardGroup) {
         onDeleteGroup = { editing.confirmDelete = group },
         onRemoveTile = { id -> if (!board.removeTile(id)) board.layout.tile(id)?.let { latest.faces[it.faceKey] }?.let(latest.onLastTile) },
         enterIndex = index,
-        boardWidthPx = {
-            val total = session.boardWidth.takeIf { it > 0f } ?: env.staging.estimatedBoardWidth
-            boardColumnWidth(total, board.metrics.columns, board.metrics.colGapPx)
-        },
+        boardWidthPx = env.staging.columnWidth,
     )
 }
 
@@ -494,19 +491,31 @@ private class GroupStaging(
     val nearGroups: SnapshotStateSet<String>,
     val nearLimitPx: Float,
     val windowHeight: Int,
-    /** 卡片区宽度：量到之前按窗口宽减两侧边距估，量到之后以实测为准。 */
-    val estimatedBoardWidth: Float,
+    val columnWidth: () -> Float,
 )
+
+/** 各组共用实测列宽。量到之前用估值，两者相等时不用在首帧之后重新组合每一组。 */
+@Composable
+internal fun rememberBoardColumnWidth(session: BoardDragSession, estimated: Float, metrics: BoardMetrics): () -> Float {
+    val width by remember(session, estimated, metrics) {
+        derivedStateOf {
+            val total = session.boardWidth.takeIf { it > 0f } ?: estimated
+            boardColumnWidth(total, metrics.columns, metrics.colGapPx)
+        }
+    }
+    return { width }
+}
 
 @Composable
 private fun rememberGroupStaging(
-    groups: List<BoardGroup>,
+    board: BoardState,
     editShown: Boolean,
-    scroll: ScrollState,
     density: Density,
     estimatedBoardWidth: Float,
     metrics: BoardMetrics,
 ): GroupStaging {
+    val groups = board.visibleGroups
+    val scroll = board.scroll
     // 估算把卡片区当作从屏幕顶开始（实际更靠下），宁可多组合、不会让看得见的组空着
     val window = LocalWindowInfo.current.containerSize
     val firstGroups = remember(metrics.columns) {
@@ -533,7 +542,8 @@ private fun rememberGroupStaging(
         composed.intValue = Int.MAX_VALUE
     }
     val bands = rememberBoardScrollBands(scroll, window.height)
-    return GroupStaging(bands, firstGroups, composed, near, window.height * 2f, window.height, estimatedBoardWidth)
+    val columnWidth = rememberBoardColumnWidth(board.session, estimatedBoardWidth, metrics)
+    return GroupStaging(bands, firstGroups, composed, near, window.height * 2f, window.height, columnWidth)
 }
 
 /**
