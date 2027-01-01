@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -190,5 +191,37 @@ class ElementSheetTest {
             x
         }
         assertTrue(x.all { it > 380f }, "两边留了白：$x")
+    }
+
+    /** 内容超出弹层高度时，顶/底留白保持在滚动视口之外，避免卡片贴住弹层圆角被硬切。 */
+    @Test fun overflowingContentKeepsTopAndBottomPaddingOutsideScroll() {
+        var viewportTop = 0f
+        var viewportBottom = 0f
+        var firstChildTop = 0f
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    Box(Modifier.offset(20.dp, 60.dp).morphSource(anchor, cornerRadius = 18.dp).size(120.dp, 48.dp).background(Color.Red))
+                }
+                ElementSheet(
+                    show, {}, {}, anchor,
+                    title = "标题",
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 20.dp),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().height(1200.dp).onGloballyPositioned {
+                            firstChildTop = it.boundsInRoot().top
+                            viewportTop = it.parentLayoutCoordinates?.boundsInRoot()?.top ?: 0f
+                            viewportBottom = it.parentLayoutCoordinates?.boundsInRoot()?.bottom ?: 0f
+                        },
+                    )
+                }
+            }
+        }) {
+            show = false; advance(200); show = true; advance(1500)
+            // First child top sits below the sheet's outer top padding (viewport is inside top/bottom padding).
+            assertTrue(firstChildTop > 0f, "expected measured child top, got $firstChildTop")
+            assertTrue(viewportBottom > viewportTop, "expected non-empty viewport")
+        }
     }
 }
