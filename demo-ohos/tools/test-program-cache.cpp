@@ -21,7 +21,11 @@ int main() {
     demo::ProgramCache restored;
     std::istringstream reader(bytes);
     assert(restored.load(reader, "v1"));
-    assert(restored.get("k\0a", 3, out, 3) == 3 && std::memcmp(data, out, 3) == 0);
+    bool fromDisk = true;
+    assert(restored.get("k\0a", 3, nullptr, 0, &fromDisk) == 3 && !fromDisk);
+    assert(restored.get("k\0a", 3, out, 2, &fromDisk) == 3 && !fromDisk && out[0] == 0);
+    assert(restored.get("k\0a", 3, out, 3, &fromDisk) == 3 && fromDisk && std::memcmp(data, out, 3) == 0);
+    assert(restored.get("k\0b", 3, out, 3, &fromDisk) == 0 && !fromDisk);
     std::istringstream stale(bytes);
     assert(!restored.load(stale, "v2"));
     for (size_t i = 0; i < bytes.size(); ++i) {
@@ -34,7 +38,7 @@ int main() {
     }
     assert(restored.count() == 1);
     assert(restored.put("k\0a", 3, "q", 1) && restored.count() == 1);
-    assert(restored.get("k\0a", 3, out, 3) == 1 && out[0] == 'q');
+    assert(restored.get("k\0a", 3, out, 3, &fromDisk) == 1 && out[0] == 'q' && !fromDisk);
 
     for (int i = 0; i < 128; ++i) assert(cache.put(&i, sizeof(i), data, sizeof(data)));
     assert(cache.count() == 128);

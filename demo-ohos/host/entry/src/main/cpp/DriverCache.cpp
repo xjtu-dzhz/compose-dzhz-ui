@@ -22,7 +22,7 @@ struct DriverCache {
     std::condition_variable wake;
     demo::ProgramCache programs;
     bool stopped = false, dirty = false, low = false;
-    std::atomic<unsigned> queries{0}, hits{0}, stores{0};
+    std::atomic<unsigned> queries{0}, copies{0}, restoredCopies{0}, stores{0};
     std::thread worker;
     ~DriverCache() {
         {
@@ -53,30 +53,48 @@ EGLsizeiANDROID lookup(const void *key, EGLsizeiANDROID n, void *value, EGLsizei
         ++cache.queries;
         std::unique_lock lock(cache.mutex, std::try_to_lock);
         if (!lock || cache.low || cache.stopped) return 0;
-        const auto size = cache.programs.get(key, n, value, len);
-        if (size) ++cache.hits;
+        bool restored = false;
+        const auto size = cache.programs.get(key, n, value, len, &restored);
+        // Count bytes delivered to the driver separately from size queries and short buffers.
+        if (size && value && size <= static_cast<size_t>(len)) ++cache.copies;
+        if (restored) ++cache.restoredCopies;
         return static_cast<EGLsizeiANDROID>(size);
     } catch (...) { return 0; }
 }
 
 bool attach(const std::string &file, std::string &version) {
+    const auto start = std::chrono::steady_clock::now();
+    const auto elapsed = [&] {
+        return static_cast<unsigned>(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start).count());
+    };
+    auto skip = [&](const char *reason, EGLint error) {
+        OH_LOG_INFO(LOG_APP, "EGL blob skipped: %{public}s error=%{public}x elapsedMs=%{public}u",
+                    reason, static_cast<unsigned>(error), elapsed());
+        return false;
+    };
     const auto display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (display == EGL_NO_DISPLAY) return false;
+    if (display == EGL_NO_DISPLAY) return skip("no-display", eglGetError());
     const char *extensions = nullptr;
-    // The window can appear before the first Compose surface. No retries on the UI thread.
-    for (int attempt = 0; attempt < 8; ++attempt) {
+    // Probe on the worker while Compose initializes its display. Never initialize it ourselves.
+    for (int attempt = 0; ; ++attempt) {
         extensions = eglQueryString(display, EGL_EXTENSIONS);
         if (extensions) break;
+        const EGLint error = eglGetError();
+        if (error != EGL_NOT_INITIALIZED) return skip("query-extensions", error);
+        if (attempt >= 12) return skip("display-not-ready", error);
         std::unique_lock lock(cache.mutex);
-        if (cache.wake.wait_for(lock, 50ms, [] { return cache.stopped; })) return false;
+        const auto delay = std::min(128ms, 8ms * (1 << std::min(attempt, 4)));
+        if (cache.wake.wait_for(lock, delay, [] { return cache.stopped; })) return false;
     }
-    if (!extensions || (" " + std::string(extensions) + " ").find(" EGL_ANDROID_blob_cache ") == std::string::npos)
-        return false;
+    if ((" " + std::string(extensions) + " ").find(" EGL_ANDROID_blob_cache ") == std::string::npos)
+        return skip("extension-missing", EGL_SUCCESS);
     auto install = reinterpret_cast<PFNEGLSETBLOBCACHEFUNCSANDROIDPROC>(
         eglGetProcAddress("eglSetBlobCacheFuncsANDROID"));
     const char *vendor = eglQueryString(display, EGL_VENDOR);
     const char *api = eglQueryString(display, EGL_VERSION);
-    if (!install || !api || !vendor) return false;
+    if (!install) return skip("entry-point-missing", eglGetError());
+    if (!api || !vendor) return skip("display-info", eglGetError());
     version += std::string("|") + vendor + "|" + api;
     demo::ProgramCache saved;
     std::ifstream input(file, std::ios::binary);
@@ -89,7 +107,12 @@ bool attach(const std::string &file, std::string &version) {
     // This worker owns its EGL error state. An existing platform registration wins.
     eglGetError();
     install(display, store, lookup);
-    return eglGetError() == EGL_SUCCESS;
+    const EGLint error = eglGetError();
+    // Both callbacks are non-null. A prior registration rejects another pair with BAD_PARAMETER.
+    if (error == EGL_BAD_PARAMETER) return skip("already-registered", error);
+    if (error != EGL_SUCCESS) return skip("registration", error);
+    OH_LOG_INFO(LOG_APP, "EGL blob registered elapsedMs=%{public}u", elapsed());
+    return true;
 }
 
 void run(const std::string &file, std::string version) noexcept {
@@ -97,11 +120,10 @@ void run(const std::string &file, std::string version) noexcept {
         if (!attach(file, version)) {
             std::lock_guard lock(cache.mutex);
             cache.programs = {};
-            OH_LOG_INFO(LOG_APP, "EGL blob cache unavailable or already managed");
             return;
         }
         std::unique_lock lock(cache.mutex);
-        OH_LOG_INFO(LOG_APP, "EGL blob cache registered, loaded=%{public}u", unsigned(cache.programs.count()));
+        OH_LOG_INFO(LOG_APP, "EGL blob loaded=%{public}u", unsigned(cache.programs.count()));
         while (!cache.stopped) {
             cache.wake.wait(lock, [] { return cache.stopped || cache.dirty; });
             if (cache.stopped) break;
@@ -140,6 +162,6 @@ void TrimDriverCache(bool low) {
 }
 
 void ReportDriverCache() {
-    OH_LOG_INFO(LOG_APP, "EGL blob queries=%{public}u hits=%{public}u stores=%{public}u",
-                cache.queries.load(), cache.hits.load(), cache.stores.load());
+    OH_LOG_INFO(LOG_APP, "EGL blob queries=%{public}u copies=%{public}u restoredCopies=%{public}u stores=%{public}u",
+                cache.queries.load(), cache.copies.load(), cache.restoredCopies.load(), cache.stores.load());
 }

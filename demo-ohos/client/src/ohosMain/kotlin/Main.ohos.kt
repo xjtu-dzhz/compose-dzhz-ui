@@ -3,8 +3,10 @@
 package io.github.dzhz.ui.demo
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -21,6 +23,7 @@ import androidx.compose.ui.window.ComposeArkUIViewController
 import io.github.dzhz.ui.demo.app.ShowApp
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
+import io.github.dzhz.ui.platform.OhosGlassStartup
 import io.github.dzhz.ui.platform.OhosWindowEnvironment
 import io.github.dzhz.ui.platform.OhosWindowPrivacy
 import io.github.dzhz.ui.platform.ProvideOhosWindow
@@ -42,6 +45,7 @@ private val windowMotion = mutableStateMapOf<Int, WindowMotion>()
 private val environments = mutableStateMapOf<Int, OhosWindowEnvironment>()
 private val protections = mutableMapOf<Int, OhosWindowPrivacy>()
 private val touches = mutableMapOf<Int, TouchCallback>()
+private val startups = mutableMapOf<Int, OhosGlassStartup>()
 
 @CName("UpdateWindowEnvironment")
 fun updateWindowEnvironment(
@@ -60,6 +64,7 @@ fun updateWindowEnvironment(
 
 @CName("DisposeHostWindow")
 fun disposeHostWindow(windowId: Int, destroyed: Boolean) {
+    startups.remove(windowId)?.close()
     if (destroyed) protections.remove(windowId)?.close()
     touches.remove(windowId)?.close()
     environments.remove(windowId)
@@ -90,12 +95,23 @@ fun updateWindowMotion(
 @CName("MainArkUIViewController")
 fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: napi_value): napi_value {
     initMainHandler(env)
+    startups.remove(windowId)?.close()
+    val startup = OhosGlassStartup().also { startups[windowId] = it }
     val owner = if (windowId >= 0) protections.getOrPut(windowId) { OhosWindowPrivacy(windowId) } else null
     touches.remove(windowId)?.close()
     val touch = if (hasVibrator) TouchCallback(env, play).also { touches[windowId] = it } else null
     return ComposeArkUIViewController(env) {
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
+        LaunchedEffect(startup) {
+            try {
+                startup.onDensityAvailable(density.density)
+                withFrameNanos { }
+            } finally {
+                startup.close()
+                if (startups[windowId] === startup) startups.remove(windowId)
+            }
+        }
         val motion = windowMotion[windowId]
         val fallback = LocalHapticFeedback.current
         val feedback = remember(touch, fallback) {

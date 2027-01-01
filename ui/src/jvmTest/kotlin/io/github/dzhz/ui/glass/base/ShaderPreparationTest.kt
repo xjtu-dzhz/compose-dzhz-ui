@@ -16,6 +16,64 @@ import kotlin.test.assertTrue
 
 class ShaderPreparationTest {
     @Test
+    fun startupPublishesActualProgramsOnceAndOnlyAddsMissingDensitySlots() = runBlocking {
+        val staged = ShaderPreparation()
+        val first = startupGlassSources()
+        val exact = topBarGradientSources(3f)
+        val ui = Thread.currentThread()
+        val compiled = mutableListOf<String>()
+        val compiler = { source: String ->
+            assertTrue(Thread.currentThread() !== ui)
+            compiled += source
+            RuntimeEffect.makeForShader(source)
+        }
+        staged.withOwner {
+            staged.startupBatch(first + first, { true }, compiler)
+            staged.startupBatch(exact, { true }, compiler)
+            assertEquals((first + exact).distinct(), compiled)
+            for (source in compiled) {
+                checkNotNull(staged.take(source)).use { assertFalse(it.isClosed) }
+                assertNull(staged.take(source))
+            }
+        }
+    }
+
+    @Test
+    fun startupCanBeClaimedBeforeWorkerReturnsAndLateResultsAreReleased() = runBlocking {
+        val staged = ShaderPreparation()
+        val sources = List(3) { "half4 main(float2 p) { return half4(0.$it); }" }
+        val late = RuntimeEffect.makeForShader(sources[1])
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val worker = launch(start = CoroutineStart.UNDISPATCHED) {
+            staged.startupBatch(sources, { true }) { source ->
+                when (source) {
+                    sources[0] -> RuntimeEffect.makeForShader(source)
+                    sources[1] -> {
+                        entered.complete(Unit)
+                        runBlocking { release.await() }
+                        late
+                    }
+                    else -> error("cleared ticket must not compile")
+                }
+            }
+        }
+        entered.await()
+        try {
+            staged.startupBatch(sources, { true }) { error("duplicate") }
+            checkNotNull(staged.take(sources[0])).close()
+            assertNull(staged.take(sources[1]))
+            staged.clear()
+        } finally {
+            release.complete(Unit)
+        }
+        worker.join()
+        assertTrue(late.isClosed)
+        assertEquals(1, staged.hits)
+        assertEquals(1, staged.late)
+    }
+
+    @Test
     fun waitWhenAnIdleFrameWasMissedAtTheCurrentRefreshRate() {
         assertTrue(missedWarmupFrame(16_666_667L, 120f))
         assertFalse(missedWarmupFrame(8_333_333L, 120f))
