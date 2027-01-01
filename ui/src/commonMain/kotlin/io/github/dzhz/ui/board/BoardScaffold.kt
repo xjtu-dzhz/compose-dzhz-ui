@@ -334,9 +334,12 @@ private fun BoardGroups(env: BoardEnv) {
                     // 活坐标对象留好（拖拽期间靠它现读原点），顺带回填一份数值当兜底：滚动时这个回调不保证每帧都到。
                     // 位置一律用 positionInRoot()：boundsInRoot() 会被滚动容器的裁剪边界夹住，网格区顶滚出视口后原点就冻住了
                     session.boardCoords = coords
-                    session.boardOrigin = coords.positionInRoot() - session.pageOrigin
-                    session.refreshBoardFromCoordinates()
-                    if (coords.size.width > 0) session.boardWidth = coords.size.width.toFloat()
+                    if (session.rootCoords?.isAttached == true) {
+                        session.refreshBoardFromCoordinates()
+                    } else {
+                        session.boardOrigin = coords.positionInRoot() - session.pageOrigin
+                        if (coords.size.width > 0) session.boardWidth = coords.size.width.toFloat()
+                    }
                 },
         ) {
             // 拖动中起手时的组一个都不藏：命中和几何按起手的组算，预览把某组搬空就藏掉它的话，下面的组会顶上来，画出来的和命中的不是同一组
@@ -360,15 +363,33 @@ private fun BoardGroups(env: BoardEnv) {
     }
 }
 
+/** 整块看板共用一个滚动观察器。分组移出组合时一并撤下它的坐标补查。 */
+internal class BoardScrollBands {
+    private val checks = mutableSetOf<() -> Unit>()
+
+    @Composable
+    fun Register(recheck: () -> Unit) {
+        val current by rememberUpdatedState(recheck)
+        DisposableEffect(this) {
+            val check = { current() }
+            checks.add(check)
+            onDispose { checks.remove(check) }
+        }
+    }
+
+    fun recheck() = checks.forEach { it() }
+}
+
 /** 位置回调偶尔缺帧时补查。按绝对位置分档，跳滚、反向跨档都立即检查，不等定时器。 */
 @Composable
-internal fun ObserveBoardScrollBands(scroll: ScrollState, windowHeight: Int, recheck: () -> Unit) {
-    val currentRecheck by rememberUpdatedState(recheck)
+internal fun rememberBoardScrollBands(scroll: ScrollState, windowHeight: Int): BoardScrollBands {
+    val bands = remember { BoardScrollBands() }
     LaunchedEffect(scroll, windowHeight) {
         // 一档重画距离 1/4 屏，加上补查间距 1/16 屏，仍小于绘制时两端各 35% 的余量。
         val step = (windowHeight / 16).coerceAtLeast(1)
-        snapshotFlow { scroll.value / step }.collect { currentRecheck() }
+        snapshotFlow { scroll.value / step }.collect { bands.recheck() }
     }
+    return bands
 }
 
 /** 一组的外框：量出自己的顶边、离屏太远就不画，真内容由 [StagedGroup] 分帧组合。 */
@@ -386,7 +407,7 @@ private fun GroupItem(env: BoardEnv, index: Int, group: BoardGroup, first: Boole
         val now = floor(c.positionInRoot().y / (window * 0.25f).coerceAtLeast(1f)).toInt()
         if (now != band.intValue) band.intValue = now
     }
-    ObserveBoardScrollBands(board.scroll, window) { noteBand() }
+    staging.bands.Register { noteBand() }
     val gap = if (first) FIRST_GROUP_GAP else GROUP_GAP
     Column(
         board.place.block(group.id, with(LocalDensity.current) { gap.roundToPx() })
@@ -464,6 +485,7 @@ private fun GroupContent(env: BoardEnv, index: Int, group: BoardGroup) {
 /** 首帧只组合视口里看得到的组，其余先用同高空位占住，之后每帧接一组（见 [StagedGroup]）。 */
 @Stable
 private class GroupStaging(
+    val bands: BoardScrollBands,
     val firstGroups: Int,
     val composed: MutableIntState,
     /** 进过视口附近（下方一屏以内）的组；首屏以外的组只在这里面才组合真内容。 */
@@ -508,7 +530,8 @@ private fun rememberGroupStaging(
         }
         composed.intValue = Int.MAX_VALUE
     }
-    return GroupStaging(firstGroups, composed, near, window.height * 2f, window.height, estimatedBoardWidth)
+    val bands = rememberBoardScrollBands(scroll, window.height)
+    return GroupStaging(bands, firstGroups, composed, near, window.height * 2f, window.height, estimatedBoardWidth)
 }
 
 /**
