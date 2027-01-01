@@ -34,6 +34,14 @@ struct Index {
   private settings: InteractionSettings = new InteractionSettings()
   private touch: TouchFeedback = new TouchFeedback()
   private windowId: number = -1
+  @State private starting: boolean = true
+  private startupTimer: number = -1
+
+  private reveal(): void {
+    if (this.startupTimer !== -1) clearTimeout(this.startupTimer)
+    this.startupTimer = -1
+    if (this.starting) this.starting = false
+  }
 
   onWillApplyTheme(theme: Theme): void {
     this.environment.setBrand(theme.colors.brand)
@@ -75,12 +83,15 @@ struct Index {
       console.warn(`getWindowProperties: ${e}`)
     }
     this.windowId = windowId
+    // 仅在首绘回调丢失时兜底。首绘、触摸或离开页面都立即撤下启动层。
+    this.startupTimer = setTimeout((): void => { this.reveal() }, 2000)
     this.controller = native.create(windowId, hasVibrator(), (kind: number): void => {
       this.touch.play(kind)
-    })
+    }, (): void => { this.reveal() })
   }
 
   aboutToDisappear(): void {
+    this.reveal()
     this.touch.setVisible(false)
     this.settings.stop()
     this.environment.stop()
@@ -93,7 +104,18 @@ struct Index {
       if (this.controller) {
         Compose({ controller: this.controller, libraryName: 'entry' })
       }
+      // 复用系统启动图。首页在原窗口内正常布局和绘制，启动层不接收触摸或无障碍焦点。
+      if (this.starting) {
+        Stack() {
+          Image($r('app.media.start')).width(80).height(80).objectFit(ImageFit.Contain)
+            .hitTestBehavior(HitTestMode.None).accessibilityLevel('no')
+        }.width('100%').height('100%').backgroundColor($r('app.color.launch'))
+          .hitTestBehavior(HitTestMode.None).accessibilityLevel('no-hide-descendants')
+      }
     }.width('100%').height('100%')
+      .onTouch((event: TouchEvent) => {
+        if (this.starting && event.type === TouchType.Down) this.reveal()
+      })
   }
 
   onPageShow(): void {
@@ -103,6 +125,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.reveal()
     this.touch.setVisible(false)
     this.controller?.onPageHide()
   }

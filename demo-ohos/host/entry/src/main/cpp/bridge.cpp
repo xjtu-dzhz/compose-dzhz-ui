@@ -23,19 +23,20 @@ napi_value enableDriverCache(napi_env env, napi_callback_info info) {
 }
 
 napi_value create(napi_env env, napi_callback_info info) {
-    size_t count = 3;
-    napi_value args[3];
+    size_t count = 4;
+    napi_value args[4];
     napi_valuetype type;
     int32_t windowId;
     bool hasVibrator;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
+        napi_typeof(env, args[3], &type) != napi_ok || type != napi_function ||
         napi_typeof(env, args[2], &type) != napi_ok || type != napi_function ||
         napi_get_value_int32(env, args[0], &windowId) != napi_ok ||
         napi_get_value_bool(env, args[1], &hasVibrator) != napi_ok) {
-        napi_throw_type_error(env, nullptr, "Expected a window ID, vibrator availability and touch callback");
+        napi_throw_type_error(env, nullptr, "Expected a window ID, vibrator availability and touch and first draw callbacks");
         return nullptr;
     }
-    return reinterpret_cast<napi_value>(MainArkUIViewController(env, windowId, hasVibrator, args[2]));
+    return reinterpret_cast<napi_value>(MainArkUIViewController(env, windowId, hasVibrator, args[2], args[3]));
 }
 
 napi_value updateWindowEnvironment(napi_env env, napi_callback_info info) {

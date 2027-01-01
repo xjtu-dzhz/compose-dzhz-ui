@@ -2,11 +2,15 @@
 
 package io.github.dzhz.ui.demo
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -28,6 +32,7 @@ import io.github.dzhz.ui.platform.OhosWindowEnvironment
 import io.github.dzhz.ui.platform.OhosWindowPrivacy
 import io.github.dzhz.ui.platform.ProvideOhosWindow
 import io.github.dzhz.ui.platform.setOhosLowMemory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.initMainHandler
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
@@ -44,7 +49,8 @@ private data class WindowMotion(
 private val windowMotion = mutableStateMapOf<Int, WindowMotion>()
 private val environments = mutableStateMapOf<Int, OhosWindowEnvironment>()
 private val protections = mutableMapOf<Int, OhosWindowPrivacy>()
-private val touches = mutableMapOf<Int, TouchCallback>()
+private val touches = mutableMapOf<Int, WindowCallback>()
+private val firstDraws = mutableMapOf<Int, WindowCallback>()
 private val startups = mutableMapOf<Int, OhosGlassStartup>()
 
 @CName("UpdateWindowEnvironment")
@@ -64,6 +70,7 @@ fun updateWindowEnvironment(
 
 @CName("DisposeHostWindow")
 fun disposeHostWindow(windowId: Int, destroyed: Boolean) {
+    firstDraws.remove(windowId)?.close()
     startups.remove(windowId)?.close()
     if (destroyed) protections.remove(windowId)?.close()
     touches.remove(windowId)?.close()
@@ -93,13 +100,18 @@ fun updateWindowMotion(
 
 /** 展示应用的鸿蒙入口，外壳在 `demo-ohos/host`。 */
 @CName("MainArkUIViewController")
-fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: napi_value): napi_value {
+fun mainController(
+    env: napi_env, windowId: Int, hasVibrator: Boolean, play: napi_value, onFirstDraw: napi_value,
+): napi_value {
     initMainHandler(env)
+    firstDraws.remove(windowId)?.close()
+    val ready = WindowCallback(env, onFirstDraw).also { firstDraws[windowId] = it }
+    val drawn = CompletableDeferred<Unit>()
     startups.remove(windowId)?.close()
     val startup = OhosGlassStartup().also { startups[windowId] = it }
     val owner = if (windowId >= 0) protections.getOrPut(windowId) { OhosWindowPrivacy(windowId) } else null
     touches.remove(windowId)?.close()
-    val touch = if (hasVibrator) TouchCallback(env, play).also { touches[windowId] = it } else null
+    val touch = if (hasVibrator) WindowCallback(env, play).also { touches[windowId] = it } else null
     return ComposeArkUIViewController(env) {
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
@@ -110,6 +122,16 @@ fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: nap
             } finally {
                 startup.close()
                 if (startups[windowId] === startup) startups.remove(windowId)
+            }
+        }
+        // 首次组合或帧回调都可能早于实际绘制。等非空首页完成 drawContent，再在 UI 协程里通知宿主。
+        LaunchedEffect(ready) {
+            try {
+                drawn.await()
+                if (firstDraws[windowId] === ready) ready.call()
+            } finally {
+                if (firstDraws[windowId] === ready) firstDraws.remove(windowId)
+                ready.close()
             }
         }
         val motion = windowMotion[windowId]
@@ -127,14 +149,19 @@ fun mainController(env: napi_env, windowId: Int, hasVibrator: Boolean, play: nap
                 windowId, motion?.refreshRate ?: 0f, motion?.shortSideDp ?: 0f, motion?.touchExploration ?: false,
                 environment = (environments[windowId] ?: OhosWindowEnvironment()).copy(privacy = owner),
             ) {
-                ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                Box(Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    if (!drawn.isCompleted && size.width > 0f && size.height > 0f) drawn.complete(Unit)
+                }) {
+                    ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                }
             }
         }
     }
 }
 
 /** 与 ArkTS TouchFeedback 的预设顺序对应，其他 Compose 反馈由原来的实现处理。 */
-private class PresetFeedback(private val touch: TouchCallback, private val fallback: HapticFeedback) : HapticFeedback {
+private class PresetFeedback(private val touch: WindowCallback, private val fallback: HapticFeedback) : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
         val kind = when (hapticFeedbackType) {
             // 同类交互共用一次预设调用，统一遵循外壳的静音、窗口可见性和过期反馈检查。
@@ -147,7 +174,7 @@ private class PresetFeedback(private val touch: TouchCallback, private val fallb
             HapticFeedbackType.Reject -> 4
             else -> -1
         }
-        if (kind < 0 || !touch.play(kind)) fallback.performHapticFeedback(hapticFeedbackType)
+        if (kind < 0 || !touch.call(kind)) fallback.performHapticFeedback(hapticFeedbackType)
     }
 }
 
