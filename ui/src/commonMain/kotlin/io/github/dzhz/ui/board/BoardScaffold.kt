@@ -242,8 +242,7 @@ fun BoardScaffold(
     LaunchedEffect(Unit) { board.holdReorder(haptic) }
 
     val gestures = board.gestureModifier(searching = !enabled, collapsible = topInset > 0.dp, barBottomPx = with(density) { topInset.toPx() }, haptic)
-    // 底栏只采正文层。拖着的卡片画在正文层外面、又会经过底栏：这段时间退回整层，卡片才能透过底栏看到
-    SampleForGlassBar(page, LocalPageVisible.current.value && !session.draggingTile && !board.ghostSettling)
+    if (page != null) BoardBarSampling(page, board)
     Box(Modifier.pageRoot(board, gestures).then(head?.rootModifier ?: Modifier)) {
         Box(Modifier.matchParentSize().then(page?.recordInto(Modifier) ?: Modifier)) {
             // 自带一层图层：滚动内容每帧重录时不连带重录背景，糊好的那张纹理才能一直复用
@@ -270,6 +269,13 @@ fun BoardScaffold(
         }
         DeleteGroupDialog(board, faces)
     }
+}
+
+// 在底栏采样处读取可见性，避免进出卡片时连带重组看板外层。
+@Composable
+private fun BoardBarSampling(page: GlassPageBackdrop, board: BoardState) {
+    // 拖着的卡片画在正文层外面，落位前让底栏采整层，才能透过底栏看到它。
+    SampleForGlassBar(page, LocalPageVisible.current.value && !board.session.draggingTile && !board.ghostSettling)
 }
 
 /** 滚动内容：头部、卡片组、新建分组与页尾。编辑态整页收拢，捏合时跟手。 */
