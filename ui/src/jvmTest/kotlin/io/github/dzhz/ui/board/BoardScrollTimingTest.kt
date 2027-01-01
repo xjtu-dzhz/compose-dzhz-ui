@@ -1,11 +1,20 @@
 package io.github.dzhz.ui.board
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.head.HeadContent
+import io.github.dzhz.ui.head.HeadImage
+import io.github.dzhz.ui.head.HeadState
+import io.github.dzhz.ui.head.rememberHead
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import kotlin.math.roundToInt
@@ -23,6 +32,48 @@ class BoardScrollTimingTest {
     private val faces = layout.groups.associate {
         val id = it.tiles.single().faceKey
         id to CardFace(id, SoftIcons.Add.outline, id, colors = CardColors.of(Color.Blue), onClick = { clicks++ })
+    }
+
+    @Test fun topOverscrollStretchesTheHeadPictureAndReleasesItWithTheContent() {
+        for (page in listOf(BoardLayout(), layout)) {
+            val scroll = ScrollState(0)
+            lateinit var head: HeadState
+            InputScene.run(InputProfile.Touch, {
+                head = rememberHead(scroll, HeadImage.Solid(Color.Blue))
+                BoardScaffold(
+                    rememberBoard(page, {}, scroll = scroll), faces, BoardLook(), head = head,
+                    headContent = { width -> HeadContent(head, width) { Spacer(Modifier.height(180.dp)) } },
+                )
+            }) {
+                advance(800)
+                val picture = assertNotNull(head.still?.coordinates)
+                fun pictureBottom() = picture.localToRoot(Offset(0f, picture.size.height.toFloat())).y
+                fun contentTop() = assertNotNull(head.content).positionInRoot().y
+                val bottom = pictureBottom()
+                val top = contentTop()
+                fun checkStretch() {
+                    assertEquals(contentTop() - top, pictureBottom() - bottom, 0.01f, "头图底边应该跟着内容移动")
+                    assertEquals(0f, picture.positionInRoot().y, 0.01f)
+                }
+                val start = Offset(180f, 120f)
+                touchDown(start)
+                for (step in 1..12) {
+                    touchMove(start + Offset(0f, 12f * step))
+                    checkStretch()
+                }
+                assertTrue(contentTop() - top > 8f, "没有拉动内容，滚动范围 ${scroll.maxValue}")
+                assertEquals(0, scroll.value)
+                advance(64)
+                touchUp(start + Offset(0f, 144f))
+                repeat(30) {
+                    frame()
+                    checkStretch()
+                }
+                advance(500)
+                assertEquals(top, contentTop(), 0.01f)
+                assertEquals(bottom, pictureBottom(), 0.01f)
+            }
+        }
     }
 
     @Test fun steadyVerticalDragsStartWithinThreeFramesAndFollowEveryMove() {
