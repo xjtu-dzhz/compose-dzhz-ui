@@ -146,5 +146,6 @@ BoardScaffold(
 | `onClick` | 点开 | 必填 |
 | `stat` / `statDetail` | 此刻的状态和一句说明；八个字以内的状态按大号数字排 | `null` |
 | `lines` / `onLink` | 大尺寸里逐条列的明细；带 `link` 的可以点 | 空 / `null` |
+| `statVeil` / `detailVeil` | 状态、说明是余额这类内容时给出，跟着[隐私遮罩](./privacy-veil)的开关遮住；明细用 `CardLine.veil`。点遮住的地方揭开整张卡，不会打开它 | `null` |
 | `tone` | `NORMAL`、`ACCENT`、`ALERT`、`MUTED` | `NORMAL` |
 | `sentence` | 状态是一句话，再短也不按数字排 | `false` |

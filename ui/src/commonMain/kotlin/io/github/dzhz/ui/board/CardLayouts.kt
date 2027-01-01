@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.LocalUiWords
+import io.github.dzhz.ui.effect.PrivateContent
 import io.github.dzhz.ui.glass.LocalWallpaperGlass
 import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.skin.LocalSkinTone
@@ -161,7 +162,8 @@ private fun TileFaceInput.WideFace(face: CardFace) {
         val fontScale = LocalDensity.current.fontScale
         val labelHeight = CardType.line(13f, fontScale)
         val detailHeight = with(LocalDensity.current) { CompactTypography.lineHeight.toDp() }
-        val statText = face.stat?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text ?: face.heroText
+        val hasStat = !face.stat.isNullOrBlank()
+        val statText = face.stat?.takeIf { hasStat } ?: lines.firstOrNull()?.text ?: face.heroText
         // 去掉左侧小图标后可用宽度更宽，长一点的数据也不容易过早退回正文；
         // 主题的画面占掉一截宽度时先缩一两号，还放不下才退回正文
         // 标题、长句和明细肯定按正文排，不必先按大字把同一句再排一遍。
@@ -200,16 +202,21 @@ private fun TileFaceInput.WideFace(face: CardFace) {
                 )
                 Spacer(Modifier.height(3.dp))
             }
-            Text(
-                statText,
-                style = fit ?: DzhzTheme.type.small.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
-                color = statColor,
-                modifier = Modifier.cardTextBacking(statColor),
-                maxLines = if (useFigure) 1 else sentenceLines,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Veiled(if (hasStat) face.statVeil else lines.firstOrNull()?.veil, statColor) {
+                Text(
+                    statText,
+                    style = fit ?: DzhzTheme.type.small.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
+                    color = statColor,
+                    modifier = Modifier.cardTextBacking(statColor),
+                    maxLines = if (useFigure) 1 else sentenceLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (showDetail) {
-                CardDetail(face, wideDetail, CompactTypography.fontSize, CompactTypography.lineHeight, muted, maxLines = 1)
+                CardDetail(
+                    face, wideDetail, CompactTypography.fontSize, CompactTypography.lineHeight, muted, maxLines = 1,
+                    veil = if (face.statDetail.isNullOrBlank()) lines.firstOrNull()?.veil else face.detailVeil,
+                )
             }
         }
     }
@@ -233,18 +240,20 @@ private fun TileFaceInput.TallFace(face: CardFace) {
             )
             if (stat != null) {
                 Spacer(Modifier.height(7.dp))
-                Text(
-                    stat,
-                    style = if (figure) {
-                        Editorial.figure.copy(fontSize = 19.sp, lineHeight = 24.sp)
-                    } else {
-                        DzhzTheme.type.small.copy(fontSize = 12.sp, lineHeight = 16.sp)
-                    },
-                    color = statColor,
-                    modifier = Modifier.cardTextBacking(statColor),
-                    maxLines = if (figure) 1 else 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Veiled(face.statVeil, statColor) {
+                    Text(
+                        stat,
+                        style = if (figure) {
+                            Editorial.figure.copy(fontSize = 19.sp, lineHeight = 24.sp)
+                        } else {
+                            DzhzTheme.type.small.copy(fontSize = 12.sp, lineHeight = 16.sp)
+                        },
+                        color = statColor,
+                        modifier = Modifier.cardTextBacking(statColor),
+                        maxLines = if (figure) 1 else 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (!face.statDetail.isNullOrBlank()) {
                     CardDetail(face, face.statDetail, 10.5.sp, 14.sp, muted, maxLines = if (figure && lines.isEmpty()) 2 else 1)
                 }
@@ -268,18 +277,20 @@ private fun TileFaceInput.LargeFace(face: CardFace) {
                 TileHeader(face, iconColor, ink)
                 if (stat != null) {
                     Spacer(Modifier.height(7.dp))
-                    Text(
-                        stat,
-                        style = if (figure) {
-                            Editorial.figure.copy(fontSize = 26.sp, lineHeight = 31.sp)
-                        } else {
-                            DzhzTheme.type.small.copy(fontSize = 13.sp, lineHeight = 17.sp)
-                        },
-                        color = statColor,
-                        modifier = Modifier.cardTextBacking(statColor),
-                        maxLines = if (figure || lines.isNotEmpty()) 1 else 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Veiled(face.statVeil, statColor) {
+                        Text(
+                            stat,
+                            style = if (figure) {
+                                Editorial.figure.copy(fontSize = 26.sp, lineHeight = 31.sp)
+                            } else {
+                                DzhzTheme.type.small.copy(fontSize = 13.sp, lineHeight = 17.sp)
+                            },
+                            color = statColor,
+                            modifier = Modifier.cardTextBacking(statColor),
+                            maxLines = if (figure || lines.isNotEmpty()) 1 else 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (!face.statDetail.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
                         CardDetail(face, face.statDetail, 10.5.sp, 14.sp, muted, maxLines = if (figure || lines.isNotEmpty()) 1 else 2)
@@ -469,34 +480,39 @@ private fun TileLineRow(
     ) {
         Box(Modifier.size(4.dp).background(muted.copy(alpha = 0.55f), CircleShape))
         Spacer(Modifier.width(6.dp))
-        Text(
-            line.text,
-            fontSize = if (compact) CompactTypography.fontSize else 11.5.sp,
-            lineHeight = if (compact) 13.sp else 15.sp,
-            color = ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).cardTextBacking(ink),
-        )
+        Veiled(line.veil, ink, Modifier.weight(1f)) {
+            Text(
+                line.text,
+                fontSize = if (compact) CompactTypography.fontSize else 11.5.sp,
+                lineHeight = if (compact) 13.sp else 15.sp,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = it.cardTextBacking(ink),
+            )
+        }
         val detail = if (brief) line.badge ?: line.detail else line.detail
         if (!compact && !detail.isNullOrBlank()) {
             Spacer(Modifier.width(6.dp))
-            Text(
-                detail,
-                fontSize = CompactTypography.fontSize,
-                lineHeight = 13.sp,
-                color = muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // 说明不设上限时 Row 先量它，长作者名会把标题挤成省略号。上限是整行宽的 45%：
-                // Row 先量不带权重的子项，轮到它时剩下的宽 = 整行 − 圆点 4dp − 两道间隔各 6dp
-                modifier = Modifier.layout { measurable, constraints ->
-                    val rowWidth = constraints.maxWidth + LINE_FIXED_WIDTH.roundToPx()
-                    val cap = (rowWidth * 0.45f).toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
-                    val placeable = measurable.measure(constraints.copy(maxWidth = cap))
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                },
-            )
+            // 说明不设上限时 Row 先量它，长作者名会把标题挤成省略号。上限是整行宽的 45%：
+            // Row 先量不带权重的子项，轮到它时剩下的宽 = 整行 − 圆点 4dp − 两道间隔各 6dp
+            val capped = Modifier.layout { measurable, constraints ->
+                val rowWidth = constraints.maxWidth + LINE_FIXED_WIDTH.roundToPx()
+                val cap = (rowWidth * 0.45f).toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+                val placeable = measurable.measure(constraints.copy(maxWidth = cap))
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            }
+            Veiled(line.veil, muted, capped) {
+                Text(
+                    detail,
+                    it,
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = 13.sp,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -574,19 +590,21 @@ private fun TileHero(
 ) {
     Column(modifier) {
         if (stat != null) {
-            Text(
-                stat,
-                style = if (figure) {
-                    Editorial.figure.copy(fontSize = figureSize.sp, lineHeight = (figureSize * 1.2f).sp)
-                } else {
-                    DzhzTheme.type.small.copy(fontSize = bodySize.sp, lineHeight = (bodySize * 1.35f).sp)
-                },
-                fontWeight = if (figure) null else FontWeight.Medium,
-                color = statColor,
-                modifier = Modifier.cardTextBacking(statColor),
-                maxLines = if (figure || face.isTitled) 1 else bodyLines,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Veiled(face.statVeil, statColor) {
+                Text(
+                    stat,
+                    style = if (figure) {
+                        Editorial.figure.copy(fontSize = figureSize.sp, lineHeight = (figureSize * 1.2f).sp)
+                    } else {
+                        DzhzTheme.type.small.copy(fontSize = bodySize.sp, lineHeight = (bodySize * 1.35f).sp)
+                    },
+                    fontWeight = if (figure) null else FontWeight.Medium,
+                    color = statColor,
+                    modifier = Modifier.cardTextBacking(statColor),
+                    maxLines = if (figure || face.isTitled) 1 else bodyLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (!face.statDetail.isNullOrBlank()) {
             Spacer(Modifier.height(3.dp))
@@ -598,9 +616,18 @@ private fun TileHero(
 /** 大字是一条标题：只占一行，说明一定要露出来。 */
 private val CardFace.isTitled: Boolean get() = !statDetailEnd.isNullOrBlank()
 
+/** 要遮的内容用 [PrivateContent] 盖住，没有 [veil] 时就是 [text] 本身。[modifier] 交给 [text] 或外面的遮罩，只用一次。 */
+@Composable
+private fun Veiled(veil: CardVeil?, color: Color, modifier: Modifier = Modifier, text: @Composable (Modifier) -> Unit) {
+    if (veil == null) text(modifier) else PrivateContent(veil.kind, veil.label, modifier, color) { text(Modifier) }
+}
+
 /** 大字下面的说明。带 [CardFace.statDetailEnd] 时只排一行，放不下先截前半截。 */
 @Composable
-private fun CardDetail(face: CardFace, text: String, fontSize: TextUnit, lineHeight: TextUnit, color: Color, maxLines: Int) {
+private fun CardDetail(
+    face: CardFace, text: String, fontSize: TextUnit, lineHeight: TextUnit, color: Color, maxLines: Int,
+    veil: CardVeil? = face.detailVeil,
+) = Veiled(veil, color) {
     val end = face.statDetailEnd?.takeIf { it.isNotBlank() }
     if (end == null) {
         Text(text, fontSize = fontSize, lineHeight = lineHeight, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
@@ -652,8 +679,10 @@ private fun TileLinesRich(
                         Box(Modifier.size(5.dp).background(muted.copy(alpha = 0.55f), CircleShape))
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(line.text, Modifier.cardTextBacking(ink), fontSize = 12.5.sp, lineHeight = 16.sp, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (!line.detail.isNullOrBlank()) {
+                            Veiled(line.veil, ink) {
+                                Text(line.text, Modifier.cardTextBacking(ink), fontSize = 12.5.sp, lineHeight = 16.sp, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (!line.detail.isNullOrBlank()) Veiled(line.veil, muted) {
                                 Text(line.detail, fontSize = 10.5.sp, lineHeight = 14.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }

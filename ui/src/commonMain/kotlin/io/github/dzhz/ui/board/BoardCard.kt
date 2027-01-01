@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.effect.PrivacyGroup
 import io.github.dzhz.ui.glass.LocalWallpaperGlass
 import io.github.dzhz.ui.glass.liquidGlass
 import io.github.dzhz.ui.glass.liquidGlassFill
@@ -176,8 +177,9 @@ internal fun BoardCard(
             )
             layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
         }
-        // 形态或内容变了都淡入淡出：旧层画的是当时的内容，数字刷新不会瞬间跳变
-        androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
+        // 形态或内容变了都淡入淡出：旧层画的是当时的内容，数字刷新不会瞬间跳变。
+        // 遮住的内容整张卡一起揭开；揭开与否记在淡入淡出外面，数字刷新后不会又盖上
+        VeilGroup(face.veiled) { androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
             modifier = (if (contentSize == null) Modifier else Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(Constraints.fixed(contentSize.width, contentSize.height))
                 layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
@@ -186,9 +188,12 @@ internal fun BoardCard(
             contentKey = { (s, f) -> listOf(s, f.stat, f.statDetail, f.lines) },
         ) { (now, face) ->
             input.FaceOfShape(now, face, w)
-        }
+        } }
     }
 }
+
+@Composable
+private fun VeilGroup(veiled: Boolean, content: @Composable () -> Unit) = if (veiled) PrivacyGroup(content) else content()
 
 /** 卡面材质：[material] 是外层修饰，[backing] 是画在卡面背后单独一层的玻璃（null = 没有）。 */
 private class TileGlassFrame(val material: Modifier, val backing: Modifier?)

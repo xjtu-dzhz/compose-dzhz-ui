@@ -146,5 +146,6 @@ If the page background is a picture, use `rememberBoardLook` instead of `BoardLo
 | `onClick` | Opens the card | required |
 | `stat` / `statDetail` | Current status and a short note. A status of up to eight characters is set as a large figure | `null` |
 | `lines` / `onLink` | Details listed on larger cards. Lines with a `link` can be tapped | empty / `null` |
+| `statVeil` / `detailVeil` | Set these when the status or note holds a balance or similar content. It is covered according to the [privacy veil](./privacy-veil) switch. Use `CardLine.veil` for lines. Tapping covered text reveals the whole card and does not open it | `null` |
 | `tone` | `NORMAL`, `ACCENT`, `ALERT` or `MUTED` | `NORMAL` |
 | `sentence` | The status is a sentence and should never be set as a figure | `false` |
