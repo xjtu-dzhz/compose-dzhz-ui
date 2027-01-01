@@ -237,20 +237,19 @@ private fun gradientGaussianShader(kernelRadius: Int): String = """
             if (float(i) > radiusF + 1.0) break;
             float w2 = w1 * ratioStep;
             ratioStep *= ratioGrowth;
+            // 最后一项可能没有配对。只在分支里算权重和位置，共用后面的两次采样，
+            // 以免循环展开时为单项和双项各生成一份采样代码。
+            float wPair = w1;
+            float tap = float(i);
             if (i + 1 <= in_blurRadius && float(i + 1) <= radiusF + 1.0) {
-                float wPair = w1 + w2;
-                float tap = float(i) + w2 / max(wPair, 1e-6);
-                offset = float2(in_blurOffset) * tap;
-                finalColor += (sampleChild(coord - offset) + sampleChild(coord + offset)) * wPair;
-                sumWeight += 2.0 * wPair;
-                w1 = w2 * ratioStep;
-                ratioStep *= ratioGrowth;
-            } else {
-                offset = float2(in_blurOffset) * float(i);
-                finalColor += (sampleChild(coord - offset) + sampleChild(coord + offset)) * w1;
-                sumWeight += 2.0 * w1;
-                break;
+                wPair += w2;
+                tap += w2 / max(wPair, 1e-6);
             }
+            offset = float2(in_blurOffset) * tap;
+            finalColor += (sampleChild(coord - offset) + sampleChild(coord + offset)) * wPair;
+            sumWeight += 2.0 * wPair;
+            w1 = w2 * ratioStep;
+            ratioStep *= ratioGrowth;
         }
         finalColor /= sumWeight;
         // 屏幕外没有页面采样; 恢复有效颜色但不扩张中心覆盖度, 避免顶边变暗或补成不透明。
