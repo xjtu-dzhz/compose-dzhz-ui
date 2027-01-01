@@ -176,6 +176,7 @@ fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
     val window = LocalWindowInfo.current
     val outer = LocalOverlayHost.current
     val state = remember(window, outer) { OverlayHostState(window, outer) }
+    var pressing by remember(state) { mutableStateOf(false) }
     ForgetTapped(state)
     Box(modifier.fillMaxSize()) {
         // 有交互中的层（对话框、弹层、菜单）时，下面的页面不进无障碍树：TalkBack 只摸得到浮层，
@@ -187,10 +188,15 @@ fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { state.coordinates = it }
-                .then(if (state.entries.isEmpty()) Modifier else Modifier.passPointerThrough { !state.blocking }),
+                // Compose 会在命中路径上的节点脱离时取消整条路径。收尾恰好落在按下和抬起之间时，
+                // 保留宿主的穿透节点直到最后一指松开，空闲时仍让出命中区域。
+                .then(
+                    if (state.entries.isEmpty() && !pressing) Modifier
+                    else Modifier.passPointerThrough(onPressed = { pressing = it }) { !state.blocking },
+                ),
         ) {
             for (entry in state.entries) {
-                key(entry) { OverlayEntryContent(entry) }
+                key(entry) { OverlayEntryContent(entry, state.blocking) }
             }
             for (picture in state.leaving) key(picture) { LeavingPicture(picture) { state.leaving.remove(picture) } }
         }
@@ -386,7 +392,7 @@ fun Modifier.overlayInitialFocus(open: Boolean): Modifier {
 }
 
 @Composable
-private fun OverlayEntryContent(entry: OverlayEntry) {
+private fun OverlayEntryContent(entry: OverlayEntry, blocking: Boolean) {
     val interactive = entry.interactive
     val onBack = entry.onBack
     val onOutsideTap = entry.onOutsideTap
@@ -403,7 +409,9 @@ private fun OverlayEntryContent(entry: OverlayEntry) {
                 if (picture == null || !entry.interactive || (entry.privacy != null && entry.recordedPermit == null)) drawContent()
                 else { picture.record { this@drawWithContent.drawContent() }; drawLayer(picture) }
             }
-            .then(if (interactive) Modifier else Modifier.passPointerThrough { true })
+            // 还有可交互的下层弹窗时才需要在层间穿透。回到页面由宿主处理，
+            // 避免把即将销毁的整屏节点也加进页面的手势路径。
+            .then(if (!interactive && blocking) Modifier.passPointerThrough { true } else Modifier)
             .semantics {
                 isTraversalGroup = true
                 if (interactive) {
@@ -441,20 +449,24 @@ private fun OverlayEntryContent(entry: OverlayEntry) {
  * 触摸穿透：节点本身什么都不处理；[passThrough] 为真时告诉命中测试「下面的兄弟节点也要收到这次触摸」。
  * 只影响挂着它的这个节点和它下面的兄弟节点，不影响它自己的子节点照常收触摸。
  */
-private fun Modifier.passPointerThrough(passThrough: () -> Boolean): Modifier = this then PassThroughElement(passThrough)
+private fun Modifier.passPointerThrough(onPressed: ((Boolean) -> Unit)? = null, passThrough: () -> Boolean): Modifier =
+    this then PassThroughElement(onPressed, passThrough)
 
-private class PassThroughElement(val passThrough: () -> Boolean) : ModifierNodeElement<PassThroughNode>() {
-    override fun create() = PassThroughNode(passThrough)
+private data class PassThroughElement(val onPressed: ((Boolean) -> Unit)?, val passThrough: () -> Boolean) :
+    ModifierNodeElement<PassThroughNode>() {
+    override fun create() = PassThroughNode(onPressed, passThrough)
     override fun update(node: PassThroughNode) {
+        node.onPressed = onPressed
         node.passThrough = passThrough
     }
-    override fun equals(other: Any?) = other is PassThroughElement && other.passThrough === passThrough
-    override fun hashCode() = passThrough.hashCode()
 }
 
-private class PassThroughNode(var passThrough: () -> Boolean) : Modifier.Node(), PointerInputModifierNode {
-    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) = Unit
-    override fun onCancelPointerInput() = Unit
+private class PassThroughNode(var onPressed: ((Boolean) -> Unit)?, var passThrough: () -> Boolean) :
+    Modifier.Node(), PointerInputModifierNode {
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass == PointerEventPass.Initial) onPressed?.invoke(pointerEvent.changes.any { it.pressed })
+    }
+    override fun onCancelPointerInput() { onPressed?.invoke(false) }
     override fun sharePointerInputWithSiblings(): Boolean = passThrough()
 }
 
