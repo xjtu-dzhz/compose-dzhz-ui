@@ -81,8 +81,10 @@ jobs:
         with:
           path: ~/.cache/ohos-sdk
           key: ohos-sdk-${{ hashFiles('demo-ohos/tools/sdk.sh') }}
-      - name: 测试宿主窗口和输入事件
+      - name: 测试宿主窗口、输入事件和程序缓存
         run: |
+          c++ -std=c++17 demo-ohos/tools/test-program-cache.cpp -o "$RUNNER_TEMP/test-program-cache"
+          "$RUNNER_TEMP/test-program-cache"
           source demo-ohos/tools/sdk.sh
           node --test demo-ohos/tools/test-host.cjs
       - name: 编译、链接 libkn.so

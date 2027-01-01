@@ -15,6 +15,7 @@ namespace demo {
 class ProgramCache {
     struct Blob {
         std::string key, data;
+        bool restored;
         size_t size() const { return key.size() + data.size(); }
     };
     static constexpr size_t MaxKey = 4096, MaxBlob = 256 * 1024;
@@ -35,11 +36,11 @@ class ProgramCache {
     }
 public:
     size_t count() const { return entries.size(); }
-    bool put(const void *key, size_t n, const void *value, size_t len) {
+    bool put(const void *key, size_t n, const void *value, size_t len, bool restored = false) {
         if (!key || !value || !n || n > MaxKey || !len || len > MaxBlob) return false;
         auto blob = std::make_shared<Blob>(Blob{
             std::string(static_cast<const char *>(key), n),
-            std::string(static_cast<const char *>(value), len)
+            std::string(static_cast<const char *>(value), len), restored
         });
         auto it = find(key, n);
         if (it != entries.end()) {
@@ -55,12 +56,16 @@ public:
         return true;
     }
 
-    size_t get(const void *key, size_t n, void *value, size_t capacity) {
+    size_t get(const void *key, size_t n, void *value, size_t capacity, bool *copiedFromDisk = nullptr) {
+        if (copiedFromDisk) *copiedFromDisk = false;
         if (!key || !n || n > MaxKey) return 0;
         auto it = find(key, n);
         if (it == entries.end()) return 0;
         const auto &data = (*it)->data;
-        if (value && capacity >= data.size()) std::memcpy(value, data.data(), data.size());
+        if (value && capacity >= data.size()) {
+            std::memcpy(value, data.data(), data.size());
+            if (copiedFromDisk) *copiedFromDisk = (*it)->restored;
+        }
         // EGL also supports querying just the size. Never partially fill a short buffer.
         const size_t size = data.size();
         std::rotate(it, it + 1, entries.end());
@@ -95,7 +100,7 @@ public:
             if (!in || !n || n > MaxKey || !len || len > MaxBlob || tmp.bytes + n + len > Budget) return false;
             std::string key(n, 0), data(len, 0);
             if (!in.read(key.data(), n) || !in.read(data.data(), len) ||
-                checksum(data, checksum(key)) != expected || !tmp.put(key.data(), n, data.data(), len)) return false;
+                checksum(data, checksum(key)) != expected || !tmp.put(key.data(), n, data.data(), len, true)) return false;
         }
         if (tmp.count() != total || in.peek() != std::istream::traits_type::eof() || in.bad()) return false;
         *this = std::move(tmp);
