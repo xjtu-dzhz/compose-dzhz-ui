@@ -9,18 +9,19 @@ import io.github.dzhz.ui.demo.app.PrepareDemoCatalog
 import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.page.PageSignal
-import kotlinx.coroutines.CompletableDeferred
+import javax.swing.SwingUtilities
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.Dispatchers
-import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotSame
+import kotlin.test.assertTrue
 import kotlin.test.assertSame
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -39,74 +40,74 @@ class DemoCatalogTest {
         assertEquals(direct.size, direct.distinctBy { it.id }.size)
     }
 
-    @Test fun preparationWaitsForAnIdleVisiblePageAndRunsOffTheUiThread() = runBlocking {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun preparationWaitsForAnIdleVisiblePageAndUsesTheWorker() = SwingUtilities.invokeAndWait {
+        val ui = StandardTestDispatcher()
+        val worker = StandardTestDispatcher(ui.scheduler)
         val visible = mutableStateOf(false)
         val settling = mutableStateOf(false)
         val busy = mutableStateOf(false)
-        val preparedBy = CompletableDeferred<Thread>()
-        val passes = AtomicInteger()
-        val interrupted = CompletableDeferred<Unit>()
-        val begun = CompletableDeferred<Unit>()
-        val scene = ImageComposeScene(32, 32, Density(1f), coroutineContext = coroutineContext) {
+        var passes = 0
+        var interrupted = false
+        val scene = ImageComposeScene(32, 32, Density(1f), coroutineContext = ui) {
             CompositionLocalProvider(
                 LocalPageVisible provides PageSignal { visible.value },
                 LocalPageSettling provides PageSignal { settling.value },
             ) {
-                PrepareDemoCatalog(busy = { busy.value }) {
-                    if (passes.incrementAndGet() == 1) {
-                        begun.complete(Unit)
+                PrepareDemoCatalog(busy = { busy.value }, worker = worker) {
+                    assertSame(worker, currentCoroutineContext()[ContinuationInterceptor])
+                    if (++passes == 1) {
                         try {
                             awaitCancellation()
                         } finally {
-                            interrupted.complete(Unit)
+                            interrupted = true
                         }
                     }
-                    preparedBy.complete(Thread.currentThread())
                 }
             }
         }
-        fun frame() = scene.render(System.nanoTime()).close()
-        suspend fun stillWaiting() {
-            frame()
-            delay(240)
-            frame()
-            assertFalse(begun.isCompleted)
-        }
-        suspend fun until(event: CompletableDeferred<*>) = withTimeout(5_000) {
-            while (!event.isCompleted) {
-                frame()
-                delay(16)
-            }
+        fun frame(ms: Long = 16) {
+            ui.scheduler.advanceTimeBy(ms)
+            scene.render(ui.scheduler.currentTime * 1_000_000).close()
+            ui.scheduler.runCurrent()
         }
         try {
-            repeat(5) {
-                frame()
-                delay(16)
-            }
-            stillWaiting()
+            repeat(5) { frame() }
+            frame(240)
+            frame(240)
+            assertEquals(0, passes)
             settling.value = true
             visible.value = true
-            stillWaiting()
+            frame()
+            frame(240)
+            assertEquals(0, passes)
             busy.value = true
             settling.value = false
-            stillWaiting()
+            frame()
+            frame(240)
+            assertEquals(0, passes)
             busy.value = false
-            until(begun)
+            frame()
+            frame(240)
+            assertEquals(1, passes)
+            assertFalse(interrupted)
             busy.value = true
-            until(interrupted)
-            assertFalse(preparedBy.isCompleted)
+            frame()
+            assertTrue(interrupted)
             busy.value = false
-            until(preparedBy)
-            assertNotSame(Thread.currentThread(), preparedBy.await())
+            frame()
+            // 两个调度器共用时钟，走完后台任务和回到 UI 写入 ready 的续体再发下一次手势。
+            frame(240)
+            assertEquals(2, passes)
             busy.value = true
             frame()
             busy.value = false
             frame()
-            delay(220)
-            frame()
-            assertEquals(2, passes.get())
+            frame(240)
+            assertEquals(2, passes)
         } finally {
             scene.close()
+            ui.scheduler.runCurrent()
         }
     }
 }

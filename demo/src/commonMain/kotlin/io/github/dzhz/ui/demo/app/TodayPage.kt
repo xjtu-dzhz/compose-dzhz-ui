@@ -86,6 +86,7 @@ import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.Editorial
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -96,7 +97,11 @@ internal val ShowHeads: List<HeadImage> = listOf(HeadImage.Skin(DuskHero), HeadI
 
 // 先让首屏完成布局、绘制和最初的触摸分派，空闲后才订阅页面可见性。
 @Composable
-internal fun PrepareDemoCatalog(busy: () -> Boolean, prepare: suspend () -> Unit = { prepareDemoCatalog() }) {
+internal fun PrepareDemoCatalog(
+    busy: () -> Boolean,
+    worker: CoroutineDispatcher = Dispatchers.Default,
+    prepare: suspend () -> Unit = { prepareDemoCatalog() },
+) {
     var started by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     if (ready) return
@@ -111,7 +116,7 @@ internal fun PrepareDemoCatalog(busy: () -> Boolean, prepare: suspend () -> Unit
     if (busy()) return
     VisiblePageEffect(pauseWhileSettling = true) {
         delay(90)
-        withContext(Dispatchers.Default) { prepare() }
+        withContext(worker) { prepare() }
         ready = true
     }
 }
