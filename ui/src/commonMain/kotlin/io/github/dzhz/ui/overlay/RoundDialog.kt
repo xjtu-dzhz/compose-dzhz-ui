@@ -206,7 +206,7 @@ private fun DialogLayer(
 ) {
     state.back.Answer(show)
     OverlayLayer(
-        interactive = show,
+        interactive = show, panelTop = null, shrinks = true,
         zIndex = zIndex,
         scrim = { scrim.copy(alpha = scrim.alpha * state.alpha) },
         onOutsideTap = { if (allowDismiss) dismiss() },

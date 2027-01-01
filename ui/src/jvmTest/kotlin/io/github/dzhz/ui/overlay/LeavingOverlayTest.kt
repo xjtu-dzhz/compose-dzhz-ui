@@ -96,5 +96,32 @@ class LeavingOverlayTest {
         }
     }
 
+    /** 面板往下滑出去，不是在原处变淡：上沿一帧比一帧低，面板本身一直是实的。 */
+    @Test fun `写在 if 里的面板被直接拿走会往下滑`() {
+        var open by mutableStateOf(false)
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                host = checkNotNull(rememberOverlayHost())
+                Box(Modifier.fillMaxSize().background(Color.Blue))
+                if (open) RoundSheet(show = true, { open = false }, backgroundColor = Color.Red) { Box(Modifier.fillMaxWidth().height(300.dp)) }
+            }
+        }) {
+            // 画面是 400 × 800 的 BGRA；正中间那一列从上往下第一个纯红的点就是面板上沿附近
+            fun top(): Int = framePixels().let { p -> (0 until 800).firstOrNull { y -> p[(y * 400 + 100) * 4 + 2] == (-1).toByte() && p[(y * 400 + 100) * 4] == 0.toByte() } ?: 800 }
+            advance(300)
+            open = true
+            advance(900)
+            val start = top()
+            assertTrue(start in 300..600, "$start")
+            open = false
+            val tops = List(8) { top() }
+            assertEquals(tops.sorted(), tops)
+            assertTrue(tops.last() > start + 20, "$start → $tops")
+            advance(500)
+            assertFalse(host.hasVisibleOverlayLayer)
+            assertEquals(800, top())
+        }
+    }
+
     private fun change(a: ByteArray, b: ByteArray): Float = a.indices.count { abs((a[it].toInt() and 255) - (b[it].toInt() and 255)) > 12 } / a.size.toFloat()
 }

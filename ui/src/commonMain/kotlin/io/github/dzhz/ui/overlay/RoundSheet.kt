@@ -119,7 +119,7 @@ fun RoundSheet(
     allowDismiss: Boolean = true,
     halfFirst: Boolean = true,
     backgroundColor: Color = LayerColors.sheet,
-    sideMargin: Dp = 20.dp,
+    sideMargin: Dp = RoundSheetDefaults.SideMargin,
     dim: Boolean = true,
     onClosed: () -> Unit = {},
     content: @Composable () -> Unit,
@@ -198,7 +198,7 @@ fun <T : Any> RoundSheet(
     allowDismiss: Boolean = true,
     halfFirst: Boolean = true,
     backgroundColor: Color = LayerColors.sheet,
-    sideMargin: Dp = 20.dp,
+    sideMargin: Dp = RoundSheetDefaults.SideMargin,
     dim: Boolean = true,
     onClosed: () -> Unit = {},
     content: @Composable (T) -> Unit,
@@ -232,7 +232,7 @@ private fun SheetLayer(
     // 问过以后还开着：调用方没答应，回到原来那一档
     LaunchedEffect(state.asked) { if (state.asked > 0 && show) back.onCancelled() }
     OverlayLayer(
-        interactive = show,
+        interactive = show, panelTop = { state.frame?.top }, shrinks = false,
         scrim = { scrim.copy(alpha = scrim.alpha * state.scrimFraction) },
         onOutsideTap = { if (allowDismiss) dismiss() },
         onBack = { if (allowDismiss) dismiss() },
@@ -338,22 +338,22 @@ private fun RoundSheetPanel(
                 if (title != null) {
                     Text(
                         title,
-                        Modifier.align(Alignment.CenterHorizontally).padding(start = 24.dp, end = 24.dp, bottom = if (summary == null) 14.dp else 6.dp),
+                        Modifier.align(Alignment.CenterHorizontally).padding(start = RoundSheetDefaults.TitleInset, end = RoundSheetDefaults.TitleInset, bottom = if (summary == null) RoundSheetDefaults.TitleGap else 6.dp),
                         style = DzhzTheme.type.title,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = RoundSheetDefaults.TitleWeight,
                         textAlign = TextAlign.Center,
                     )
                 }
                 if (summary != null) {
                     Text(
                         summary,
-                        Modifier.align(Alignment.CenterHorizontally).padding(start = 24.dp, end = 24.dp, bottom = 14.dp),
+                        Modifier.align(Alignment.CenterHorizontally).padding(start = RoundSheetDefaults.TitleInset, end = RoundSheetDefaults.TitleInset, bottom = RoundSheetDefaults.TitleGap),
                         style = DzhzTheme.type.small,
                         color = DzhzTheme.colors.muted,
                         textAlign = TextAlign.Center,
                     )
                 }
-                Column(Modifier.fillMaxWidth().padding(horizontal = sideMargin).padding(bottom = 16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = sideMargin).padding(bottom = RoundSheetDefaults.BottomMargin)) {
                     OnSheet { content() }
                 }
             }
@@ -399,7 +399,7 @@ internal fun SheetHandle() {
     Spacer(
         Modifier
             .fillMaxWidth()
-            .height(HandleArea)
+            .height(RoundSheetDefaults.HandleArea)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -430,7 +430,6 @@ private const val STILL_MS = 40L
 /** 键盘升起这么高时，面板下面两角收完。 */
 private val CornerFade = 96.dp
 
-private val HandleArea = 26.dp
 private val HandleWidth = 45.dp
 private val HandleWidthHeld = 50.dp
 private val HandleHeight = 4.dp
@@ -742,7 +741,20 @@ private class RoundSheetShape(private val state: RoundSheetState) : Shape {
     }
 }
 
+/** 两种底部面板共用：[RoundSheet] 和从元素长出来的 [ElementSheet]。 */
 internal object RoundSheetDefaults {
+    /** 顶上横杠占的高度。 */
+    val HandleArea = 26.dp
+
+    /** 内容离左右边。 */
+    val SideMargin = 20.dp
+    val BottomMargin = 16.dp
+
+    /** 标题离左右边，和它到下面内容的距离。 */
+    val TitleInset = 24.dp
+    val TitleGap = 14.dp
+    val TitleWeight = FontWeight.SemiBold
+
     val TopCorner = Corners.Sheet
 
     /** 读不到屏幕圆角时下面两角用它。 */

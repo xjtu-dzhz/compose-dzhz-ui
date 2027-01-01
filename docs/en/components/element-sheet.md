@@ -78,5 +78,5 @@ If `anchor` is `null`, the element has no `morphSource`, or it is off screen whe
 | `title` | Title | `null` |
 | `allowDismiss` | Whether the user can close it | `true` |
 | `backgroundColor` | Background | `LayerColors.sheet` |
-| `contentPadding` | Padding around the body | `ElementSheetDefaults.ContentPadding` |
+| `contentPadding` | Padding around the body | `ElementSheetDefaults.ContentPadding`, or `HeaderContentPadding` with a header and no title |
 | `content` | The body | required |

@@ -156,7 +156,7 @@ internal fun ElementDialogLayer(
     }
 
     OverlayLayer(
-        interactive = show,
+        interactive = show, panelTop = null, shrinks = true,
         zIndex = zIndex,
         scrim = {
             val fraction = when {

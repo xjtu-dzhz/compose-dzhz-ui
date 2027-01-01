@@ -78,5 +78,5 @@ Text("湖边旅馆", title.modifier, onTextLayout = title.onTextLayout)
 | `title` | 标题 | `null` |
 | `allowDismiss` | 用户能不能关 | `true` |
 | `backgroundColor` | 底色 | `LayerColors.sheet` |
-| `contentPadding` | 正文的边距 | `ElementSheetDefaults.ContentPadding` |
+| `contentPadding` | 正文的边距 | `ElementSheetDefaults.ContentPadding`；有色块、没有标题时是 `HeaderContentPadding` |
 | `content` | 正文 | 必填 |

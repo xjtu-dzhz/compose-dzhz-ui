@@ -98,9 +98,16 @@ internal class OverlayEntry(val privacy: OverlayPrivacy? = null) {
     var onBack: (() -> Unit)? by mutableStateOf(null)
     var content: @Composable BoxScope.() -> Unit by mutableStateOf({})
 
-    /** 这一层最近画的样子。 */
+    /** 被直接拿走时：给了面板上沿就从那里滑出屏幕，[shrinks] 是淡掉的同时缩小一点，都没有就只淡掉。 */
+    var panelTop: (() -> Float?)? = null
+    var shrinks = false
+
+    /** 这一层最近画的样子，不含遮罩。 */
     var picture: GraphicsLayer? = null
 }
+
+/** 被直接拿走的一层留下的画面。[travel] 是往下滑多远才出屏幕，0 是不滑。 */
+internal class LeavingLayer(val picture: GraphicsLayer, val scrim: Color, val travel: Float, val shrinks: Boolean)
 
 /**
  * 跟手返回（预测式返回）：返回手势拖动的这一段由这一层自己演（例如往元素那边缩回去一截），
@@ -128,8 +135,8 @@ class OverlayHostState internal constructor(internal val window: Any, internal v
     internal val entries = mutableStateListOf<OverlayEntry>()
     internal val notices = mutableStateListOf<NoticeEntry>()
 
-    /** 还开着就被页面直接拿走的层，留着最后一帧画面淡走。 */
-    internal val leaving = mutableStateListOf<GraphicsLayer>()
+    /** 还开着就被页面直接拿走的层，留着最后一帧画面收场。 */
+    internal val leaving = mutableStateListOf<LeavingLayer>()
 
     /** 刚点的是哪个元素，见 [TapOrigin]。 */
     internal var tapped: ElementAnchor? by mutableStateOf(null)
@@ -204,7 +211,7 @@ fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
             for (entry in state.entries) {
                 key(entry) { OverlayEntryContent(entry, state) }
             }
-            for (picture in state.leaving) key(picture) { LeavingPicture(picture) { state.leaving.remove(picture) } }
+            for (layer in state.leaving) key(layer) { LeavingPicture(layer) { state.leaving.remove(layer) } }
         }
         // 提示层：自己不带触摸节点，只有提示里能点的那一块接触摸，别处照常落到下面的面板和页面
         Box(Modifier.fillMaxSize()) {
@@ -275,6 +282,24 @@ fun OverlayLayer(
     backGesture: OverlayBackGesture? = null,
     coversNotices: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
+): Boolean = OverlayLayer(interactive, null, false, zIndex, scrim, onOutsideTap, onBack, backGesture, coversNotices, content)
+
+/**
+ * 同上，另外说明没有先收起、直接被移出组合时怎么收场：面板给 [panelTop]（此刻的上沿，覆盖层坐标），从那里往下滑出去；
+ * 对话框给 [shrinks]，淡掉的同时缩小一点。
+ */
+@Composable
+internal fun OverlayLayer(
+    interactive: Boolean,
+    panelTop: (() -> Float?)?,
+    shrinks: Boolean,
+    zIndex: Float = 0f,
+    scrim: (() -> Color)? = null,
+    onOutsideTap: ((Offset) -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    backGesture: OverlayBackGesture? = null,
+    coversNotices: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
 ): Boolean {
     val host = rememberOverlayHost() ?: return false
     val privacy = LocalOverlayPrivacy.current
@@ -285,6 +310,8 @@ fun OverlayLayer(
     entry.interactive = interactive
     entry.coversNotices = coversNotices
     entry.scrim = scrim
+    entry.panelTop = panelTop
+    entry.shrinks = shrinks
     entry.onOutsideTap = onOutsideTap
     entry.onBack = onBack
     entry.content = {
@@ -306,6 +333,7 @@ fun OverlayLayer(
         entry.picture = picture
         host.entries.add(entry)
         onDispose {
+            val scrimNow = entry.scrim?.invoke() ?: Color.Transparent
             if (!entry.interactive && entry.passingPress) {
                 // 立刻舍弃内容和回调，不让已退出的弹层继续显示或持有页面。
                 entry.retired = true
@@ -317,23 +345,36 @@ fun OverlayLayer(
             entry.picture = null
             // 该先收起再拿走。写成 `if (x) RoundDialog(show = true)` 的直接就没了，由这里替它收场
             val valid = privacy == null || (entry.recordedPermit != null && entry.recordedPermit === privacy.capturePermit)
-            if (valid && entry.interactive && picture.size.width > 0) host.leaving.add(picture)
+            if (valid && entry.interactive && picture.size.width > 0) {
+                val travel = entry.panelTop?.invoke()?.let { (picture.size.height - it).coerceAtLeast(0f) } ?: 0f
+                host.leaving.add(LeavingLayer(picture, scrimNow, travel, entry.shrinks))
+            }
             else graphics.releaseGraphicsLayer(picture)
         }
     }
     return true
 }
 
-/** 被直接拿走的那一层：拿最后一帧画面缩一点、淡掉。只是一张图，页面的数据已经清空了也不会出错。 */
+/** 被直接拿走的那一层：拿最后一帧画面收场，遮罩单独变淡。只是一张图，页面的数据已经清空了也不会出错。减弱动效时只变淡。 */
 @Composable
-private fun LeavingPicture(picture: GraphicsLayer, onGone: () -> Unit) {
+private fun LeavingPicture(layer: LeavingLayer, onGone: () -> Unit) {
+    val picture = layer.picture
     val graphics = LocalGraphicsContext.current
     val left = remember { Animatable(1f) }
     val calm = LocalReducedEffects.current
-    LaunchedEffect(Unit) { left.animateTo(0f, tween(if (calm) 90 else 170, easing = FastOutLinearInEasing)); onGone() }
+    val slides = layer.travel > 0f && !calm
+    LaunchedEffect(Unit) { left.animateTo(0f, tween(if (calm) 90 else if (slides) 220 else 170, easing = FastOutLinearInEasing)); onGone() }
     DisposableEffect(picture) { onDispose { graphics.releaseGraphicsLayer(picture) } }
     Canvas(Modifier.fillMaxSize()) {
-        picture.alpha = left.value
+        drawRect(layer.scrim, alpha = left.value)
+        if (slides) picture.translationY = layer.travel * (1f - left.value)
+        else {
+            picture.alpha = left.value
+            if (layer.shrinks && !calm) {
+                picture.scaleX = 1f - LEAVING_SHRINK * (1f - left.value)
+                picture.scaleY = picture.scaleX
+            }
+        }
         drawLayer(picture)
     }
 }
@@ -415,13 +456,6 @@ private fun OverlayEntryContent(entry: OverlayEntry, host: OverlayHostState) {
             .fillMaxSize()
             .zIndex(entry.zIndex)
             .guardOverlay(entry.privacy)
-            .drawWithContent {
-                val picture = entry.picture
-                // 不能让受保护的最后一帧在解除保护后作为退出动画重新出现。
-                entry.recordedPermit = entry.privacy?.capturePermit
-                if (picture == null || !entry.interactive || (entry.privacy != null && entry.recordedPermit == null)) drawContent()
-                else { picture.record { this@drawWithContent.drawContent() }; drawLayer(picture) }
-            }
             // 还有可交互的下层弹窗时才需要在层间穿透。回到页面由宿主处理，
             // 避免把即将销毁的整屏节点也加进页面的手势路径。
             .then(
@@ -461,9 +495,21 @@ private fun OverlayEntryContent(entry: OverlayEntry, host: OverlayHostState) {
                     } else Modifier,
                 ),
         )
-        entry.content(this)
+        // 只录内容：直接被拿走时遮罩原地变淡，面板自己滑走
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                val picture = entry.picture
+                // 不能让受保护的最后一帧在解除保护后作为退出动画重新出现。
+                entry.recordedPermit = entry.privacy?.capturePermit
+                if (picture == null || !entry.interactive || (entry.privacy != null && entry.recordedPermit == null)) drawContent()
+                else { picture.record { this@drawWithContent.drawContent() }; drawLayer(picture) }
+            },
+        ) { entry.content(this) }
     }
 }
+
+/** 对话框被直接拿走时缩小多少。 */
+private const val LEAVING_SHRINK = 0.06f
 
 /**
  * 触摸穿透：节点本身什么都不处理；[passThrough] 为真时告诉命中测试「下面的兄弟节点也要收到这次触摸」。
