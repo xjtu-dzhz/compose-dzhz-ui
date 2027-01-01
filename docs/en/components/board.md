@@ -102,7 +102,7 @@ The last tile of a card cannot be removed. `onLastTile` runs instead so you can 
 
 ## Top bar and material
 
-Put `BoardTopBar` in the `bar` slot. Its background appears as the page scrolls, and in edit mode it switches to a title with settings and save buttons. Set `topInset` to the bottom edge of the bar, or cards scrolled under it will still receive presses.
+Put `BoardTopBar` in the `bar` slot. Its background appears as the page scrolls, and in edit mode it switches to a title with settings and save buttons. The bar stays put when another page opens, so do not wrap it in `RecedingContent`; the greeting shown at the top recedes with the body by itself. Set `topInset` to the bottom edge of the bar, or cards scrolled under it will still receive presses.
 
 If the page background is a picture, use `rememberBoardLook` instead of `BoardLook()` and the cards become glass that samples it. To put a picture at the top of the page, see [Page header](/en/components/page-head).
 

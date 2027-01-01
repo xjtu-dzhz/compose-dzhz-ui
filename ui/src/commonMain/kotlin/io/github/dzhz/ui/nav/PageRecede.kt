@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -33,10 +35,11 @@ import kotlin.reflect.KClass
 /*
  * 上面打开一页时，底下这页往后退。
  *
- * 一页分两种层：背景（底色、壁纸、头图）一直铺满屏幕；内容（顶栏、正文、底栏）绕页面中心一起缩小。
- * 整页一起缩的话，背景也离开屏幕边，四周会露出一圈底色。
+ * 一页分两种层：会滚动的正文绕页面中心缩小；其余都不动，包括背景（底色、壁纸、头图）和贴着屏幕边的栏（顶栏、页面底部的操作区、悬浮按钮）。
+ * 背景跟着缩，四周会露出一圈底色；顶栏跟着缩，那条横贯屏幕的模糊就离开两边，像一张缩小的贴纸。
  *
- * [RecedePage] 说这一页该退多深，[RecedingContent] 包住要退的内容。没有包进去的就是背景，原样不动。
+ * [RecedePage] 说这一页该退多深，[RecedingContent] 包住要退的内容，没有包进去的原样不动。
+ * 不知道里面怎么排的整页用 [RecedingPage]：里面有页面骨架就只退骨架的正文，没有就整页退。
  * 模糊和压暗是整页的，由转场在外面加（见 [expandFromOrigin]）。退多少只认一个进度，见 [Recede]。
  */
 
@@ -48,7 +51,7 @@ import kotlin.reflect.KClass
  */
 object Recede {
     /** 内容退到最深时的大小。 */
-    const val SCALE = 0.82f
+    const val SCALE = 0.8f
     private const val DIM = 0.42f
     private val BLUR = 24.dp
 
@@ -104,6 +107,24 @@ class PageRecede internal constructor(internal val depth: () -> Float) {
 
 private val LocalPageRecede = staticCompositionLocalOf<PageRecede?> { null }
 
+/** [RecedingPage] 里有几处自己管了往后退；一处都没有才整页退。 */
+@Stable
+internal class RecedingScope {
+    var taken by mutableIntStateOf(0)
+}
+
+internal val LocalRecedingScope = staticCompositionLocalOf<RecedingScope?> { null }
+
+/** 在 [RecedingPage] 里用：往后退由这里自己管，外面不再整页退。 */
+@Composable
+internal fun TakeOverReceding() {
+    val scope = LocalRecedingScope.current ?: return
+    DisposableEffect(scope) {
+        scope.taken++
+        onDispose { scope.taken-- }
+    }
+}
+
 /** 一页的最外层。[depth] 在绘制阶段读；套在另一页里时取两者中深的那个。 */
 @Composable
 fun RecedePage(depth: () -> Float, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -116,15 +137,51 @@ fun RecedePage(depth: () -> Float, modifier: Modifier = Modifier, content: @Comp
 }
 
 /**
- * 跟着页面往后退的内容。一页可以有好几块（正文、顶栏、底栏各一块），缩起来仍是一个整体。
+ * 跟着页面往后退的内容。一页可以有好几块，缩起来仍是一个整体。
  * 里面不会再退第二次。[behind] 是内容缩小后露出来的底色，背景另外画了的不用给。
  */
 @Composable
 fun RecedingContent(modifier: Modifier = Modifier, behind: Color = Color.Unspecified, content: @Composable BoxScope.() -> Unit) {
+    TakeOverReceding()
+    Receding(LocalPageRecede.current, { true }, modifier, behind) {
+        CompositionLocalProvider(LocalPageRecede provides null, LocalRecedingScope provides null) { content() }
+    }
+}
+
+/**
+ * 整页：里面用了 `PageScaffold`、`AppPageScaffold`，或者自己用 [RecedingContent] 标了内容的，只退那一部分，贴着屏幕边的栏不动；
+ * 都没有的（付款码、小游戏这类全屏页）整页一起退。`PageHost` 登记的页面已经包好。
+ */
+@Composable
+fun RecedingPage(modifier: Modifier = Modifier, behind: Color = Color.Unspecified, content: @Composable BoxScope.() -> Unit) {
+    TakeOverReceding()
     val recede = LocalPageRecede.current
+    val scope = remember { RecedingScope() }
+    Receding(recede, { scope.taken == 0 }, modifier, behind) {
+        CompositionLocalProvider(LocalRecedingScope provides scope.takeIf { recede != null }) { content() }
+    }
+}
+
+/**
+ * 骨架的正文。自己给顶栏录采样层的页面用它：放在 `glassSource` 里面，骨架传 `recedeBody = false`，顶栏糊的就是缩着的正文，和栏下面露出来的对得上。
+ * 不在 [RecedingPage] 里（弹层、面板）时原样画，不跟着底下的页退。
+ */
+@Composable
+fun RecedingBody(content: @Composable () -> Unit) {
+    if (LocalRecedingScope.current == null) content() else RecedingContent { content() }
+}
+
+/** 弹层、提示、独立窗口从页面里打开，却不在那一页里：不跟着它往后退，里面用了骨架也不算那一页的。 */
+@Composable
+internal fun OutsidePages(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalPageRecede provides null, LocalRecedingScope provides null, content = content)
+
+/** @param whole 此刻是不是由这一层来缩 */
+@Composable
+private fun Receding(recede: PageRecede?, whole: () -> Boolean, modifier: Modifier, behind: Color, content: @Composable BoxScope.() -> Unit) {
     // 这一块左上角在页面里的位置：缩放的中心要落在页面中心，不是这一块自己的中心
     var at by remember { mutableStateOf(Offset.Zero) }
-    val receding by remember(recede) { derivedStateOf { recede != null && recede.depth() > 0f } }
+    val receding by remember(recede) { derivedStateOf { recede != null && whole() && recede.depth() > 0f } }
     Box(
         if (recede == null) modifier else modifier
             // 只在是否露出底色发生变化时重画，页面进出但退后深度始终为零时复用正文。
@@ -147,9 +204,8 @@ fun RecedingContent(modifier: Modifier = Modifier, behind: Color = Color.Unspeci
                 }
             },
         propagateMinConstraints = true,
-    ) {
-        CompositionLocalProvider(LocalPageRecede provides null) { content() }
-    }
+        content = content,
+    )
 }
 
 /** 退后的画法：绕 [pivot] 缩到 [scale]。编辑态收拢卡片也用它。 */

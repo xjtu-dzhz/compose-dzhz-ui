@@ -5,6 +5,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.dzhz.ui.nav.OutsidePages
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
@@ -25,6 +26,6 @@ actual fun ImmersiveDialog(onDismissRequest: () -> Unit, lightSystemBars: Boolea
                 }
             }
         }
-        content()
+        OutsidePages(content)
     }
 }

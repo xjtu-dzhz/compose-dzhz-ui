@@ -77,7 +77,7 @@ See the [navigation guide](/en/guide/navigation) for page signals and the order 
 | Parameter | Description | Default |
 | --- | --- | --- |
 | `transition` | Use `expand(Page::class)` | required |
-| `behind` | Color revealed when this page recedes | the theme's `surface` |
+| `behind` | Color revealed when a page without a scaffold recedes; pages with one reveal the scaffold's own background | the theme's `surface` |
 | `background` | Full-screen background that does not recede | empty |
 
 `rememberZoomOrigin`:

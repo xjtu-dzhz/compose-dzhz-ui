@@ -78,7 +78,7 @@ Box(
 | 参数 | 说明 | 默认 |
 | --- | --- | --- |
 | `transition` | 用 `expand(页面::class)` | 必填 |
-| `behind` | 这一页往后退时露出的底色 | 主题的 `surface` |
+| `behind` | 没用骨架的页面往后退时露出的底色；用了骨架的露出骨架自己的底 | 主题的 `surface` |
 | `background` | 铺满、不跟着往后退的背景 | 空 |
 
 `rememberZoomOrigin`：

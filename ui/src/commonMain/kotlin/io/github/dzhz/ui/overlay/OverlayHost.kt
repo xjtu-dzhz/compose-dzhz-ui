@@ -1,6 +1,7 @@
 package io.github.dzhz.ui.overlay
 
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.nav.OutsidePages
 import io.github.dzhz.ui.glass.LocalTabBottomPadding
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import androidx.compose.ui.platform.LocalGraphicsContext
@@ -227,7 +228,7 @@ fun AboveOverlays(content: @Composable BoxScope.() -> Unit) {
     val locals = currentCompositionLocalContext
     entry.content = {
         CompositionLocalProvider(locals) {
-            if (privacy == null) content() else Box(Modifier.fillMaxSize().guardOverlay(privacy), content = content)
+            OutsidePages { if (privacy == null) content() else Box(Modifier.fillMaxSize().guardOverlay(privacy), content = content) }
         }
     }
     DisposableEffect(host, entry) {
@@ -284,7 +285,7 @@ fun OverlayLayer(
                 if (interactive && onBack != null) {
                     if (backGesture != null) OverlayPredictiveBack(backGesture, onBack) else BackHandler { onBack() }
                 }
-                content()
+                OutsidePages { content() }
             }
         }
     }
