@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.overlay
 
+import io.github.dzhz.ui.controls.AppIconButton
 import io.github.dzhz.ui.controls.Text
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventDispatcherOwner
@@ -36,6 +37,129 @@ class ElementDialogTest {
     private var there by mutableStateOf(true)
     private var closed = 0
     private val anchor = ElementAnchor()
+
+    @Test fun removingTheLastPassiveLayerDoesNotCancelAPressOnThePage() {
+        var layer by mutableStateOf(true)
+        var taps = 0
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                AppIconButton({ taps++ }) { Text("入口") }
+                if (layer) OverlayLayer(interactive = false) {}
+            }
+        }) {
+            advance(120)
+            val point = assertNotNull(find("入口"))
+            touchDown(point)
+            layer = false
+            advance(80)
+            touchUp(point)
+            assertEquals(1, taps)
+            touchDown(point); touchUp(point)
+            assertEquals(2, taps)
+        }
+    }
+
+    @Test fun removingAPassiveLayerDoesNotCancelAPressOnTheDialogBeneath() {
+        var layer by mutableStateOf(true)
+        var pageTaps = 0
+        var dialogTaps = 0
+        lateinit var host: OverlayHostState
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                host = checkNotNull(rememberOverlayHost())
+                AppIconButton({ pageTaps++ }) { Text("底页") }
+                OverlayLayer(interactive = true) {
+                    AppIconButton({ dialogTaps++ }) { Text("下层") }
+                }
+                if (layer) OverlayLayer(interactive = false) {}
+            }
+        }) {
+            advance(120)
+            val point = assertNotNull(find("下层"))
+            touchDown(point)
+            layer = false
+            advance(80)
+            touchUp(point)
+            assertEquals(1, dialogTaps)
+            assertEquals(0, pageTaps)
+            frame()
+            assertEquals(1, host.entries.size)
+            assertTrue(host.entries.single().interactive)
+        }
+    }
+
+    @Test fun hiddenFormTracksHostWidthBeforeReopening() {
+        var width by mutableStateOf(380)
+        val growth = ElementGrowth()
+        InputScene.run(InputProfile.Touch, {
+            Box(Modifier.size(width.dp, 600.dp)) {
+                OverlayHost {
+                    ElementDialogLayer(
+                        growth, checkNotNull(rememberOverlayHost()), anchor, show, "表单",
+                        allowDismiss = false, dismiss = {}, backgroundColor = Color.White, zIndex = 0f,
+                    ) { _, _ -> Box(Modifier.size(120.dp, 80.dp)) }
+                }
+            }
+        }) {
+            advance(100)
+            val wide = assertNotNull(growth.end)
+            width = 280
+            advance(100)
+            val narrow = assertNotNull(growth.end)
+            assertEquals(wide.center.x - 50f, narrow.center.x, 1f)
+            show = true
+            advance(100)
+            assertEquals(narrow, growth.end)
+        }
+    }
+
+    @Test fun aPassiveLayerAboveADialogKeepsTheDialogInteractiveAndThePageBlocked() {
+        var outside = 0
+        var taps = 0
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                AppIconButton({ taps++ }) { Text("入口") }
+                OverlayLayer(interactive = true, onOutsideTap = { outside++ }) {}
+                OverlayLayer(interactive = false) {}
+            }
+        }) {
+            advance(120)
+            val point = Offset(20f, 20f)
+            touchDown(point); touchUp(point)
+            assertEquals(1, outside)
+            assertEquals(0, taps)
+        }
+    }
+
+    @Test fun theOriginCanReopenWhileTheInvisibleDialogIsReturning() {
+        var opened = 0
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                AppIconButton({ opened++; show = true }) { Text("图片") }
+                RoundDialog(show, { show = false }, "插入图片") {
+                    Box(Modifier.size(260.dp, 60.dp))
+                    DialogButtons("插入", { error("误插入") }, cancel = "取消", onCancel = { show = false })
+                }
+            }
+        }) {
+            advance(120)
+            val button = assertNotNull(find("图片"))
+            touchDown(button); touchUp(button)
+            advance(800)
+            assertEquals(1, opened)
+            for ((index, delay) in (16..576 step 16).withIndex()) {
+                val cancel = assertNotNull(find("取消"))
+                touchDown(cancel); touchUp(cancel)
+                repeat(delay / 16) { frame() }
+                assertFalse(show)
+                touchDown(button); touchUp(button)
+                advance(800)
+                assertEquals(index + 2, opened, "收起后 ${delay}ms 重新点击入口")
+                assertTrue(show)
+                assertNotNull(find("取消"), "弹窗在 ${delay}ms 未显示")
+            }
+        }
+    }
 
     private fun scene(test: InputScene.() -> Unit) = InputScene.run(InputProfile.Touch, {
         OverlayHost {
