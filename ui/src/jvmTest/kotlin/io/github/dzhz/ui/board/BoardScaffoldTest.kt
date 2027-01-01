@@ -81,7 +81,8 @@ class BoardScaffoldTest {
             return scene.semanticsOwners.first().unmergedRootSemanticsNode.look()?.let { Rect(it.positionInRoot, it.size.toSize()) }
         }
 
-        fun send(type: PointerEventType, at: Offset) = scene.sendPointerEvent(type, at, timeMillis = now, type = PointerType.Touch)
+        fun send(type: PointerEventType, at: Offset, time: Long = now, pointer: PointerType = PointerType.Touch) =
+            scene.sendPointerEvent(type, at, timeMillis = time, type = pointer)
 
         fun longPress(at: Offset) {
             send(PointerEventType.Press, at)
@@ -223,6 +224,69 @@ class BoardScaffoldTest {
             send(PointerEventType.Release, to)
             frames(35)
             assertFalse(board().session.active)
+        }
+    }
+
+    @Test fun delayedShortReleaseAbortsPickupWithoutDroppingTheTile() {
+        var saves = 0
+        page(saved = { saves++ }) {
+            val at = assertNotNull(find("g1-0")).center
+            val start = now
+            longPress(at)
+            assertTrue(board().session.active)
+            send(PointerEventType.Release, at, start + timeout() - 1)
+            assertFalse(board().session.active)
+            assertFalse(board().session.settling)
+            assertFalse(board().ghostSettling)
+            assertEquals(0, saves)
+
+            val next = now
+            longPress(at)
+            send(PointerEventType.Release, at, next + timeout())
+            assertTrue(board().session.settling, "达到长按时长的抬手仍应正常落下")
+        }
+    }
+
+    @Test fun delayedStylusMoveHandsBackToScroll() {
+        val scroll = ScrollState(96)
+        page(scroll) {
+            val from = assertNotNull(find("g1-0")).center
+            val to = from + Offset(0f, 64f)
+            val start = now
+            send(PointerEventType.Press, from, pointer = PointerType.Stylus)
+            frames((timeout() / 16 + 3).toInt())
+            assertTrue(board().session.active)
+            send(PointerEventType.Move, to, start + 120, PointerType.Stylus)
+            assertFalse(board().session.active)
+            frame()
+            assertTrue(scroll.value in 1..95)
+            send(PointerEventType.Release, to, pointer = PointerType.Stylus)
+        }
+    }
+
+    @Test fun delayedHeaderScrollAbortsReorderingBeforeTheNextFrame() {
+        val scroll = ScrollState(320)
+        page(scroll) {
+            val state = board()
+            state.startEditing()
+            frames(60)
+            val initial = scroll.value
+            val slot = state.dragGeometry.slots.first {
+                state.session.viewportNow(Offset(it.left, it.top)).y in 200f..500f
+            }
+            val from = state.session.viewportNow(Offset(slot.left + slot.width / 2, (slot.top + slot.gridTop) / 2))
+            val start = now
+            longPress(from)
+            assertEquals(BoardDragMode.GROUP, state.session.mode)
+            val to = from + Offset(0f, 64f)
+            send(PointerEventType.Move, to, start + 120)
+            assertFalse(state.session.active)
+            assertFalse(state.session.settling)
+            assertNull(state.reorderSettleId)
+            frame()
+            assertNull(state.reorderLift(slot.groupId))
+            assertTrue(scroll.value in 1 until initial)
+            send(PointerEventType.Release, to)
         }
     }
 
