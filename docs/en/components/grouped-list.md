@@ -23,7 +23,7 @@ LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp)) {
 }
 ```
 
-An empty group shows nothing, not even its title. Titles and keys both identify list items: within one list, group titles must be unique, and so must keys across all groups.
+An empty group shows nothing, not even its title. Rows and group titles are both identified by `key`: within one list, keys must be unique across all groups.
 
 ## Unread
 
