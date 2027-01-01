@@ -2,7 +2,7 @@ package io.github.dzhz.ui.controls
 
 import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
@@ -44,7 +44,7 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier, accent: Color = Color.
         fallbackColor = tint.copy(alpha = if (dark) 0.9f else 0.82f),
     ) {
         Box(
-            Modifier.height(15.dp).widthIn(min = 15.dp).padding(horizontal = 3.5.dp),
+            Modifier.heightIn(min = 15.dp).widthIn(min = 15.dp).padding(horizontal = 3.5.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(

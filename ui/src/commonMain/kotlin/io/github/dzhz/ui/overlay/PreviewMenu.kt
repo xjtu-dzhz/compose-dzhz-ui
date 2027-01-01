@@ -63,11 +63,13 @@ import io.github.dzhz.ui.glass.live.GlassBackdrop
 import io.github.dzhz.ui.glass.live.LocalGlassDarkTheme
 import io.github.dzhz.ui.glass.live.glassEffectsSupported
 import io.github.dzhz.ui.glass.live.isSyntheticRelease
+import io.github.dzhz.ui.glass.menu.GlassMenuDefaults
 import io.github.dzhz.ui.glass.menu.GlassMenuSlide
 import io.github.dzhz.ui.glass.menu.LocalGlassMenuBackdrop
 import io.github.dzhz.ui.glass.menu.LocalGlassMenuSlide
 import io.github.dzhz.ui.glass.menu.Menu
 import io.github.dzhz.ui.glass.menu.glassMenuAnchor
+import io.github.dzhz.ui.glass.menu.glassMenuItemHeight
 import io.github.dzhz.ui.glass.menu.rememberGlassKawaseBlur
 import io.github.dzhz.ui.glass.menu.rememberGlassMenuAnchor
 import io.github.dzhz.ui.glass.rememberGlassMenuEntries
@@ -235,9 +237,10 @@ fun PreviewMenu(
     val host = rememberOverlayHost()
     val density = LocalDensity.current
     val menuItems = entries.toGlassMenuItems()
-    // 菜单项高 40dp、上下各 8dp、分隔线约 8dp、说明一行约 32dp，见玻璃菜单的尺寸
+    val rowHeight = glassMenuItemHeight(GlassMenuDefaults.style().itemTextStyle)
+    // 上下各 8dp、分隔线约 8dp、说明一行约 32dp，见玻璃菜单的尺寸
     val menuHeight = with(density) {
-        (40.dp * menuItems.size + 16.dp + 8.dp * menuItems.count { it.dividerBefore } + if (header == null) 0.dp else 16.dp + 16.sp.toDp()).toPx()
+        (rowHeight * menuItems.size + 16.dp + 8.dp * menuItems.count { it.dividerBefore } + if (header == null) 0.dp else 16.dp + 16.sp.toDp()).toPx()
     }
     val safe = WindowInsets.safeDrawing
     val fill = containerColor.takeOrElse { LayerColors.card }

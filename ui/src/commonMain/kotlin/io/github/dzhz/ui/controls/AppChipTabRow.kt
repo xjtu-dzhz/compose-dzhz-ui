@@ -63,7 +63,7 @@ fun <K : Any> AppChipTabRow(
     // pageBackgroundColor 是 @Composable getter，先在组合里取出来再走 takeOrElse
     val fallback = pageBackgroundColor
     GlassChipTabRow(
-        options = options,
+        all = options,
         // 选中项不在列表里（数据刷新的间隙）时落到第一项
         selected = if (selected in options) selected else options.first(),
         onSelect = onSelect,
@@ -89,7 +89,7 @@ fun <K : Any> AppMultiChipTabRow(
     if (options.isEmpty()) return
     val fallback = pageBackgroundColor
     GlassChipTabRow(
-        options = options,
+        all = options,
         selected = options.first(),
         onSelect = onToggle,
         label = label,
@@ -100,10 +100,10 @@ fun <K : Any> AppMultiChipTabRow(
     )
 }
 
-/** [multi] 非 null 即多选，[selected] 不再参与。 */
+/** [multi] 非 null 即多选，[selected] 不再参与。[all] 里重复的只显示一次。 */
 @Composable
 private fun <K : Any> GlassChipTabRow(
-    options: List<K>,
+    all: List<K>,
     selected: K,
     onSelect: (K) -> Unit,
     label: (K) -> String,
@@ -112,6 +112,7 @@ private fun <K : Any> GlassChipTabRow(
     reselectable: Boolean,
     multi: Set<K>?,
 ) {
+    val options = all.distinct()
     // 有主题时选中的那颗是实色，玻璃材质染不成深色块，换普通胶囊
     if (!glassEffectsSupported || LocalSkinTone.current != null) return FilterChipRow(options, selected, onSelect, label, modifier, reselectable, multi)
     val labels = options.map(label)

@@ -1,5 +1,8 @@
 package io.github.dzhz.ui.overlay
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import io.github.dzhz.ui.controls.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -173,5 +176,28 @@ class PreviewMenuTest {
         // 太高的预览等比缩小，不越过上沿
         val tall = lift(300f, Size(368f, 1040f))
         assertEquals(520f, tall.height); assertEquals(184f, tall.width); assertTrue(tall.top >= 40f)
+    }
+
+    /** 系统字号两倍时一行字高 40，菜单行跟着长高，上下仍各留 8。 */
+    @Test fun rowsGrowWithTheFontSize() = InputScene.run(InputProfile.Touch, {
+        CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+            GlassWindow(glass = false) {
+                Column(Modifier.fillMaxSize()) {
+                    val menu = rememberPreviewMenu()
+                    PreviewMenu(menu, containerColor = Color(0xFFEEEEEE)) {
+                        option("下载") { events += "下载" }
+                        option("分享") { events += "分享" }
+                    }
+                    Box(Modifier.previewMenuAnchor(menu).fillMaxWidth().height(60.dp).appCombinedClickable(onLongClick = menu::open) {}) { Text("课件") }
+                }
+            }
+        }
+    }) {
+        val card = Offset(200f, 30f)
+        touchDown(card); advance(700); touchUp(card); advance(400)
+        assertEquals(56f, assertNotNull(find("分享")).y - assertNotNull(find("下载")).y, 1f)
+        val item = assertNotNull(find("分享"))
+        touchDown(item); touchUp(item); advance(900)
+        assertEquals(listOf("分享"), events)
     }
 }

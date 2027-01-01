@@ -714,7 +714,7 @@ internal fun <T> GlassMenuWithSubMenu(
                                         mainScroll.value +
                                         GlassMenuContentVerticalPadding.roundToPx()
                                     subMenuLayout(
-                                        it.menuPosition, mainSize, measuredSize, windowSize.width, roomTop, roomBottom, rowTop,
+                                        it.menuPosition, mainSize, measuredSize, windowSize.width, roomTop, roomBottom, rowTop, main.itemHeight,
                                         it.anchorCenterX, compact, layoutDirection, this,
                                     )
                                 }
@@ -884,7 +884,7 @@ private data class SubMenuLayout(
 )
 
 private fun subMenuLayout(
-    main: IntOffset, mainSize: IntSize, childSize: IntSize, windowWidth: Int, top: Int, bottom: Int, rowTop: Int,
+    main: IntOffset, mainSize: IntSize, childSize: IntSize, windowWidth: Int, top: Int, bottom: Int, rowTop: Int, rowHeight: Int,
     anchorX: Float, compact: Boolean, direction: LayoutDirection, density: Density,
 ): SubMenuLayout {
     val overlap = with(density) { 14.dp.roundToPx() }
@@ -911,14 +911,14 @@ private fun subMenuLayout(
     val childPosition = IntOffset(x, y)
     val childOrigin = if (compact) TransformOrigin.Center else TransformOrigin(
         if (x <= main.x) 1f else 0f,
-        (main.y + rowTop + with(density) { GlassMenuItemHeight.toPx() } / 2f - y) / childSize.height.coerceAtLeast(1),
+        (main.y + rowTop + rowHeight / 2f - y) / childSize.height.coerceAtLeast(1),
     )
     return SubMenuLayout(
         childPosition, width.toFloat() / mainSize.width.coerceAtLeast(1),
         TransformOrigin(pivotX, 0f), childOrigin,
         if (compact) max((top - main.y).toFloat(), min(0f, (y - gap - main.y).toFloat())) else 0f,
         if (compact) main.y + rowTop - y - padding else 0f,
-        min(with(density) { GlassMenuItemHeight.toPx() }, (mainSize.height - rowTop).toFloat()), padding,
+        min(rowHeight, mainSize.height - rowTop).toFloat(), padding,
         Offset(
             x + childSize.width * childOrigin.pivotFractionX - centerX,
             y + childSize.height * childOrigin.pivotFractionY - (main.y + mainSize.height / 2f),
