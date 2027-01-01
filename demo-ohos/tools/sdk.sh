@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 装鸿蒙命令行工具。直接运行只安装，source 则另外设好环境变量。只支持 Linux x64。
-# 改自 https://github.com/JimmyWang0417/dzhz 的 harmony/tools/sdk.sh（9b0c019，GPL-3.0）。
+# 改自 https://github.com/JimmyWang0417/dzhz 的 harmony/tools/sdk.sh（9b0c019，许可见 THIRD_PARTY_NOTICES.md）。
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
     DEVECO_HOME="$(bash "${BASH_SOURCE[0]}")" || return 1
     export DEVECO_HOME

@@ -159,4 +159,8 @@ cd docs && npm install && npm run demo && npm run dev
 
 ## 许可证
 
-GPL-3.0，其中 `ui/glass/live`、`ui/glass/menu` 两个目录是 MPL 2.0。各部分的来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Copyright © 2026–2027 compose-dzhz-ui 贡献者
+
+以 [MPL 2.0](LICENSE) 发布，闭源应用也可以使用。分发应用时，需要告知用户本库的源码从哪里取得；改动了本库的文件，改动后的这些文件也要以 MPL 2.0 公开。应用自己的代码不受影响。
+
+移植自其他项目的部分仍保留原来的许可证，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

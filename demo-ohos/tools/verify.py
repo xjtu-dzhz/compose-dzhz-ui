@@ -1,5 +1,5 @@
 """检查打好的 HAP：版本、动态库架构、ArkTS 字节码、Compose 资源。用法：verify.py 包 版本名 版本号
-改自 https://github.com/JimmyWang0417/dzhz 的 harmony/tools/verify.py（9b0c019，GPL-3.0）。"""
+改自 https://github.com/JimmyWang0417/dzhz 的 harmony/tools/verify.py（9b0c019，许可见 THIRD_PARTY_NOTICES.md）。"""
 import argparse
 import hashlib
 import json

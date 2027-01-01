@@ -140,6 +140,6 @@ const looks = [
       </div>
     </section>
 
-    <footer>{{ t("dzhz-ui 以 GPL-3.0 开源。", "dzhz-ui is open source under GPL-3.0.") }}</footer>
+    <footer>{{ t("dzhz-ui 以 MPL 2.0 开源。", "dzhz-ui is open source under MPL 2.0.") }}</footer>
   </main>
 </template>
