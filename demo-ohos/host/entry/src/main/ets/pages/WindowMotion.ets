@@ -1,4 +1,4 @@
-// 窗口圆角的判定和监听沿用 JimmyWang0417/dzhz 的 WindowCorners.ets（许可见 THIRD_PARTY_NOTICES.md）。
+// 窗口圆角的判定和监听沿用 JimmyWang0417/dzhz 的 WindowCorners.ets。
 import { accessibility } from '@kit.AccessibilityKit'
 import { display, window } from '@kit.ArkUI'
 import { deviceInfo } from '@kit.BasicServicesKit'

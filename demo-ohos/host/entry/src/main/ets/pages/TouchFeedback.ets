@@ -1,4 +1,4 @@
-// 触感映射参考 JimmyWang0417/dzhz 的 Device.ets（许可见 THIRD_PARTY_NOTICES.md）。
+// 触感映射参考 JimmyWang0417/dzhz 的 Device.ets。
 import { audio } from '@kit.AudioKit'
 import { vibrator } from '@kit.SensorServiceKit'
 

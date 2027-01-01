@@ -1,5 +1,5 @@
 """将指定架构的 libkn、公式字体和 ArkTS 外壳打成未签名 HAP。
-改自 https://github.com/JimmyWang0417/dzhz 的 harmony/tools/package.sh（9b0c019，许可见 THIRD_PARTY_NOTICES.md）。
+改自 https://github.com/JimmyWang0417/dzhz 的 harmony/tools/package.sh（9b0c019）。
 """
 import argparse
 import json
