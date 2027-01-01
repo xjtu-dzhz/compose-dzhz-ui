@@ -210,8 +210,8 @@ private fun gradientKernelRadius(referenceRadius: Float) =
 private fun gradientSlot(radius: Int) = (radius.coerceAtLeast(1) - 1) / 4
 
 // 只考虑两种系统顶栏的默认值。固定栏按当前密度换算，折叠栏使用固定像素。
-internal fun topBarGradientSources(density: Float): List<String> =
-    listOf(GlassTopAppBarDefaults.referenceBlurRadius.value * density, GlassCollapsingAppBarDefaults.referenceBlurRadiusPx)
+internal fun topBarGradientSources(density: Float?): List<String> =
+    listOfNotNull(density?.let { GlassTopAppBarDefaults.referenceBlurRadius.value * it }, GlassCollapsingAppBarDefaults.referenceBlurRadiusPx)
         .map { gradientSlot(gradientKernelRadius(it)) }
         .distinct()
         .filter { it in gradientPrograms.indices && gradientPrograms[it] == null }

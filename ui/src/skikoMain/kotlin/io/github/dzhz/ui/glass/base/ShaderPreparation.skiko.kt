@@ -1,12 +1,46 @@
 package io.github.dzhz.ui.glass.base
 
 import io.github.dzhz.ui.glass.live.GlassCausticShader
+import io.github.dzhz.ui.glass.live.glassFloatingStandaloneShader
 import io.github.dzhz.ui.glass.live.topBarGradientSources
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.jetbrains.skia.RuntimeEffect
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+
+// UI 线程创建和撤回票据。后台完成一项即可交接，启动期间无需等待 UI 消息循环空闲。
+@OptIn(ExperimentalAtomicApi::class)
+private class StartupTicket {
+    private object Retired
+    private val slot = AtomicReference<Any?>(null)
+    val requested get() = slot.load() == null
+
+    fun publish(effect: RuntimeEffect) {
+        if (!slot.compareAndSet(null, effect)) effect.close()
+    }
+
+    fun retire(): RuntimeEffect? = slot.exchange(Retired) as? RuntimeEffect
+}
+
+// 示范应用的单主体底栏、焦散和折叠顶栏不依赖密度。固定顶栏等窗口提供真实密度再选槽。
+internal fun startupGlassSources(): List<String> =
+    listOf(glassFloatingStandaloneShader(), GlassCausticShader) + topBarGradientSources(null)
+
+private suspend fun compileIdleProgram(text: String): RuntimeEffect {
+    // 切回 UI 线程途中可能取消。关闭未能交接的原生程序。
+    var compiled: RuntimeEffect? = null
+    try {
+        withContext(Dispatchers.Default) { compiled = RuntimeEffect.makeForShader(text) }
+        return checkNotNull(compiled)
+    } catch (failure: Throwable) {
+        compiled?.close()
+        throw failure
+    }
+}
 
 /**
  * 只在宿主 UI 线程持有待领取的 SkSL 程序。交给实际创建者后立即移出，由它决定生命周期。
@@ -34,32 +68,68 @@ internal class ShaderPreparation(private val capacity: Int = 2) {
     }
 
     fun take(source: String): RuntimeEffect? {
-        val effect = prepared.remove(source)
-        if (effect != null) hits++ else if (pending.remove(source) != null) late++
+        val ticket = pending.remove(source)
+        val effect = prepared.remove(source) ?: (ticket as? StartupTicket)?.retire()
+        if (effect != null) hits++ else if (ticket != null) late++
         return effect
     }
 
     fun clear() {
+        for (ticket in pending.values) {
+            val effect = (ticket as? StartupTicket)?.retire() ?: continue
+            unused++
+            effect.close()
+        }
         pending.clear()
         unused += prepared.size
         prepared.values.forEach { it.close() }
         prepared.clear()
     }
 
+    suspend fun startupBatch(
+        sources: List<String>,
+        needed: (String) -> Boolean,
+        compile: (String) -> RuntimeEffect = { RuntimeEffect.makeForShader(it) },
+    ) {
+        // 最多两个玻璃程序和两个顶栏槽。按需取用和原有空闲准备都看到同一组票据。
+        val batch = mutableMapOf<String, StartupTicket>()
+        for (source in sources) {
+            if (prepared.size + pending.size >= 4) break
+            if (source in prepared || source in pending || !needed(source)) continue
+            val ticket = StartupTicket()
+            batch[source] = ticket
+            pending[source] = ticket
+        }
+        if (batch.isEmpty()) return
+        var complete = false
+        try {
+            withContext(Dispatchers.Default) {
+                for ((source, ticket) in batch) {
+                    yield()
+                    if (!ticket.requested) continue
+                    try {
+                        ticket.publish(compile(source))
+                    } catch (failure: Error) {
+                        // 与空闲准备相同，Skiko 编译失败保留原来的按需路径。
+                        if (failure::class != Error::class) throw failure
+                    }
+                }
+            }
+            complete = true
+        } finally {
+            for ((source, ticket) in batch) {
+                if (pending[source] !== ticket) continue
+                pending.remove(source)
+                val effect = ticket.retire() ?: continue
+                if (complete && needed(source)) prepared[source] = effect else effect.close()
+            }
+        }
+    }
+
     suspend fun prepare(
         source: String,
         needed: () -> Boolean,
-        compile: suspend (String) -> RuntimeEffect = { text ->
-            // 切回 UI 线程途中可能取消。关闭未能交接的原生程序。
-            var compiled: RuntimeEffect? = null
-            try {
-                withContext(Dispatchers.Default) { compiled = RuntimeEffect.makeForShader(text) }
-                checkNotNull(compiled)
-            } catch (failure: Throwable) {
-                compiled?.close()
-                throw failure
-            }
-        },
+        compile: suspend (String) -> RuntimeEffect = ::compileIdleProgram,
     ) {
         if (prepared.size + pending.size >= capacity || source in prepared || source in pending || !needed()) return
         val ticket = Any()
