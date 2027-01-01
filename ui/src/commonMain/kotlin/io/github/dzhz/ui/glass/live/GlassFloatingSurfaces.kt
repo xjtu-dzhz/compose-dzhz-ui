@@ -56,6 +56,10 @@ import kotlin.math.min
 /** 低于这个不透明度就当完全透明：材质、投影和内容都画不出来，不该再录制/绘制。 */
 private const val InvisibleAlpha = 0.001f
 
+// 单主体的焦散总是与材质合成一块。多主体可能随时重叠，不按当前帧的可见数量分配。
+internal fun separateCausticSlots(surfaceCount: Int, hasLight: Boolean): Int =
+    if (hasLight && surfaceCount > 1) surfaceCount else 0
+
 /** 宿主变换（GlassHostTransform）缩放的下限。 */
 private const val MinHostScale = 0.01f
 
@@ -244,7 +248,8 @@ private fun Modifier.floatingSurfaces(
     // 低版本底色。多数页面不提供 LocalGlassDarkTheme，要退回 App 的深浅色，否则夜间模式下也是浅底
     val fallbackColor = if (LocalGlassDarkTheme.current ?: LocalIsDarkTheme.current) Color(0xFF2B2B2B) else Color(0xFFF5F5F5)
     val shadowLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
-    val causticLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
+    val causticSlots = separateCausticSlots(renderer.surfaceCount, light != null)
+    val causticLayers = List(causticSlots) { rememberGraphicsLayer() }
     val materialLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
     // 只在先栅格化图层的后端共享多主体的交叠区域。Skia 的 Picture 会在每个消费者重放，
     // 多套离屏层反而多一次合成。单主体原本就只采样一次。
@@ -262,8 +267,8 @@ private fun Modifier.floatingSurfaces(
     val materialEffects = remember(renderer, materials, shadows, light, density, foregroundComposition, useMenuLightEdge) {
         Array(renderer.surfaceCount) { EffectMemo() }
     }
-    val causticEffects = remember(renderer, shadows, light, density, foregroundComposition) {
-        Array(renderer.surfaceCount) { EffectMemo() }
+    val causticEffects = remember(renderer, shadows, light, density, foregroundComposition, causticSlots) {
+        Array(causticSlots) { EffectMemo() }
     }
     val displayShortSide = rememberDisplayShortSideDp()
     // 每个槽位独立保留底材。边光、亮度、位置变化都不改变模糊和两遍混色。

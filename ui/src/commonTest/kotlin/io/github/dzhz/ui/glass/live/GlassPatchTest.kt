@@ -9,6 +9,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class GlassPatchTest {
+    @Test fun onlyLitGroupsCanNeedSeparateCausticLayers() {
+        for (count in 1..3) {
+            assertEquals(0, separateCausticSlots(count, hasLight = false))
+            assertEquals(if (count == 1) 0 else count, separateCausticSlots(count, hasLight = true))
+        }
+    }
+
     @Test fun sharedBoundsKeepWindowCoordinatesAndAvoidDrawingTheGapBetweenPatches() {
         val first = Rect(-6f, 9f, 40f, 42f)
         val inside = Rect(-5f, 10f, 30f, 41f)
