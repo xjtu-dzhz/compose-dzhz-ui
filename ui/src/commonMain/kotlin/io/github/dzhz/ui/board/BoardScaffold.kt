@@ -251,8 +251,7 @@ fun BoardScaffold(
             // 打开别的页时只有内容往后退，背景铺满不动
             RecedingContent(Modifier.matchParentSize()) {
                 pull {
-                    // 被下拉推下去多少，头图就放大多少补上
-                    Box(head?.pulledModifier ?: Modifier) { BoardScroll(env, contentWidth, sides, scrollModifier, headContent, tail) }
+                    BoardScroll(env, contentWidth, sides, scrollModifier, head?.pulledModifier ?: Modifier, headContent, tail)
                 }
             }
         }
@@ -279,18 +278,21 @@ private fun BoardBarSampling(page: GlassPageBackdrop, board: BoardState) {
 
 /** 滚动内容：头部、卡片组、新建分组与页尾。编辑态整页收拢，捏合时跟手。 */
 @Composable
-private fun BoardScroll(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, scrollModifier: Modifier, head: @Composable (Dp) -> Unit, tail: @Composable () -> Unit) {
+private fun BoardScroll(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, scrollModifier: Modifier, pulledModifier: Modifier, head: @Composable (Dp) -> Unit, tail: @Composable () -> Unit) {
     val board = env.board
     val motion = board.motion
     BoardScrollColumn(
         board,
         Modifier
             .fillMaxSize()
+            // 外部顶栏仍是回弹连接的父级，保留先前的预滚动和余量分发顺序。
+            .then(scrollModifier)
+            // 在回弹层内、编辑缩放层外量位移：下拉刷新和越界回弹都要拉伸头图。
+            .overScrollVertical()
+            .then(pulledModifier)
             // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
             .graphicsLayer { recede(1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress(), TransformOrigin(0.5f, 0.62f)) }
-            .onGloballyPositioned { board.viewportCoords[0] = it }
-            .then(scrollModifier)
-            .overScrollVertical(),
+            .onGloballyPositioned { board.viewportCoords[0] = it },
     ) {
         // 编辑态把头部压暗，视线落到卡片组上
         Box(Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }) { CompositionLocalProvider(LocalHeadSides provides sides) { head(contentWidth) } }

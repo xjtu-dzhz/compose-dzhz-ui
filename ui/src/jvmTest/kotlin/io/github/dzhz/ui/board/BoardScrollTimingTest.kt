@@ -1,11 +1,25 @@
 package io.github.dzhz.ui.board
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.SoftIcons
+import io.github.dzhz.ui.feedback.DropRefresh
+import io.github.dzhz.ui.feedback.LocalPull
+import io.github.dzhz.ui.head.HeadContent
+import io.github.dzhz.ui.head.HeadImage
+import io.github.dzhz.ui.head.HeadState
+import io.github.dzhz.ui.head.rememberHead
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import kotlin.math.roundToInt
@@ -23,6 +37,48 @@ class BoardScrollTimingTest {
     private val faces = layout.groups.associate {
         val id = it.tiles.single().faceKey
         id to CardFace(id, SoftIcons.Add.outline, id, colors = CardColors.of(Color.Blue), onClick = { clicks++ })
+    }
+
+    @Test fun topOverscrollStretchesTheHeadPictureAndReleasesItWithTheContent() {
+        for (page in listOf(BoardLayout(), layout)) {
+            val scroll = ScrollState(0)
+            lateinit var head: HeadState
+            InputScene.run(InputProfile.Touch, {
+                head = rememberHead(scroll, HeadImage.Solid(Color.Blue))
+                BoardScaffold(
+                    rememberBoard(page, {}, scroll = scroll), faces, BoardLook(), head = head,
+                    headContent = { width -> HeadContent(head, width) { Spacer(Modifier.height(180.dp)) } },
+                )
+            }) {
+                advance(800)
+                val picture = assertNotNull(head.still?.coordinates)
+                fun pictureBottom() = picture.localToRoot(Offset(0f, picture.size.height.toFloat())).y
+                fun contentTop() = assertNotNull(head.content).positionInRoot().y
+                val bottom = pictureBottom()
+                val top = contentTop()
+                fun checkStretch() {
+                    assertEquals(contentTop() - top, pictureBottom() - bottom, 0.01f, "头图底边应该跟着内容移动")
+                    assertEquals(0f, picture.positionInRoot().y, 0.01f)
+                }
+                val start = Offset(180f, 120f)
+                touchDown(start)
+                for (step in 1..12) {
+                    touchMove(start + Offset(0f, 12f * step))
+                    checkStretch()
+                }
+                assertTrue(contentTop() - top > 8f, "没有拉动内容，滚动范围 ${scroll.maxValue}")
+                assertEquals(0, scroll.value)
+                advance(64)
+                touchUp(start + Offset(0f, 144f))
+                repeat(30) {
+                    frame()
+                    checkStretch()
+                }
+                advance(500)
+                assertEquals(top, contentTop(), 0.01f)
+                assertEquals(bottom, pictureBottom(), 0.01f)
+            }
+        }
     }
 
     @Test fun steadyVerticalDragsStartWithinThreeFramesAndFollowEveryMove() {
@@ -126,6 +182,99 @@ class BoardScrollTimingTest {
             touchUp(from - Offset(0f, 12f))
             assertEquals(0, scroll.value)
             assertEquals(before + 1, clicks)
+        }
+    }
+
+    @Test fun externalBarDoesNotStealTheBounceBeforeItReachesTheEdge() {
+        var stolen = 0f
+        val bar = object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                stolen += available.y.coerceAtLeast(0f)
+                return available
+            }
+        }
+        lateinit var head: HeadState
+        InputScene.run(InputProfile.Touch, {
+            val board = rememberBoard(layout, {})
+            head = rememberHead(board.scroll, HeadImage.Solid(Color.Blue))
+            BoardScaffold(board, faces, BoardLook(), head = head, scrollModifier = Modifier.nestedScroll(bar),
+                headContent = { width -> HeadContent(head, width) { Spacer(Modifier.height(180.dp)) } })
+        }) {
+            advance(800)
+            val from = Offset(180f, 120f)
+            touchDown(from)
+            repeat(10) { touchMove(from + Offset(0f, 12f * (it + 1))) }
+            assertEquals(0f, stolen)
+            assertTrue(head.pull > 8f)
+            touchUp(from + Offset(0f, 120f))
+        }
+    }
+
+    @Test fun bottomBounceAndEditingNeverStretchTheHeader() {
+        lateinit var head: HeadState
+        lateinit var board: BoardState
+        InputScene.run(InputProfile.Touch, {
+            board = rememberBoard(BoardLayout(), {})
+            head = rememberHead(board.scroll, HeadImage.Solid(Color.Blue))
+            BoardScaffold(board, faces, BoardLook(), head = head,
+                headContent = { width -> HeadContent(head, width) { Spacer(Modifier.height(180.dp)) } })
+        }) {
+            advance(800)
+            fun y() = assertNotNull(head.content).positionInRoot().y
+            val top = y()
+            val from = Offset(180f, 500f)
+            touchDown(from)
+            repeat(10) {
+                touchMove(from - Offset(0f, 12f * (it + 1)))
+                assertEquals(0f, head.pull)
+            }
+            assertEquals(0, board.scroll.maxValue)
+            assertTrue(y() < top - 8f)
+            touchUp(from - Offset(0f, 120f))
+            advance(900)
+            board.startEditing()
+            repeat(48) {
+                frame()
+                assertEquals(0f, head.pull)
+            }
+            assertTrue(y() > top + 1f)
+        }
+    }
+
+    @Test fun refreshOwnsIdlePullAndBusyRefreshStillAllowsEdgeStretch() {
+        for (busy in listOf(false, true)) {
+            lateinit var head: HeadState
+            var refreshOffset: () -> Float = { error("missing DropRefresh") }
+            var requests = 0
+            InputScene.run(InputProfile.Touch, {
+                val board = rememberBoard(layout, {})
+                head = rememberHead(board.scroll, HeadImage.Solid(Color.Blue))
+                BoardScaffold(board, faces, BoardLook(), head = head,
+                    pull = { body ->
+                        DropRefresh(busy, { requests++ }) {
+                            val state = checkNotNull(LocalPull.current)
+                            refreshOffset = { state.pull.value }
+                            body()
+                        }
+                    },
+                    headContent = { width -> HeadContent(head, width) { Spacer(Modifier.height(180.dp)) } })
+            }) {
+                advance(1200)
+                val initial = refreshOffset()
+                if (busy) assertTrue(initial > 0f) else assertEquals(0f, initial)
+                val from = Offset(180f, 120f)
+                touchDown(from)
+                repeat(9) {
+                    touchMove(from + Offset(0f, 12f * (it + 1)))
+                    assertEquals(assertNotNull(head.content).positionInRoot().y, head.pull, 0.6f)
+                }
+                assertTrue(head.pull > initial + 8f)
+                if (busy) assertEquals(initial, refreshOffset(), 0.6f) else assertEquals(refreshOffset(), head.pull, 0.6f)
+                touchUp(from + Offset(0f, 108f))
+                advance(1200)
+                assertEquals(initial, head.pull, 0.6f)
+                assertEquals(0, requests)
+            }
         }
     }
 
