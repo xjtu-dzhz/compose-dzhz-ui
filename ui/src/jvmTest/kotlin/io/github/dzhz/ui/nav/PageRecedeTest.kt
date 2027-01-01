@@ -16,8 +16,10 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -27,10 +29,67 @@ import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /** 往后退：背景铺满不动，正文和底栏绕页面中心一起缩；回来以后原样。页面 400×800。 */
 @OptIn(ExperimentalComposeUiApi::class)
 class PageRecedeTest {
+    @Test fun aRepeatedFrameReusesItsClipAndMatrixWithoutSnappingSubpixels() {
+        val layers = CardLayers()
+        val rect = Rect(0.1f, 0.2f, 1279.9f, 2831.8f)
+        val clip = layers.clipAt(rect, 96f)
+        val transform = assertNotNull(layers.transform(0.9999f, rect.topLeft))
+        assertSame(clip, layers.clipAt(rect, 96f))
+        assertSame(transform, layers.transform(0.9999f, rect.topLeft))
+        assertNotSame(clip, layers.clipAt(rect, 95.999f))
+        val moved = rect.translate(Offset(0.01f, 0f))
+        assertNotSame(layers.clipAt(rect, 96f), layers.clipAt(moved, 96f))
+        assertNotSame(transform, layers.transform(0.9999f, moved.topLeft))
+        assertNotSame(layers.transform(0.9999f, moved.topLeft), layers.transform(0.99999f, moved.topLeft))
+    }
+
+    @Test fun pageAndBackdropRetainOnlyTheirExactBlur() {
+        val layers = CardLayers()
+        val behind = layers.behindBlur(32f)
+        val page = layers.pageBlur(26f)
+        assertSame(behind, layers.behindBlur(32f))
+        assertNotSame(behind, layers.behindBlur(32.0001f))
+        assertSame(page, layers.pageBlur(26f))
+        assertNotSame(page, layers.pageBlur(26.0001f))
+        assertNotSame(behind, layers.behindBlur(32f))
+    }
+
+    @Test fun movingShadeDoesNotRerecordTheUnderlyingPageOrFreezeItsContent() {
+        var depth by mutableFloatStateOf(0f)
+        var white by mutableFloatStateOf(1f)
+        var draws = 0
+        InputScene.run(InputProfile.Touch, {
+            Box(Modifier.fillMaxSize().graphicsLayer()) {
+                Box(Modifier.fillMaxSize().drawWithContent {
+                    draws++
+                    drawRect(Color(white, white, white))
+                    drawContent()
+                })
+                RootPageShade { depth }
+            }
+        }) {
+            advance(160)
+            val baseline = draws
+            for (step in (0..12) + (11 downTo 0)) {
+                depth = step / 12f
+                val actual = (framePixels()[0].toInt() and 255) / 255f
+                assertEquals(1f - Recede.dim(depth), actual, 0.005f)
+            }
+            assertEquals(baseline, draws)
+            white = 0f
+            assertEquals(0f, luminance(100, 100), 0.005f)
+            assertTrue(draws > baseline)
+        }
+    }
+
     @Test fun changingNavigationDepthWithoutRecedingDoesNotRedrawContent() {
         var depth by mutableFloatStateOf(-1f)
         var draws = 0

@@ -2,6 +2,8 @@ package io.github.dzhz.ui.nav
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
+import io.github.dzhz.ui.motion.LocalTransitionFrameRate
+import io.github.dzhz.ui.motion.TransitionFrames
 import io.github.dzhz.ui.motion.windowMotionScale
 import androidx.compose.ui.graphics.Color
 import io.github.dzhz.ui.surface.RoundRectIn
@@ -43,25 +45,32 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
     // 换手放在帧开头（帧回调里，绘制之前）：导航库在绘制阶段报的结束只记了一笔，这里下一帧才切 ending，
     // 原卡「放出来」和叠加层「不画」在同一帧的绘制里同时生效，中间没有空帧。之后再盖两帧才撤
     val scale = rememberUpdatedState(windowMotionScale())
-    LaunchedEffect(transition.motion) {
+    val report = LocalTransitionFrameRate.current
+    LaunchedEffect(transition.motion, report) {
         // 展开中途换向会换一份 ContentTransition，但仍是同一根弹簧。沿用帧循环，避免重新等首帧。
         var live: ExpandOrigins.ContentTransition
         // 第一帧只组合、摆位不画，下一帧开头才和原卡换手（见 ContentTransition.overlayReady）
         var tail = 0
-        while (true) {
-            // 弹簧只在这里推：帧开头、绘制之前，时间用这一帧的。导航库收尾之后（卡面还在落位回弹）也是这里接着推
-            val now = androidx.compose.runtime.withFrameNanos { it }
-            live = ExpandOrigins.contentTransition.value?.takeIf { it.motion === transition.motion } ?: return@LaunchedEffect
-            live.overlayReady = true
-            live.advance(now, scale.value)
-            if (live.lost) break
-            // 导航库不报转场结束，收尾动画每帧都会上报：连着几帧没人报，就是没人会来收尾的残留。
-            // 手势按着不动时没人上报是正常的，但久到离谱也照样收掉，不让卡面一直盖在页面上
-            val idle = ++live.framesSinceReport > STALE_FRAMES
-            val over = live.endRequested ||
-                (idle && (!live.held || live.framesSinceReport > HELD_STALE_FRAMES))
-            // 返回要等卡面停稳再和原卡换手，最多等 [TAIL_FRAMES] 帧
-            if (over && (!live.popping || !live.moving || ++tail > TAIL_FRAMES)) break
+        val frames = report?.let { TransitionFrames(it) }
+        try {
+            while (true) {
+                // 弹簧只在这里推：帧开头、绘制之前，时间用这一帧的。导航库收尾之后（卡面还在落位回弹）也是这里接着推
+                val now = androidx.compose.runtime.withFrameNanos { it }
+                live = ExpandOrigins.contentTransition.value?.takeIf { it.motion === transition.motion } ?: return@LaunchedEffect
+                live.overlayReady = true
+                frames?.frame(now, scale.value > 0f && (live.moving || (!live.held && live.framesSinceReport == 0)))
+                live.advance(now, scale.value)
+                if (live.lost) break
+                // 导航库不报转场结束，收尾动画每帧都会上报：连着几帧没人报，就是没人会来收尾的残留。
+                // 手势按着不动时没人上报是正常的，但久到离谱也照样收掉，不让卡面一直盖在页面上
+                val idle = ++live.framesSinceReport > STALE_FRAMES
+                val over = live.endRequested ||
+                    (idle && (!live.held || live.framesSinceReport > HELD_STALE_FRAMES))
+                // 返回要等卡面停稳再和原卡换手，最多等 [TAIL_FRAMES] 帧
+                if (over && (!live.popping || !live.moving || ++tail > TAIL_FRAMES)) break
+            }
+        } finally {
+            frames?.clear()
         }
         live.ending = true
         androidx.compose.runtime.withFrameNanos { }
@@ -75,8 +84,22 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
         ButtonMorph(transition, origin.surface ?: remember(origin) { RecordedSurface(snapshot) }, screenCornerPx, windowColor)
         return
     }
+    // 布局、裁剪和底色共用可见性。透明后不再订阅每一帧的矩形，反向时同帧恢复。
+    val faceVisible = remember(transition, headerHeight) {
+        derivedStateOf {
+            val cover = if (headerHeight != null) CardZoom.headerAlpha(transition.grown)
+            else CardZoom.veilAlpha(transition.grown, transition.popping)
+            // 原卡已经完全接手后，弹簧还要走完回弹。只让真卡跟随，不再测量透明的替身。
+            // 帧初还没拿到落点时先正常摆放，不在测量期间读取根坐标。
+            cover > 0f && (!transition.returningToCard || origin.landing == null || transition.standIn > 0f)
+        }
+    }
     Box(
         Modifier.fillMaxSize().graphicsLayer {
+            if (!faceVisible.value) {
+                alpha = 0f
+                return@graphicsLayer
+            }
             val window = transition.window
             val grown = transition.grown
             translationX = window.left
@@ -99,6 +122,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             // 窗口比卡片长得快：多出来的部分用页面底色填上。
             // 回到原位附近时底色退掉，只剩卡面本身的材质，和原处的玻璃卡对得上
             .drawBehind {
+                if (!faceVisible.value) return@drawBehind
                 val grown = transition.grown
                 var fill = CardZoom.fillAlpha(grown, transition.popping)
                 if (origin.recorded) fill = maxOf(fill, smooth((transition.window.height / origin.size.height.coerceAtLeast(1f) - 1f) / 0.05f))
@@ -108,7 +132,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             // 点开那一刻的按压压暗接着画，开头一小段里退掉
             .drawWithContent {
                 drawContent()
-                if (origin.pressDim > 0f && !transition.popping) {
+                if (origin.pressDim > 0f && !transition.popping && faceVisible.value) {
                     val dim = origin.pressDim * CardZoom.pressLeft(transition.grown)
                     if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
                 }
@@ -116,11 +140,10 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
     ) {
         if (headerHeight != null) {
             // 透明后保留组合，停掉窗口逐帧驱动的测量。反向时按同一帧的透明度恢复布局。
-            val visible = remember(transition) { derivedStateOf { CardZoom.headerAlpha(transition.grown) > 0f } }
             // 与详情页共用左上角和缩放。交接时两边用同样的像素尺寸排版，避免文字跳动。
             snapshot(
                 Modifier.layout { measurable, constraints ->
-                    if (!visible.value) return@layout layout(constraints.minWidth, constraints.minHeight) {}
+                    if (!faceVisible.value) return@layout layout(constraints.minWidth, constraints.minHeight) {}
                     val window = transition.window
                     val progress = CardZoom.headerProgress(transition.grown)
                     val scale = lerp(1f, CardZoom.pageScale(window, transition.full), progress)
@@ -145,9 +168,6 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
         // 卡面铺满窗口但不拉伸：内容等比放大一部分，其余由卡面自己按更大的尺寸排版，
         // 材质、边缘顺着延出去，内容不变形
         // 完全透明后不再按窗口逐帧测量卡面。反向时恢复测量，保留原组合。
-        val faceVisible = remember(transition) {
-            derivedStateOf { CardZoom.veilAlpha(transition.grown, transition.popping) > 0f }
-        }
         Box(
             Modifier.layout { measurable, constraints ->
                 if (!faceVisible.value) return@layout layout(constraints.minWidth, constraints.minHeight) {}

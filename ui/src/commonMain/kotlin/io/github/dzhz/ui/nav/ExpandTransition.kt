@@ -113,6 +113,10 @@ object ExpandOrigins {
         var full by mutableStateOf(full)
             internal set
 
+        // 只保留本次转场用到的资源，不挂在路由或整窗上。中途反向沿用同一组图层参数。
+        internal var layers = CardLayers()
+        private var openTarget = Rect(Offset.Zero, full)
+
         /** 开始返回那一刻，这一页的内容已经往后退了多深（见 [Recede.ofPage]）。 */
         internal var receded = 0f
 
@@ -196,10 +200,10 @@ object ExpandOrigins {
             val m = motion
             if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
             when {
-                !popping -> m.advance(
-                    frameNanos, Rect(Offset.Zero, full), CardMotion.Mode.Open, scale,
-                    alignPage = !origin.round && !held,
-                )
+                !popping -> {
+                    if (openTarget.size != full) openTarget = Rect(Offset.Zero, full)
+                    m.advance(frameNanos, openTarget, CardMotion.Mode.Open, scale, alignPage = !origin.round && !held)
+                }
                 // 返回手势按着（或反悔后正弹回去）：整页带着阻尼缩小一截，松手才收成卡片
                 held -> m.advance(frameNanos, heldWindow(full, progress, pull), CardMotion.Mode.Held, scale)
                 else -> {
@@ -402,7 +406,10 @@ object ExpandOrigins {
             val receded = if (popping && current?.returningToCard == true && !current.ending) current.grown else 0f
             ContentTransition(origin, progress, full, popping, motion).also {
                 it.receded = if (carried != null) carried.receded else receded
-                if (carried != null) it.overlayReady = carried.overlayReady
+                if (carried != null) {
+                    it.overlayReady = carried.overlayReady
+                    it.layers = carried.layers
+                }
                 contentState.value = it
             }
         } else {
@@ -735,25 +742,12 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
             // 页面正缩着画：糊的半径按缩放换算回去，屏幕上才是那么糊；封个顶，太大了算不动
             val blur = (ButtonZoom.MorphBlur.toPx() * ButtonZoom.contentBlur(grown) / scaleX.coerceAtLeast(0.05f)).coerceAtMost(PAGE_BLUR_MAX_PX)
             val blurred = blur > 0.5f && alpha > 0f
-            renderEffect = if (blurred) BlurEffect(blur, blur, TileMode.Clamp) else null
+            renderEffect = if (blurred) live?.layers?.pageBlur(blur) ?: BlurEffect(blur, blur, TileMode.Clamp) else null
             compositingStrategy = if (blurred) CompositingStrategy.Auto else modulateUnlessHidden(alpha)
             return@navGraphicsTransition
         }
-        val winWidth = window.width.coerceAtLeast(1f)
-        val winHeight = window.height.coerceAtLeast(1f)
         val s = CardZoom.pageScale(window, full)
-
-        // 页面左上角贴着窗口左上角；以左上角为轴缩放，窗口长大时页面跟着长。
-        transformOrigin = TransformOrigin(0f, 0f)
-        scaleX = s
-        scaleY = s
-        translationX = window.left
-        translationY = window.top
-
-        // 裁剪形状定义在缩放前的页面坐标里：窗口换算回页面坐标后就是左上角的一块。
         val radius = lerp(origin.cornerPx, screenCornerPx, grown) / s
-        shape = RoundRectIn(Rect(0f, 0f, winWidth / s, winHeight / s), radius)
-        clip = true
         // 在展开初段淡入页面内容，中段之前页面就已经完全显出来。
         // 返回时页面一直保持不透明，缩到格子前最后一刻才淡出；中段的内容交接由叠加层完成。
         // 逐条绘制指令调透明度，避免整页先进离屏缓冲再合成。
@@ -770,19 +764,30 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         val blur = if (!origin.recorded) 0f
         else (ButtonZoom.MorphBlur.toPx() * ButtonZoom.contentBlur(grown) / s).coerceAtMost(PAGE_BLUR_MAX_PX)
         val blurred = blur > 0.5f && alpha > 0f
-        renderEffect = if (blurred) BlurEffect(blur, blur, TileMode.Clamp) else null
-        compositingStrategy = if (blurred) CompositingStrategy.Auto else modulateUnlessHidden(alpha)
-        // 普通卡片的页面清晰可见起就采样实时内容，临近全屏不再切换文字栅格化方式。缩放、平移只做一次，圆角改在屏幕坐标里裁。
-        if (!popping && !byHand && !blurred && alpha == 1f && live != null && !live.ending) {
-            cardPageTransform(s, window.topLeft)?.let { effect ->
-                scaleX = 1f
-                scaleY = 1f
-                translationX = 0f
-                translationY = 0f
-                shape = RoundRectIn(window, radius * s)
-                renderEffect = effect
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
+        // 开、关和反向共用屏幕里的窗口，只在最后一步决定由哪一层做变换。
+        // Skiko 展开时整页线性采样到停稳，避免文字分别取整。其余帧不额外离屏。
+        val sampled = if (!popping && !byHand && !blurred && alpha == 1f && live != null && !live.ending) {
+            live.layers.transform(s, window.topLeft)
+        } else null
+        transformOrigin = TransformOrigin(0f, 0f)
+        clip = true
+        if (sampled != null && live != null) {
+            scaleX = 1f
+            scaleY = 1f
+            translationX = 0f
+            translationY = 0f
+            shape = live.layers.clipAt(window, radius * s)
+            renderEffect = sampled
+            compositingStrategy = CompositingStrategy.Offscreen
+        } else {
+            scaleX = s
+            scaleY = s
+            translationX = window.left
+            translationY = window.top
+            val local = Rect(0f, 0f, window.width.coerceAtLeast(1f) / s, window.height.coerceAtLeast(1f) / s)
+            shape = live?.layers?.clipAt(local, radius) ?: RoundRectIn(local, radius)
+            renderEffect = if (blurred) live?.layers?.pageBlur(blur) ?: BlurEffect(blur, blur, TileMode.Clamp) else null
+            compositingStrategy = if (blurred) CompositingStrategy.Auto else modulateUnlessHidden(alpha)
         }
         // 缩回去的页看不见以后，还要等导航时钟走完才撤，点击仍按图层的位置命中。移出屏幕，不再压着原卡
         if (popping && !byHand && alpha <= 0f) translationX = -2f * full.width
@@ -795,11 +800,55 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
 
 internal expect fun cardPageTransform(scale: Float, offset: Offset): RenderEffect?
 
+/** 每种效果只保留最后一份。同帧重报或手势停住时精确复用，不舍入、不缓存页面画面。 */
+internal class CardLayers {
+    private var behindRadius = 0f
+    private var behindEffect: RenderEffect? = null
+    private var pageRadius = 0f
+    private var pageEffect: RenderEffect? = null
+    private var sampleScale = Float.NaN
+    private var sampleOffset = Offset.Zero
+    private var sampleEffect: RenderEffect? = null
+    private var clipRect: Rect? = null
+    private var clipRadius = 0f
+    private var clipShape: RoundRectIn? = null
+
+    fun transform(scale: Float, offset: Offset): RenderEffect? {
+        if (sampleScale != scale || sampleOffset != offset) {
+            sampleEffect = cardPageTransform(scale, offset)
+            sampleScale = scale
+            sampleOffset = offset
+        }
+        return sampleEffect
+    }
+
+    fun clipAt(bounds: Rect, radius: Float): RoundRectIn {
+        if (clipRadius == radius && clipRect == bounds) clipShape?.let { return it }
+        clipRect = bounds
+        clipRadius = radius
+        return RoundRectIn(bounds, radius).also { clipShape = it }
+    }
+
+    fun behindBlur(radius: Float): RenderEffect {
+        if (radius == behindRadius) behindEffect?.let { return it }
+        behindRadius = radius
+        return BlurEffect(radius, radius, TileMode.Clamp).also { behindEffect = it }
+    }
+
+    fun pageBlur(radius: Float): RenderEffect {
+        if (radius == pageRadius) pageEffect?.let { return it }
+        pageRadius = radius
+        return BlurEffect(radius, radius, TileMode.Clamp).also { pageEffect = it }
+    }
+}
+
 /** 底下那页整页糊掉，和上面那页拉开层次。[behind] 见 [Recede]。页面仍然铺满，糊到屏幕边也不露底。 */
 private fun GraphicsLayerScope.blurBehind(behind: Float) {
     val blur = Recede.blur(behind).toPx()
     clip = true
-    renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Clamp) else null
+    renderEffect = if (blur > 0.5f) {
+        ExpandOrigins.contentTransition.value?.layers?.behindBlur(blur) ?: BlurEffect(blur, blur, TileMode.Clamp)
+    } else null
 }
 
 /**

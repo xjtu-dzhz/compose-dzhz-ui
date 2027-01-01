@@ -173,6 +173,50 @@ class PageHostTest {
         }
     }
 
+    @Test fun landingSpringDoesNotRemeasureAnInvisibleCoverAfterHandoff() {
+        lateinit var origin: ZoomOrigin
+        var measures = 0
+        InputScene.run(InputProfile.Touch, {
+            PageHost(stack, { stack.removeAt(stack.lastIndex) }) { expand ->
+                rootPage<TestPage.Main>(stack) {
+                    origin = rememberHeaderZoomOrigin(RoundedCornerShape(24.dp), 300.dp) { modifier, _ ->
+                        Box(Modifier.layout { measurable, constraints ->
+                            measures++
+                            val child = measurable.measure(constraints)
+                            layout(child.width, child.height) { child.place(0, 0) }
+                        }.then(modifier).background(Color.Red))
+                    }
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.offset(24.dp, 160.dp).size(160.dp).then(origin.modifier).background(Color.Red))
+                    }
+                }
+                page<TestPage.Library>(expand(TestPage.Library::class)) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                }
+            }
+        }) {
+            advance(100)
+            origin.open(TestPage.Library) { open(TestPage.Library) }
+            advance(700)
+            measures = 0
+            stack.removeAt(stack.lastIndex)
+            var quietFrames = 0
+            var baseline = 0
+            repeat(85) {
+                frame(8)
+                val live = ExpandOrigins.contentTransition.value
+                if (live != null && live.returningToCard && live.moving && !live.ending &&
+                    live.origin.landing != null && live.standIn == 0f && CardZoom.headerAlpha(live.grown) > 0f
+                ) {
+                    if (++quietFrames <= 2) baseline = measures else assertEquals(baseline, measures)
+                }
+            }
+            assertTrue(baseline > 0, "返回时封面应当显示过")
+            assertTrue(quietFrames >= 4, "原卡接手后弹簧仍应继续收尾")
+            assertEquals(1, stack.size)
+        }
+    }
+
     @Test fun nestedHostDrawsOneCoverAndHandsItBack() {
         val outer = navBackStackOf(TestPage.Main)
         var covers = 0

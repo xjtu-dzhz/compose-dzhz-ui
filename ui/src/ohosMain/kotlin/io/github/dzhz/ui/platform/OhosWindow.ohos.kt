@@ -32,6 +32,7 @@ import io.github.dzhz.ui.background.clearWallpaperCaches
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.LocalPlatformInputProfile
 import io.github.dzhz.ui.motion.LocalAnimationFrameRate
+import io.github.dzhz.ui.motion.LocalTransitionFrameRate
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.overlay.LocalOverlayPrivacy
 import io.github.dzhz.ui.theme.LocalSystemSeed
@@ -131,6 +132,13 @@ private val animationFrameRate: (Any, Int) -> Unit = { token, fps ->
     else reportLtpoAnimationFrameRate(token, fps, LtpoAnimationRateType.Fallback, isInfinite = true)
 }
 
+// 有限动画请求交给 CPF 汇总。系统依旧决定实际刷新率，当前面板档位不代表支持的最高档位。
+@OptIn(ExperimentalTencentComposeUiApi::class)
+private val transitionRate: (Any, Int) -> Unit = { token, fps ->
+    if (fps == 0) clearLtpoAnimationFrameRate(token)
+    else reportLtpoAnimationFrameRate(token, fps, LtpoAnimationRateType.Normalized, isInfinite = false)
+}
+
 /** 每个主窗口在 DzhzTheme 外包一层。windowId 来自 ArkTS 的 getWindowProperties().id。 */
 @Composable
 fun ProvideOhosWindow(windowId: Int, content: @Composable () -> Unit) {
@@ -207,6 +215,7 @@ fun ProvideOhosWindow(
         LocalPlatformInputProfile provides if (environment.pointer) InputProfile.Pointer else InputProfile.Touch,
         LocalSystemFontWeightScale provides environment.fontWeightScale,
         LocalAnimationFrameRate provides animationFrameRate,
+        LocalTransitionFrameRate provides transitionRate,
         LocalDisplayRefreshRate provides (refreshRate.takeIf { it.isFinite() && it > 0f } ?: 60f),
         LocalDisplayShortSideDp provides (displayShortSideDp.takeIf { it.isFinite() && it > 0f } ?: 412f),
         LocalTouchExploration provides touchExploration,
