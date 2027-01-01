@@ -92,6 +92,7 @@ import io.github.dzhz.ui.glass.wallpaperGlassSupported
 import io.github.dzhz.ui.input.appCombinedClickable
 import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.skin.SkinHero
 import io.github.dzhz.ui.skin.skinHeroSubject
 import io.github.dzhz.ui.theme.AppFontFamily
 import io.github.dzhz.ui.theme.Corners
@@ -208,7 +209,11 @@ fun rememberHead(scroll: ScrollState, image: HeadImage, refraction: Boolean = tr
 
 private val RecordHead: ContentDrawScope.() -> Unit = { drawContent() }
 
-/** 图：铺满顶端，往下淡进页面背景。放在滚动容器后面，撑满同一块区域。[alpha] 在绘制阶段读。 */
+/**
+ * 铺满顶端，向下淡入页面背景。与滚动容器放在同一个 Box，先放头图，再放滚动内容。
+ * 首帧等 [HeadContent] 量完才放置头图，父容器需按 TopStart 对齐，不能按头图占位高度裁剪。
+ * [alpha] 在绘制阶段读。
+ */
 @Composable
 fun HeadPicture(head: HeadState, animated: Boolean = true, alpha: () -> Float = { 1f }) {
     val covered by remember(head) { derivedStateOf { head.scroll.value > head.height / 3 } }
@@ -227,11 +232,16 @@ fun HeadPicture(head: HeadState, animated: Boolean = true, alpha: () -> Float = 
     val live = head.frost
     val none = head.image == HeadImage.None
     SideEffect { head.pictureAlpha = alpha }
-    val front = remember(head, none, still, live, height, density) {
+    val front = remember(head, none, initial, still, live, height, density) {
         if (none || initial) null else with(density) { GlassFront(still, live, (height - (Reach - SolidPart)).toPx(), height.toPx()) { head.pictureAlpha() } }
     }
     SideEffect { head.front = front }
     if (none) return
+    // 图案路径首次绘制时才解析。首帧沿用同一渐变和字色遮罩，下一帧再画完整图案。
+    val image = head.image
+    val picture = if (initial && image is HeadImage.Skin && (image.hero.pattern != null || image.hero.patternDark != null)) {
+        HeadImage.Skin(SkinHero(image.hero.sky, image.hero.skyDark, lightText = image.hero.lightText))
+    } else image
     Box(
         Modifier
             .fillMaxWidth()
@@ -253,7 +263,7 @@ fun HeadPicture(head: HeadState, animated: Boolean = true, alpha: () -> Float = 
                     drawRect(fade, blendMode = BlendMode.DstIn)
                 }
             },
-    ) { HeadPainting(head.image, Modifier.matchParentSize().then(head.capture), animated) }
+    ) { HeadPainting(picture, Modifier.matchParentSize().then(head.capture), animated) }
 }
 
 private val HeadImage.hasStaticFill: Boolean

@@ -24,7 +24,10 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.head.HeadContent
 import io.github.dzhz.ui.head.HeadImage
 import io.github.dzhz.ui.head.rememberHead
+import io.github.dzhz.ui.skin.SkinArt
 import io.github.dzhz.ui.skin.SkinHero
+import io.github.dzhz.ui.skin.SkinPattern
+import io.github.dzhz.ui.skin.SkinShape
 import io.github.dzhz.ui.theme.DzhzTheme
 import javax.swing.SwingUtilities
 import kotlin.math.abs
@@ -50,7 +53,27 @@ class HeadGlassTest {
 
     @Test fun solidBehindLightTextIsVisibleOnTheFirstFrame() = checkFirstFrame(HeadImage.Solid(Color.Blue))
 
-    private fun checkFirstFrame(image: HeadImage) = SwingUtilities.invokeAndWait {
+    @Test fun patternedHeroDrawsItsGradientBeforeThePattern() {
+        val square = SkinArt(Rect(0f, 0f, 1f, 1f), listOf(SkinShape("M0,0 L1,0 L1,1 L0,1 Z", fill = Color.Red)))
+        val pattern = SkinPattern(square, size = 32.dp, gapX = 32.dp, gapY = 32.dp)
+        val hero = SkinHero(listOf(Color.Blue, Color.Blue), pattern = pattern)
+        sampleHead(HeadImage.Skin(hero)) { first, next ->
+            assertEquals(Color.Blue, Color(first.first()))
+            assertEquals(Color.Red, Color(next.first()))
+        }
+    }
+
+    private fun checkFirstFrame(image: HeadImage) = sampleHead(image) { first, next ->
+        assertEquals(Color.White, Color(first.last()))
+        for (pixel in first.take(3)) {
+            val color = Color(pixel)
+            assertTrue(minOf(color.red, color.green, color.blue) < 0.7f, "实色区不应露出白底 $color")
+        }
+        assertNotEquals(first.last(), first[3])
+        assertEquals(next, first)
+    }
+
+    private fun sampleHead(image: HeadImage, check: (List<Int>, List<Int>) -> Unit) = SwingUtilities.invokeAndWait {
         val clock = StandardTestDispatcher()
         val scroll = ScrollState(0)
         val scene = ImageComposeScene(360, 720, Density(1f), coroutineContext = clock) {
@@ -70,12 +93,11 @@ class HeadGlassTest {
                 scene.render((index + 1L) * 16_000_000L).use { frame ->
                     Bitmap.makeFromImage(frame).use { bitmap ->
                         // 问候、大卡、第一组标题、渐隐段和头图之外。
-                        listOf(48, 130, 204, 320, 390).map { bitmap.getColor(40, it) }
+                        listOf(48, 130, 204, 268, 390).map { bitmap.getColor(40, it) }
                     }
                 }.also { clock.scheduler.runCurrent() }
             }
-            assertNotEquals(frames.first().last(), frames.first().first())
-            assertEquals(frames.last(), frames.first())
+            check(frames.first(), frames.last())
         } finally {
             scene.close()
         }
