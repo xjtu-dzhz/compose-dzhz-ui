@@ -45,6 +45,55 @@ class WallpaperCaptureTest {
     }
 
     @Test
+    fun existingImageWaitsForTheLastTransitionToStopOnEitherSideOfTheDeadline() = runTest {
+        val early = Source()
+        val late = Source()
+        for (source in listOf(early, late)) {
+            source.published = 0
+            source.transition(true)
+            collect(source)
+            source.markDirty()
+        }
+        advance(110)
+        early.transition(false)
+        advance(20)
+        late.transition(false)
+        advance(120)
+        assertEquals(listOf(230L to 0), early.captures)
+        assertEquals(listOf(250L to 0), late.captures)
+    }
+
+    @Test
+    fun briefTransitionsRestartTheQuietPeriodForBothCaptures() = runTest {
+        val source = Source()
+        source.published = 0
+        collect(source)
+        source.markDirty()
+        advance(40)
+        source.transition(true)
+        advance(10)
+        source.transition(false)
+        advance(50)
+        source.transition(true)
+        advance(10)
+        source.transition(false)
+        advance(120)
+        assertEquals(listOf(230L to 0), source.captures)
+
+        // 补抓原定于 680 ms。最后 120 ms 内又有两次短转场。
+        advance(350)
+        source.transition(true)
+        advance(10)
+        source.transition(false)
+        advance(70)
+        source.transition(true)
+        advance(10)
+        source.transition(false)
+        advance(120)
+        assertEquals(listOf(230L to 0, 790L to 0), source.captures)
+    }
+
+    @Test
     fun firstCaptureIsImmediateAfterSettleAndFadeStillGetsFinalCapture() = runTest {
         val source = Source()
         collect(source)

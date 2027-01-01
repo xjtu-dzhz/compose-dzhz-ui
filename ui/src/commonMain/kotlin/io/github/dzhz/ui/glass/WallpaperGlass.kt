@@ -66,9 +66,15 @@ import io.github.dzhz.ui.surface.frostedCardFinish
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
@@ -311,36 +317,41 @@ fun rememberWallpaperGlass(
 }
 
 /** 只推迟已有快照时的整层读回。首次采样和尺寸变化后的重建仍按原时间执行。 */
+@OptIn(FlowPreview::class)
 internal suspend fun runWallpaperCaptures(
     dirty: Channel<Unit>,
     transition: PageSignal,
     ready: () -> Boolean,
     capture: suspend () -> Boolean,
 ) {
-    suspend fun waitForIdle() {
-        if (!ready() || !transition.value) return
-        withTimeoutOrNull(MAX_CAPTURE_DEFERRAL_MS) {
-            while (transition.value) {
-                snapshotFlow { transition.value }.first { !it }
-                // 让卡片落位，若刚好又点开另一张，仍让新转场先走。
-                delay(CAPTURE_SETTLE_MS)
-            }
+    // 把原定读回前的最后 120 ms 当作静默窗口。窗口内哪怕只动一下，也从停稳时重新计时。
+    suspend fun waitForQuiet() {
+        if (!ready()) return delay(CAPTURE_SETTLE_MS)
+        withTimeoutOrNull(CAPTURE_SETTLE_MS + MAX_CAPTURE_DEFERRAL_MS) {
+            snapshotFlow { transition.value }.debounce(CAPTURE_SETTLE_MS).first { !it }
+        }
+    }
+
+    // 补抓可以被新的重画通知替代。到原定时间再消费通知，避免重复推迟或提前进入下一轮。
+    suspend fun needsFreshCycle(): Boolean = coroutineScope {
+        delay(CAPTURE_FOLLOW_UP_MS - CAPTURE_SETTLE_MS)
+        val quiet = launch(start = CoroutineStart.UNDISPATCHED) { waitForQuiet() }
+        delay(CAPTURE_SETTLE_MS)
+        select {
+            dirty.onReceive { quiet.cancel(); true }
+            quiet.onJoin { false }
         }
     }
 
     // 连着几轮都没变：背景在被反复重录但画面没动，等稳的时间逐轮加倍（最多 16 倍）。
     var idle = 0
     for (signal in dirty) {
-        delay(CAPTURE_SETTLE_MS shl idle.coerceAtMost(4))
-        waitForIdle()
+        delay((CAPTURE_SETTLE_MS shl idle.coerceAtMost(4)) - CAPTURE_SETTLE_MS)
+        waitForQuiet()
         dirty.tryReceive() // CONFLATED 只保留一条，下一次采样已经包含这段时间的重画
         var changed = capture()
         // 子图层解码、淡入不会触发外层重录。即使没有新通知也要补抓最后的画面。
-        delay(CAPTURE_FOLLOW_UP_MS)
-        // 已有新通知就直接进下一轮，不为同一轮重画等待两次转场。
-        val pending = dirty.tryReceive().isSuccess
-        if (!pending) waitForIdle()
-        if (pending || dirty.tryReceive().isSuccess) dirty.trySend(Unit) else changed = capture() || changed
+        if (needsFreshCycle()) dirty.trySend(Unit) else changed = capture() || changed
         idle = if (changed) 0 else idle + 1
     }
 }
