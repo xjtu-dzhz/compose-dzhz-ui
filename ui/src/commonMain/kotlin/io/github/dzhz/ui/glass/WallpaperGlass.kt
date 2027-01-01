@@ -47,8 +47,10 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.background.PageWallpaperHost
 import io.github.dzhz.ui.background.depthBlur
@@ -65,7 +67,9 @@ import io.github.dzhz.ui.surface.frostedCardFinish
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -74,6 +78,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
@@ -81,8 +86,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * 每张卡各开一条离屏流水线（采样、折射、高光、投影）的话，滚动时采样位置每帧都变，二十来张卡每帧整套重跑，会一路掉帧。
  *
- * 整页背景（底色 + 壁纸 + 遮罩）是静止的，所以只在它变的时候抓一次快照：一张清晰的、一张降采样后模糊的。
- * 每张卡直接画一个圆角矩形，着色器同时读这两张图——中间取模糊的、边缘带取清晰的并折射，高光也在同一趟里算。
+ * 静态背景（底色 + 壁纸 + 遮罩）按实际像素渲染一次，降采样并模糊后只发布小图。
+ * 每张卡直接画一个圆角矩形，折射和高光也在同一趟里算。
  * 不开离屏层、不逐卡模糊、不分配显存；卡片一动只重画它自己那块背景（单独一层，不连带卡面文字重录）。
  */
 
@@ -283,35 +288,64 @@ fun rememberWallpaperGlass(
         }
         if (sourceSize != IntSize.Zero) glass.markDirty()
         // 上一次发布的画面的指纹：抓到的和它一样就不再发布
-        var published = 0
+        var published: Int? = null
         /** 抓一次；画面和上次发布的不一样才发布，返回有没有变。 */
         suspend fun capture(readback: WallpaperReadback): Boolean {
-            val clear = runCatching { backgroundLayer.toImageBitmap() }.getOrNull() ?: return false
-            if (clear.width <= 0 || clear.height <= 0 || glass.sourceSize != sourceSize) return false
-            if (sourceSize != IntSize.Zero && sourceSize != IntSize(clear.width, clear.height)) return false
-            val small = IntSize(
-                max(1, (clear.width * FROST_SCALE).roundToInt()),
-                max(1, (clear.height * FROST_SCALE).roundToInt()),
-            )
-            val radius = with(density) { frostRadius.toPx() } * FROST_SCALE
-            frostLayer.renderEffect = if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
-            frostLayer.record(density, direction, small) {
-                drawImage(clear, dstSize = small, filterQuality = FilterQuality.Low)
-            }
-            val frost = runCatching { frostLayer.toImageBitmap() }.getOrNull() ?: return false
-            // 导出图层时可能挂起，回来时窗口已经换了尺寸。
-            if (glass.sourceSize != sourceSize) return false
-            // 缩小后的那张读回来算指纹。背景层被重录不等于画面变了，
-            // 一样的画面再发布一遍只会让所有读它的地方白重画，重画又可能再触发重录
-            val print = runCatching { readback.fingerprint(frost) }.getOrNull()
+            if (glass.sourceSize != sourceSize || backgroundLayer.isReleased) return false
+            val recordedSize = backgroundLayer.size
+            val frost = captureFrost(backgroundLayer, frostLayer, sourceSize, density, direction, frostRadius) ?: return false
+            // 图层的录制和导出留在 UI 线程。只把独立快照的像素读取及指纹计算交给后台。
+            // 重复发布相同画面可能令采样层自触发重绘，仍须对整张小图判重。
+            val print = readback.fingerprintOffMain(frost)
+            if (glass.sourceSize != sourceSize || backgroundLayer.isReleased || backgroundLayer.size != recordedSize) return false
             if (print != null && glass.ready && print == published) return false
-            published = print ?: 0
+            published = print
             trace("compose-dzhz-ui:glass:publish") { glass.publish(frost) }
             return true
         }
         runWallpaperCaptures(glass.dirty, transition, { glass.ready }, ::capture)
     }
     return glass
+}
+
+/** 先按原尺寸栅格化，再双线性缩小。直接缩放录制命令会改变渐变、抗锯齿和纹理的采样。 */
+internal suspend fun captureFrost(
+    background: GraphicsLayer,
+    frost: GraphicsLayer,
+    sourceSize: IntSize,
+    density: Density,
+    direction: LayoutDirection,
+    radius: Dp,
+): ImageBitmap? {
+    if (background.isReleased || frost.isReleased) return null
+    val sourcePixels = background.size
+    if (sourcePixels.width <= 0 || sourcePixels.height <= 0 ||
+        (sourceSize != IntSize.Zero && sourceSize != sourcePixels)
+    ) return null
+    val clear = background.snapshotOrNull() ?: return null
+    if (background.isReleased || frost.isReleased || background.size != sourcePixels ||
+        clear.width != sourcePixels.width || clear.height != sourcePixels.height
+    ) return null
+    val small = IntSize(
+        max(1, (sourcePixels.width * FROST_SCALE).roundToInt()),
+        max(1, (sourcePixels.height * FROST_SCALE).roundToInt()),
+    )
+    val blur = with(density) { radius.toPx() } * FROST_SCALE
+    frost.renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Clamp) else null
+    frost.record(density, direction, small) {
+        drawImage(clear, dstSize = small, filterQuality = FilterQuality.Low)
+    }
+    val image = frost.snapshotOrNull() ?: return null
+    if (background.isReleased || frost.isReleased || background.size != sourcePixels) return null
+    return image.takeIf { it.width == small.width && it.height == small.height }
+}
+
+private suspend fun GraphicsLayer.snapshotOrNull(): ImageBitmap? = try {
+    toImageBitmap()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
 }
 
 /** 同一来源的连续抓取复用像素数组。补抓结束就放手，静止的壁纸只保留已发布的图片。 */
@@ -323,6 +357,16 @@ internal class WallpaperReadback {
         val pixels = buffer?.takeIf { it.size == count } ?: IntArray(count).also { buffer = it }
         image.readPixels(pixels)
         return pixels.contentHashCode()
+    }
+
+    suspend fun fingerprintOffMain(image: ImageBitmap): Int? = withContext(Dispatchers.Default) {
+        try {
+            fingerprint(image)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun release() { buffer = null }
