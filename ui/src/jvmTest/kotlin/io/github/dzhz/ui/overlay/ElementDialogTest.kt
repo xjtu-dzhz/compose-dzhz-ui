@@ -59,6 +59,60 @@ class ElementDialogTest {
         }
     }
 
+    @Test fun removingAPassiveLayerDoesNotCancelAPressOnTheDialogBeneath() {
+        var layer by mutableStateOf(true)
+        var pageTaps = 0
+        var dialogTaps = 0
+        lateinit var host: OverlayHostState
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                host = checkNotNull(rememberOverlayHost())
+                AppIconButton({ pageTaps++ }) { Text("底页") }
+                OverlayLayer(interactive = true) {
+                    AppIconButton({ dialogTaps++ }) { Text("下层") }
+                }
+                if (layer) OverlayLayer(interactive = false) {}
+            }
+        }) {
+            advance(120)
+            val point = assertNotNull(find("下层"))
+            touchDown(point)
+            layer = false
+            advance(80)
+            touchUp(point)
+            assertEquals(1, dialogTaps)
+            assertEquals(0, pageTaps)
+            frame()
+            assertEquals(1, host.entries.size)
+            assertTrue(host.entries.single().interactive)
+        }
+    }
+
+    @Test fun hiddenFormTracksHostWidthBeforeReopening() {
+        var width by mutableStateOf(380)
+        val growth = ElementGrowth()
+        InputScene.run(InputProfile.Touch, {
+            Box(Modifier.size(width.dp, 600.dp)) {
+                OverlayHost {
+                    ElementDialogLayer(
+                        growth, checkNotNull(rememberOverlayHost()), anchor, show, "表单",
+                        allowDismiss = false, dismiss = {}, backgroundColor = Color.White, zIndex = 0f,
+                    ) { _, _ -> Box(Modifier.size(120.dp, 80.dp)) }
+                }
+            }
+        }) {
+            advance(100)
+            val wide = assertNotNull(growth.end)
+            width = 280
+            advance(100)
+            val narrow = assertNotNull(growth.end)
+            assertEquals(wide.center.x - 50f, narrow.center.x, 1f)
+            show = true
+            advance(100)
+            assertEquals(narrow, growth.end)
+        }
+    }
+
     @Test fun aPassiveLayerAboveADialogKeepsTheDialogInteractiveAndThePageBlocked() {
         var outside = 0
         var taps = 0

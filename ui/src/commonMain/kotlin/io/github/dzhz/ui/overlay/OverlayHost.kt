@@ -85,6 +85,9 @@ import androidx.compose.ui.layout.layout
 
 /** 登记着的一层。字段都是状态：调用处重组时直接改，宿主那一层跟着重组。 */
 internal class OverlayEntry(val privacy: OverlayPrivacy? = null) {
+    // 被动浮层下方的对话框可能仍按着。仅保留穿透节点到最后一个触点离开。
+    var passingPress by mutableStateOf(false)
+    var retired by mutableStateOf(false)
     var recordedPermit: Any? = null
     var zIndex by mutableFloatStateOf(0f)
     var interactive by mutableStateOf(false)
@@ -152,7 +155,7 @@ class OverlayHostState internal constructor(internal val window: Any, internal v
      * 不统计 [AboveOverlays] 的提示、单独登记的面板或其他窗口的浮层。判断是否拦截触摸请用 [blocking]。
      */
     val hasVisibleOverlayLayer: Boolean
-        get() = leaving.isNotEmpty() || entries.any { it.privacy?.canDrawOverlay != false } ||
+        get() = leaving.isNotEmpty() || entries.any { !it.retired && it.privacy?.canDrawOverlay != false } ||
             (outer != null && outer.window === window && outer.hasVisibleOverlayLayer)
 
     /** 有交互中的层在忙，这时不该冒提醒（对话框、菜单）。底部面板开着时提醒照样画在它上面，不算。 */
@@ -192,11 +195,13 @@ fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
                 // 保留宿主的穿透节点直到最后一指松开，空闲时仍让出命中区域。
                 .then(
                     if (state.entries.isEmpty() && !pressing) Modifier
-                    else Modifier.passPointerThrough(onPressed = { pressing = it }) { !state.blocking },
+                    else Modifier.passPointerThrough(onPressed = { down ->
+                        if (!down || !state.blocking) pressing = down
+                    }) { !state.blocking },
                 ),
         ) {
             for (entry in state.entries) {
-                key(entry) { OverlayEntryContent(entry, state.blocking) }
+                key(entry) { OverlayEntryContent(entry, state) }
             }
             for (picture in state.leaving) key(picture) { LeavingPicture(picture) { state.leaving.remove(picture) } }
         }
@@ -300,7 +305,14 @@ fun OverlayLayer(
         entry.picture = picture
         host.entries.add(entry)
         onDispose {
-            host.entries.remove(entry)
+            if (!entry.interactive && entry.passingPress) {
+                // 立刻舍弃内容和回调，不让已退出的弹层继续显示或持有页面。
+                entry.retired = true
+                entry.content = {}
+                entry.scrim = null
+                entry.onOutsideTap = null
+                entry.onBack = null
+            } else host.entries.remove(entry)
             entry.picture = null
             // 该先收起再拿走。写成 `if (x) RoundDialog(show = true)` 的直接就没了，由这里替它收场
             val valid = privacy == null || (entry.recordedPermit != null && entry.recordedPermit === privacy.capturePermit)
@@ -392,7 +404,7 @@ fun Modifier.overlayInitialFocus(open: Boolean): Modifier {
 }
 
 @Composable
-private fun OverlayEntryContent(entry: OverlayEntry, blocking: Boolean) {
+private fun OverlayEntryContent(entry: OverlayEntry, host: OverlayHostState) {
     val interactive = entry.interactive
     val onBack = entry.onBack
     val onOutsideTap = entry.onOutsideTap
@@ -411,7 +423,14 @@ private fun OverlayEntryContent(entry: OverlayEntry, blocking: Boolean) {
             }
             // 还有可交互的下层弹窗时才需要在层间穿透。回到页面由宿主处理，
             // 避免把即将销毁的整屏节点也加进页面的手势路径。
-            .then(if (!interactive && blocking) Modifier.passPointerThrough { true } else Modifier)
+            .then(
+                if (!interactive && (host.blocking || entry.passingPress)) {
+                    Modifier.passPointerThrough(onPressed = { down ->
+                        entry.passingPress = down
+                        if (!down && entry.retired) host.entries.remove(entry)
+                    }) { true }
+                } else Modifier,
+            )
             .semantics {
                 isTraversalGroup = true
                 if (interactive) {

@@ -193,7 +193,12 @@ internal fun ElementDialogLayer(
                         .layout { measurable, constraints ->
                             val form = measurable.measure(constraints)
                             layout(form.width, form.height) {
-                                if (show || motion.lost || formVisible) form.place(0, 0)
+                                if (show || motion.lost || formVisible) {
+                                    form.place(0, 0)
+                                } else {
+                                    // 透明内容不再放置，旋转或分窗时仍按外层占位更新动画终点。
+                                    coordinates?.let { motion.end = Rect(it.positionInWindow() - host.originInWindow, it.size.toSize()) }
+                                }
                             }
                         }
                         .onGloballyPositioned { motion.end = Rect(it.positionInWindow() - host.originInWindow, it.size.toSize()) }
