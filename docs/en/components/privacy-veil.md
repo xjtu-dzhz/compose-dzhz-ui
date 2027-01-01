@@ -30,6 +30,8 @@ SwitchPreference(
 
 `UiStore.open` decides where the switch is stored. Without a store it lives in memory and returns to off on the next launch.
 
+If your app changes the store without going through `setHides`, for example when it restores a backup or syncs, call `PrivacyVeilPrefs.reload()` afterwards. Every switch then takes its stored value, and open pages cover or show their content to match. It does not write to the store. Content the user has already revealed stays revealed until they leave the page or the window loses focus.
+
 ## Revealing together
 
 When a page has many numbers, wrap them in `PrivacyGroup`. Tapping one reveals them all:

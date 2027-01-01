@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.dzhz.ui.effect.PrivacyKind
 import io.github.dzhz.ui.nav.ZoomOrigin
 import io.github.dzhz.ui.skin.SkinScene
 
@@ -40,14 +41,31 @@ data class CardFace(
     val sentence: Boolean = false,
     /** 主题给这张卡画的画面；有它就不铺同色渐变和水印图标。 */
     val scene: SkinScene? = null,
+    /** [stat] 是余额这类内容时给出，跟着隐私遮罩的开关遮住；点遮住的地方只揭开这张卡，不打开它。 */
+    val statVeil: CardVeil? = null,
+    /** [statDetail] 里写着这类内容时给出，同 [statVeil]。 */
+    val detailVeil: CardVeil? = null,
 ) {
     /** 卡片上那行小字。 */
     val labelText: String get() = if (heroIsTitle) subtitle else title
 }
 
-/** 一条明细；[link] 非空时点这一行直接打开它。[badge] 是窄卡里代替 [detail] 的短标记（如回复数），没有就照常显示 [detail]。 */
+/** 卡片上要遮的内容属于哪一类、读屏念什么，同 `PrivateContent` 的两个参数。 */
 @Immutable
-data class CardLine(val text: String, val link: String? = null, val detail: String? = null, val badge: String? = null)
+data class CardVeil(val kind: PrivacyKind, val label: String)
+
+/**
+ * 一条明细；[link] 非空时点这一行直接打开它。[badge] 是窄卡里代替 [detail] 的短标记（如回复数），没有就照常显示 [detail]。
+ * [veil] 非空时这一条的文字都遮住，见 [CardFace.statVeil]。
+ */
+@Immutable
+data class CardLine(
+    val text: String,
+    val link: String? = null,
+    val detail: String? = null,
+    val badge: String? = null,
+    val veil: CardVeil? = null,
+)
 
 /** 状态的语气：[ALERT] 出事了，[ACCENT] 用这张卡自己的颜色。 */
 enum class CardTone { NORMAL, ACCENT, ALERT, MUTED }

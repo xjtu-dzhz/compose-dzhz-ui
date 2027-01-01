@@ -24,6 +24,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,11 +86,20 @@ object PrivacyVeilPrefs {
     private fun store() = keyValueStore("privacy_veil_prefs")
     private val state = mutableStateMapOf<PrivacyKind, Boolean>()
 
-    fun hides(kind: PrivacyKind): Boolean = state[kind] ?: store().getBoolean(kind.key, false)
+    /** 没改过的开关不在 [state] 里，画面靠它知道要重读。 */
+    private var reloads by mutableIntStateOf(0)
+
+    fun hides(kind: PrivacyKind): Boolean = reloads.let { state[kind] ?: store().getBoolean(kind.key, false) }
 
     fun setHides(kind: PrivacyKind, value: Boolean) {
         state[kind] = value
         store().putBoolean(kind.key, value)
+    }
+
+    /** 应用绕过这里直接改了存储（导入备份、同步）之后调：各开关改用存储里的值，已经打开的页面跟着遮住或显示。不写存储。 */
+    fun reload() {
+        state.clear()
+        reloads++
     }
 }
 

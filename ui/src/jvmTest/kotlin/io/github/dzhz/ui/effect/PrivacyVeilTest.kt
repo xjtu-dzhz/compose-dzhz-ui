@@ -20,6 +20,7 @@ import io.github.dzhz.ui.glass.live.DesktopGraphics
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import io.github.dzhz.ui.input.appCombinedClickable
+import io.github.dzhz.ui.platform.UiStore
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -57,6 +58,67 @@ class PrivacyVeilTest {
         val at = find("余额，已隐藏")!!
         touchDown(at); touchUp(at); advance(1000)
         assertTrue(draws > 0); assertNotNull(find("12.34")); assertNull(find("余额，已隐藏"))
+    }
+
+    /** 同步、导入直接改存储：已经打开的页面马上遮住，这次运行里改过的开关也以存储为准，都不写回去。 */
+    @Test fun reloadCoversAnOpenPageWithoutWritingBack() {
+        val previous = UiStore.open
+        val saved = mutableMapOf<String, Boolean>()
+        var writes = 0
+        val store = object : UiStore {
+            override fun getBoolean(key: String, default: Boolean) = saved[key] ?: default
+            override fun putBoolean(key: String, value: Boolean) { saved[key] = value; writes++ }
+        }
+        UiStore.open = { store }
+        try {
+            val untouched = PrivacyKind("untouched")
+            PrivacyVeilPrefs.setHides(Amounts, false)
+            writes = 0
+            InputScene.run(InputProfile.Touch, {
+                Box(Modifier.size(300.dp)) {
+                    PrivateContent(Amounts, "余额") { Text("12.34") }
+                    PrivateContent(untouched, "证件号", Modifier.padding(top = 100.dp)) { Text("6101") }
+                }
+            }) {
+                assertNotNull(find("12.34")); assertNotNull(find("6101"))
+                saved["amounts"] = true
+                saved["untouched"] = true
+                PrivacyVeilPrefs.reload()
+                advance(100)
+                assertNotNull(find("余额，已隐藏")); assertNotNull(find("证件号，已隐藏"))
+                assertNull(find("12.34")); assertNull(find("6101"))
+            }
+            assertEquals(0, writes)
+        } finally {
+            UiStore.open = previous
+            PrivacyVeilPrefs.reload()
+        }
+    }
+
+    /** 这次运行里一个开关都没改过，画面只从存储读过：改了存储再重读，同样马上遮住。 */
+    @Test fun reloadCoversAnOpenPageWhenNoSwitchWasTouched() {
+        val previous = UiStore.open
+        val saved = mutableMapOf<String, Boolean>()
+        UiStore.open = {
+            object : UiStore {
+                override fun getBoolean(key: String, default: Boolean) = saved[key] ?: default
+                override fun putBoolean(key: String, value: Boolean) { saved[key] = value }
+            }
+        }
+        // 丢掉别的用例在内存里留下的开关
+        PrivacyVeilPrefs.reload()
+        try {
+            InputScene.run(InputProfile.Touch, { PrivateContent(Amounts, "余额") { Text("12.34") } }) {
+                assertNotNull(find("12.34"))
+                saved["amounts"] = true
+                PrivacyVeilPrefs.reload()
+                advance(100)
+                assertNotNull(find("余额，已隐藏")); assertNull(find("12.34"))
+            }
+        } finally {
+            UiStore.open = previous
+            PrivacyVeilPrefs.reload()
+        }
     }
 
     /** 成绩行：按在遮住的分数上，长按归那一行（多选），轻点只揭开、不打开那一行。 */

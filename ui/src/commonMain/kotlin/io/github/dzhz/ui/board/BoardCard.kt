@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.effect.PrivacyGroup
 import io.github.dzhz.ui.glass.LocalWallpaperGlass
 import io.github.dzhz.ui.glass.liquidGlass
 import io.github.dzhz.ui.glass.liquidGlassFill
@@ -129,7 +130,7 @@ internal fun BoardCard(
     val statColor = remember(statInk, ink, ground) {
         if (ground == null || statInk == ink) statInk else readableCardText(statInk, ground)
     }
-    val input = TileFaceInput(stat, lines, onLine, figure, statColor, ink, muted, iconColor)
+    val input = TileFaceInput(stat, lines, onLine, figure, statColor, ink, muted, iconColor, statVeil = face.statVeil.takeIf { stat != null })
 
     Box(modifier.then(glassFrame.material)) {
         // 玻璃单独一层：位置一变它要重画，卡面的文字图标不跟着重录
@@ -176,8 +177,10 @@ internal fun BoardCard(
             )
             layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
         }
-        // 形态或内容变了都淡入淡出：旧层画的是当时的内容，数字刷新不会瞬间跳变
-        androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
+        // 形态或内容变了都淡入淡出。淡出的旧层留着自己的说明，大字和明细用的是 [input] 里的新内容。
+        // 要遮的内容整张卡一起揭开；揭开与否记在淡入淡出外面，数字刷新后不会又盖上。没有要遮的也包着：
+        // 内容换成要遮的时组合位置不变，淡入淡出才接得上
+        PrivacyGroup { androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
             modifier = (if (contentSize == null) Modifier else Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(Constraints.fixed(contentSize.width, contentSize.height))
                 layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
@@ -186,7 +189,7 @@ internal fun BoardCard(
             contentKey = { (s, f) -> listOf(s, f.stat, f.statDetail, f.lines) },
         ) { (now, face) ->
             input.FaceOfShape(now, face, w)
-        }
+        } }
     }
 }
 
