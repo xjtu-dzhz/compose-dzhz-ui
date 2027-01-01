@@ -23,6 +23,46 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BoardTileUpdateTest {
+    @Test fun solidCardIgnoresHeadInkChangesButKeepsItsContentAndActionCurrent() {
+        val layout = BoardLayout(listOf(BoardGroup("g", tiles = listOf(BoardTile("a", "a", 0f, 0f, 2f, 1f)))))
+        val look = BoardLook()
+        val headColor = mutableStateOf(Color.Black)
+        val opened = mutableListOf<String>()
+        // 排版前要检查状态是否和明细重复。记录实际读取，避免仅用截图判断卡面有没有重组。
+        var reads = 0
+        val lines = object : AbstractList<CardLine>() {
+            override val size = 1
+            override fun get(index: Int): CardLine {
+                reads++
+                return CardLine("本周")
+            }
+        }
+        val original = CardFace("a", SoftIcons.Add.outline, "课程", colors = CardColors.of(Color.Blue),
+            onClick = { opened += "旧" }, stat = "3 门课", lines = lines)
+        val faces = mutableStateOf(mapOf("a" to original))
+        InputScene.run(InputProfile.Touch, {
+            val board = rememberBoard(layout, {})
+            val head = rememberHead(board.scroll, HeadImage.Solid(headColor.value))
+            BoardScaffold(board, faces.value, look, head = head)
+        }) {
+            advance(600)
+            assertNotNull(find("3 门课"))
+            assertTrue(reads > 0)
+            reads = 0
+            headColor.value = Color.White
+            advance(100)
+            assertEquals(0, reads, "只换头图字色，不应重新读取实色卡片明细")
+            faces.value = mapOf("a" to original.copy(stat = "2 门课", onClick = { opened += "新" }))
+            advance(350)
+            assertNull(find("3 门课"))
+            val current = assertNotNull(find("2 门课"))
+            touchDown(current)
+            touchUp(current)
+            advance(100)
+            assertEquals(listOf("新"), opened)
+        }
+    }
+
     @Test fun wideCardSwitchesBetweenBodyAndFigureAsStatsChange() {
         val look = BoardLook()
         val face = mutableStateOf(CardFace(

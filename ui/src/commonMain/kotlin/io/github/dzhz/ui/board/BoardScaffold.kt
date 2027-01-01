@@ -161,7 +161,7 @@ private class BoardEnv(
     val look: BoardLook,
     val staging: GroupStaging,
     val light: CardLight,
-    val headOverlap: HeadOverlap?,
+    val headOverlap: HeadState?,
     val overlay: @Composable (CardFace, Dp, Boolean, () -> Float) -> Unit,
     val addMenu: @Composable (BoardGroup) -> Unit,
     val onLastTile: (CardFace) -> Unit,
@@ -227,7 +227,7 @@ fun BoardScaffold(
 
     val estimated = with(density) { (minOf(room, contentWidth) - 32.dp).coerceAtLeast(0.dp).toPx() }
     val staging = rememberGroupStaging(board, editShown, density, estimated, metrics)
-    val overlap = head?.takeIf { it.image != HeadImage.None }?.let { remember(it.ink, it.front) { HeadOverlap(it.ink, it.front) } }
+    val overlap = head?.takeIf { it.image != HeadImage.None }
     val env = BoardEnv(board, faces, look, staging, rememberCardLight(), overlap, overlay, addMenu, onLastTile)
 
     LaunchedEffect(editShown) { motion.animateSwitch(editShown) }
