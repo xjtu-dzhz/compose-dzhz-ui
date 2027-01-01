@@ -42,7 +42,7 @@ The demo’s [DraftTerms](https://github.com/xjtu-dzhz/compose-dzhz-ui/blob/main
 
 ## Scope
 
-Plain text calls `decorate(String)`. Rich text calls `decorate(AnnotatedString)`, which returns `null` by default. Implement both to handle both input types. If an inline content ID appears in both maps, the caller’s entry wins.
+Plain text calls `decorate(String)`. Rich text calls `decorate(AnnotatedString)`, which returns `null` by default. Implement both to handle both input types. Segmented tabs, menus, page titles, and search placeholders are decorated too, and are sized to the decorated text. If an inline content ID appears in both maps, the caller’s entry wins.
 
 `drawOverlay` receives the measured layout and text color. A `ColorProducer` supplies the color at draw time. The decorator leaves taps and the caller’s `onTextLayout` callback intact. For a standalone text action, use a [text link](/en/components/text-link).
 

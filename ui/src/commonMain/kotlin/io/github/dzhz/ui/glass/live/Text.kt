@@ -1,7 +1,6 @@
 // 来自 ItosEO/COUI-Kit，MPL-2.0，已改名并修改，见 THIRD_PARTY_NOTICES.md。
 package io.github.dzhz.ui.glass.live
 
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -12,8 +11,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
-import io.github.dzhz.ui.controls.WithTextOverlay
-import io.github.dzhz.ui.controls.rememberDecoratedText
+import io.github.dzhz.ui.controls.DecoratedBasicText
 import kotlin.math.roundToInt
 
 /** COUI 语义排版预设，可通过 [rememberGlassTextStyle] 获取 Compose 样式。 */
@@ -58,14 +56,7 @@ fun Text(modifier: Modifier = Modifier, text: String, kind: GlassTextKind, color
             else -> TextAlign.Center
         },
     )
-    val decorated = rememberDecoratedText(text)
-    if (decorated == null) {
-        BasicText(text, modifier, style = resolvedStyle, onTextLayout = { onLineCount(it.lineCount) }, maxLines = maxLines, overflow = overflow)
-        return
-    }
-    WithTextOverlay(modifier, { onLineCount(it.lineCount) }, decorated.drawOverlay, { resolvedColor }) { mod, layout ->
-        BasicText(decorated.text, mod, style = resolvedStyle, onTextLayout = layout, maxLines = maxLines, overflow = overflow, inlineContent = decorated.inlineContent)
-    }
+    DecoratedBasicText(text, modifier, style = resolvedStyle, onTextLayout = { onLineCount(it.lineCount) }, maxLines = maxLines, overflow = overflow)
 }
 
 @Composable

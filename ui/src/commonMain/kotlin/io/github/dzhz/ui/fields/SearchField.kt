@@ -1,7 +1,9 @@
 package io.github.dzhz.ui.fields
 
 import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.DecoratedBasicText
 import io.github.dzhz.ui.controls.Glyphs
+import io.github.dzhz.ui.controls.rememberDecoratedText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -131,6 +132,7 @@ internal fun SearchCapsule(
     val vanish = rememberVanish()
     val textStyle = DzhzTheme.type.body.copy(fontSize = TextSizes.Body, color = ink)
     val glass = rememberVectorPainter(Glyphs.Search)
+    val decoratedLabel = rememberDecoratedText(label)
     Box(modifier.touchable(touch)) {
         // 实底单独一层：拉开的途中它在玻璃上面渐渐显出来，字不跟着淡
         Box(Modifier.matchParentSize().solidSurface(touch, ContinuousCapsule, fill, raised = raised, shown = solid))
@@ -138,7 +140,7 @@ internal fun SearchCapsule(
             BasicTextField(
                 query, onQueryChange,
                 (if (contentWidth == null) Modifier.fillMaxSize() else Modifier.fillMaxHeight().fixedWidth(contentWidth))
-                    .focusRequester(focus).semantics { contentDescription = label },
+                    .focusRequester(focus).semantics { contentDescription = decoratedLabel?.text?.text ?: label },
                 enabled = enabled, singleLine = true, textStyle = textStyle, cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); onSearch(query) }),
@@ -148,7 +150,7 @@ internal fun SearchCapsule(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) BasicText(label, style = textStyle.copy(color = muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (query.isEmpty()) DecoratedBasicText(label, decorated = decoratedLabel, style = textStyle.copy(color = muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Box(vanish.modifier) { field() }
                         }
                     }

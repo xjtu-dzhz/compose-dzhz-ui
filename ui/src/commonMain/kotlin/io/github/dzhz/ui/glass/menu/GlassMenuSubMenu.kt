@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import io.github.dzhz.ui.controls.LocalTextDecorator
+import io.github.dzhz.ui.controls.measureLine
 import io.github.dzhz.ui.glass.live.GlassCornerWeight
 import io.github.dzhz.ui.glass.live.GlassShape
 import io.github.dzhz.ui.glass.live.glassTouchMotion
@@ -854,10 +856,11 @@ private fun subMenuWidth(items: List<GlassMenuItem<*>>, visible: Boolean): Dp {
     val style = LocalGlassMenuStyle.current.itemTextStyle
     val density = LocalDensity.current
     // 收起后仍复用上次的宽度。菜单项、字号或字体变化只使缓存失效，下次要画才测。
-    val width by remember(labels, style, density, measurer) {
+    val decorator = LocalTextDecorator.current
+    val width by remember(labels, decorator, style, density, measurer) {
         derivedStateOf {
             val widest = labels.maxOf { (text, extra) ->
-                with(density) { measurer.measure(text, style, maxLines = 1).size.width.toDp() } + extra
+                with(density) { measurer.measureLine(text, decorator?.decorate(text), style).size.width.toDp() } + extra
             }
             (widest + 1.dp + (GlassMenuItemContentHorizontalPadding + GlassMenuItemStateHorizontalInset) * 2)
                 .coerceIn(GlassMenuMinWidth, GlassMenuMaxWidth)

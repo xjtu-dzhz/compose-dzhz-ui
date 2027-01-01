@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,6 +59,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.controls.DecoratedBasicText
+import io.github.dzhz.ui.controls.measureLine
+import io.github.dzhz.ui.controls.rememberDecoratedText
 import io.github.dzhz.ui.glass.live.GlassIcon as Icon
 import kotlin.math.roundToInt
 
@@ -116,8 +118,10 @@ fun SearchBar(
         glassTextStyle("sans-serif-medium", 500, size, 1.2245f, includeFontPadding = true, density = density)
     }
     val textMeasurer = rememberTextMeasurer()
-    val cancelWidth = remember(cancelText, cancelStyle, density, layoutDirection, textMeasurer) { with(density) {
-        (textMeasurer.measure(cancelText, cancelStyle, maxLines = 1).size.width +
+    val decoratedPlaceholder = rememberDecoratedText(placeholder)
+    val decoratedCancel = rememberDecoratedText(cancelText)
+    val cancelWidth = remember(cancelText, decoratedCancel, cancelStyle, density, layoutDirection, textMeasurer) { with(density) {
+        (textMeasurer.measureLine(cancelText, decoratedCancel, cancelStyle).size.width +
             2 * GlassSearchBarDefaults.cancelPadding.roundToPx()).coerceAtMost(GlassSearchBarDefaults.cancelMaxWidth.roundToPx())
     } }
     // 不带取消胶囊时，取消占位为 0，输入胶囊直接铺满；取消面仍随浮层链保留（可见性由 showCancel 关掉）。
@@ -230,7 +234,7 @@ fun SearchBar(
         }.glassTouchMotion(bodyTouch, enabled)
             .glassPressMotion(bodyPress, enabled && !state.expanded && !state.running)
             .then(bodyLightInput).then(recordBody).clip(shape).glassToolbarFeedback(dark, bodySource, enabled && !state.expanded)
-            .then(if (!state.expanded) Modifier.semantics { contentDescription = placeholder }
+            .then(if (!state.expanded) Modifier.semantics { contentDescription = decoratedPlaceholder?.text?.text ?: placeholder }
                 .clickable(bodySource, null, enabled = enabled, role = Role.Button) { onExpandedChange(true) } else Modifier)) {
             // 装饰也属于输入本体，完整胶囊的触摸与语义不能穿过 padding 命中下层取消。
             BasicTextField(query, { if (enabled && state.expanded) onQueryChange(it) }, Modifier.fillMaxSize().focusRequester(requester)
@@ -248,7 +252,7 @@ fun SearchBar(
                                 contentDescription = null, tint = secondary)
                         }
                         Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) BasicText(placeholder, style = textStyle.copy(color = secondary), maxLines = 1)
+                            if (query.isEmpty()) DecoratedBasicText(placeholder, decorated = decoratedPlaceholder, style = textStyle.copy(color = secondary), maxLines = 1)
                             field()
                         }
                         if (state.expanded && query.isNotEmpty()) {
@@ -284,9 +288,9 @@ fun SearchBar(
             contentAlignment = Alignment.Center) {
             val textAlpha = (foreground.alpha * 255f * state.cancelProgress.coerceIn(0f, 1f)).roundToInt() / 255f
             val blur = (1f - state.cancelProgress).coerceAtLeast(0f) * GlassSearchBarDefaults.cancelContentBlurRadius
-            BasicText(cancelText, Modifier.graphicsLayer {
+            DecoratedBasicText(cancelText, Modifier.graphicsLayer {
                 renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Decal) else null
-            }, style = cancelStyle.copy(color = foreground.copy(alpha = textAlpha)), maxLines = 1)
+            }, decorated = decoratedCancel, style = cancelStyle.copy(color = foreground.copy(alpha = textAlpha)), maxLines = 1)
         }
     }) { children, constraints ->
         val width = (constraints.maxWidth - (cancelSlot + gap) * state.widthProgress).roundToInt().coerceAtLeast(1)
