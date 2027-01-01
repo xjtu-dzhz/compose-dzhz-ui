@@ -71,7 +71,7 @@ import kotlin.math.sin
  * 
  *
  * @param error 非空时整块晃一下，原因写在下面；这是唯一会变红的时候
- * @param maxCount 大于 0 时最多输入这么多字，右边写字数
+ * @param maxCount 大于 0 时最多输入这么多字，右边写字数。拼音选字以前可以超出，[onValueChange] 收到的始终不超
  * @param password 默认遮住，右边有眼睛
  */
 @Composable
@@ -120,7 +120,19 @@ fun TextField(
         val t = shake.value
         if (t < 1f) translationX = 6.dp.toPx() * exp(-3.2f * t) * sin(t * 6f * PI.toFloat())
     }
-    val change: (String) -> Unit = { onValueChange(if (maxCount > 0) it.take(maxCount) else it) }
+    // 光标和正在组的字留在这里；外面的值还是上次报出去的，就接着显示手上这份，它可能正组着字、比上限长
+    var typed by remember { mutableStateOf(TextFieldValue(value)) }
+    val current = if (typed.text.capped(maxCount) == value) typed else typed.copy(text = value)
+    val told = remember(value) { arrayOf(value) }
+    val change: (TextFieldValue) -> Unit = { next ->
+        val text = next.text.capped(maxCount)
+        // 拼音还没选字时不截，截了输入法就接不上；选完字再截
+        typed = if (next.composition == null) next.copy(text = text) else next
+        if (text != told[0]) {
+            told[0] = text
+            onValueChange(text)
+        }
+    }
     val tail: (@Composable () -> Unit)? = trailingIcon ?: when {
         password -> ({ FieldEye(visible, enabled) { visible = !visible } })
         singleLine && enabled && !readOnly -> ({ ClearKey(focused && value.isNotEmpty(), { vanish.run { onValueChange("") }; focus.requestFocus() }) })
@@ -128,7 +140,7 @@ fun TextField(
     }
     Column(modifier.semantics { if (error != null) error(error) }) {
         BasicTextField(
-            value = value, onValueChange = change, modifier = shell.fillMaxWidth().focusRequester(focus),
+            value = current, onValueChange = change, modifier = shell.fillMaxWidth().focusRequester(focus),
             enabled = enabled, readOnly = readOnly, textStyle = resolveFieldTextStyle(textStyle, enabled),
             // 密码键盘不联想、不记词
             keyboardOptions = if (password && keyboardOptions.keyboardType == KeyboardType.Unspecified) keyboardOptions.copy(keyboardType = KeyboardType.Password) else keyboardOptions,
@@ -199,6 +211,13 @@ fun TextField(
             )
         },
     )
+}
+
+/** 最多留 [max] 个字，不把一个表情截成半个；0 是不限。 */
+private fun String.capped(max: Int): String = when {
+    max <= 0 || length <= max -> this
+    this[max - 1].isHighSurrogate() -> take(max - 1)
+    else -> take(max)
 }
 
 private val FieldMargin = DpSize(18.dp, 16.dp)

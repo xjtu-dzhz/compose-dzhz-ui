@@ -37,7 +37,7 @@ To control the cursor or the selection, pass a `TextFieldValue` as `value`. Ever
 
 ## Errors, counter and passwords
 
-When `error` is set, the field shakes and shows the reason below. `maxCount` above 0 limits the length and shows the count. `password = true` hides the text and adds an eye button.
+When `error` is set, the field shakes and shows the reason below. `maxCount` above 0 limits the length and shows the count. Text still being composed by an input method may run past the limit and is cut once committed; `onValueChange` never receives more than the limit. `password = true` hides the text and adds an eye button.
 
 ## Parameters
 

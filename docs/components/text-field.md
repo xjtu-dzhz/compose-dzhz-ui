@@ -37,7 +37,7 @@ TextField(
 
 ## 出错提示、字数和密码
 
-`error` 非空时整块晃一下，原因写在下面。`maxCount` 大于 0 时限制字数，右边写已输入多少。`password = true` 默认遮住，右边有眼睛。
+`error` 非空时整块晃一下，原因写在下面。`maxCount` 大于 0 时限制字数，右边写已输入多少；拼音选字以前可以超出，选完再截，`onValueChange` 收到的始终不超。`password = true` 默认遮住，右边有眼睛。
 
 ## 参数
 
