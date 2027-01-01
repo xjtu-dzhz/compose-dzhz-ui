@@ -1,5 +1,6 @@
 import { ConfigurationConstant, UIAbility } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
+import { deviceInfo } from '@kit.BasicServicesKit'
 import native from 'libentry.so'
 
 export default class EntryAbility extends UIAbility {
@@ -25,6 +26,11 @@ export default class EntryAbility extends UIAbility {
       await main.setWindowLayoutFullScreen(true)
     } catch (e) {
       console.warn(`setWindowLayoutFullScreen: ${e}`)
+    }
+    try {
+      native.enableDriverCache(this.context.cacheDir, deviceInfo.osFullName)
+    } catch (e) {
+      console.warn('Driver cache unavailable')
     }
     try {
       await stage.loadContent('pages/Index')
