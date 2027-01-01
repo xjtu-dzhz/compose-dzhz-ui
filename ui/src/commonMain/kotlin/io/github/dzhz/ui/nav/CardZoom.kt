@@ -103,6 +103,8 @@ class CardMotion(start: Rect) {
     private var sideH = 0f
     private var spanW = 0f
 
+    private var landing: PageLanding? = null
+
     enum class Mode { Open, Pop, Held }
 
     /** 页面、卡面和后退深度共用一份帧几何。弹簧只在 [advance] 里变化，由调用方通知重绘。 */
@@ -142,9 +144,9 @@ class CardMotion(start: Rect) {
 
     /** 已经停在目标上了。 */
     val settled: Boolean
-        get() = abs(cx - target.center.x) < 0.5f && abs(cy - target.center.y) < 0.5f &&
+        get() = landing?.finished ?: (abs(cx - target.center.x) < 0.5f && abs(cy - target.center.y) < 0.5f &&
             abs(w - target.width) < 0.5f && abs(h - target.height) < 0.5f &&
-            abs(vx) + abs(vy) + abs(vw) + abs(vh) < 20f
+            abs(vx) + abs(vy) + abs(vw) + abs(vh) < 20f)
 
     /**
      * 走到 [nowNanos]。[to] 是此刻的目标，[next] 是这一帧的走法；走法一换（打开改返回、松手）就重新记这一程的起点，
@@ -152,7 +154,13 @@ class CardMotion(start: Rect) {
      */
     fun advance(nowNanos: Long, to: Rect, next: Mode) = advance(nowNanos, to, next, SystemMotion.scale)
 
-    internal fun advance(nowNanos: Long, to: Rect, next: Mode, scale: Float) {
+    internal fun advance(nowNanos: Long, to: Rect, next: Mode, scale: Float, alignPage: Boolean = false) {
+        if (!alignPage || next != Mode.Open || target != to || scale <= 0f) landing = null
+        if (next == Mode.Open && mode == Mode.Open && to != target) {
+            // 分屏等场景里目标会移动到当前位置的另一侧，按新方向判断过冲。
+            sideW = sign(w - to.width)
+            sideH = sign(h - to.height)
+        }
         if (scale <= 0f) {
             // 即使是首帧或中途反向，也不用积分几百个子步去近似停稳。
             cx = to.center.x
@@ -176,8 +184,7 @@ class CardMotion(start: Rect) {
             if (!first && lift > 0f) {
                 // 换向时把弧线的位移和切线速度都并回弹簧。已经在空中的卡片不再起第二道弧，
                 // 否则横向很远、纵向很近时，新弧线会把很小的纵向位移放大成跳变。
-                val along = 1f - (cy - target.center.y) / spanY
-                if (along in 0f..1f) vy += 4f * lift * (1f - 2f * along) * vy / spanY
+                vy = projectedVelocityY(target)
                 cy = frameRect.center.y
             }
             val startArc = first || mode == Mode.Held && next == Mode.Pop
@@ -237,6 +244,13 @@ class CardMotion(start: Rect) {
                 launchTime += step
                 step * rate
             } else step
+            // 按积分子步接手，避免低刷新率的一整帧跨过收尾区间。
+            if (alignPage && mode == Mode.Open && launchTime >= LAUNCH_SECONDS &&
+                (landing != null || abs(w - to.width) <= to.width * 0.02f && abs(h - to.height) <= to.height * 0.02f)
+            ) {
+                landOnPage(to, dt + left)
+                return
+            }
             vx += (-spec.x * spec.x * (cx - to.center.x) - 2f * spec.dx * spec.x * vx) * dt
             vy += (-spec.y * spec.y * (cy - to.center.y) - 2f * spec.dy * spec.y * vy) * dt
             vw += (-spec.w * spec.w * (w - to.width) - 2f * spec.ds * spec.w * vw) * dt
@@ -252,6 +266,68 @@ class CardMotion(start: Rect) {
             if ((h - to.height) * sideH < 0f) { h = to.height; vh = 0f }
         }
         frameRect = projectedRect
+    }
+
+    private fun projectedVelocityY(to: Rect): Float {
+        if (lift == 0f) return vy
+        val along = 1f - (cy - to.center.y) / spanY
+        return if (along in 0f..1f) vy + 4f * lift * (1f - 2f * along) * vy / spanY else vy
+    }
+
+    private fun landOnPage(to: Rect, dt: Float) {
+        val end = landing ?: PageLanding(projectedRect, to, vx, projectedVelocityY(to), vw, vh).also {
+            lift = 0f
+            landing = it
+        }
+        end.advance(dt)
+        frameRect = end.rect
+        // 中途返回或由手势接管时，弹簧从这一帧的位置和速度继续。
+        cx = frameRect.center.x
+        cy = frameRect.center.y
+        w = frameRect.width
+        h = frameRect.height
+        vx = (end.left.speed + end.right.speed) / 2f
+        vy = (end.top.speed + end.bottom.speed) / 2f
+        vw = end.right.speed - end.left.speed
+        vh = end.bottom.speed - end.top.speed
+    }
+
+    // 原先尺寸先撞到全屏，中心还在走，页面上的字会越过终点再折返。四条边改用同一个
+    // 三次 Hermite 区间，从当前的位置和切线出发，在同一时刻精确到达目标，末速度为零。
+    private class PageLanding(from: Rect, to: Rect, vx: Float, vy: Float, vw: Float, vh: Float) {
+        val left = Edge(from.left, to.left, vx - vw / 2f)
+        val top = Edge(from.top, to.top, vy - vh / 2f)
+        val right = Edge(from.right, to.right, vx + vw / 2f)
+        val bottom = Edge(from.bottom, to.bottom, vy + vh / 2f)
+        private val duration = minOf(0.08f, left.limit, top.limit, right.limit, bottom.limit)
+        private var time = 0f
+        val finished get() = time >= duration
+        val rect get() = Rect(left.position, top.position, right.position, bottom.position)
+
+        fun advance(dt: Float) {
+            if (finished) return
+            time = minOf(time + dt, duration)
+            val t = time / duration
+            left.advance(t, duration)
+            top.advance(t, duration)
+            right.advance(t, duration)
+            bottom.advance(t, duration)
+        }
+
+        // 末切线为零时，起始斜率不超过平均斜率的三倍，就不会越过目标或倒走。
+        class Edge(from: Float, private val to: Float, velocity: Float) {
+            private val gap = from - to
+            private val initial = if (velocity * gap < 0f) velocity else 0f
+            val limit = if (initial == 0f) Float.MAX_VALUE else -3f * gap / initial
+            var position = from
+            var speed = initial
+
+            fun advance(t: Float, duration: Float) {
+                val u = 1f - t
+                position = to + u * u * ((1f + 2f * t) * gap + t * duration * initial)
+                speed = u * ((1f - 3f * t) * initial - 6f * t * gap / duration)
+            }
+        }
     }
 
     private fun launchRate(time: Float) = 0.46f + 0.54f * smooth(time / LAUNCH_SECONDS)

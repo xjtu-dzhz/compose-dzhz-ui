@@ -4,9 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.board.BoardGroup
 import io.github.dzhz.ui.board.BoardLayout
 import io.github.dzhz.ui.board.BoardLook
@@ -35,7 +41,7 @@ class BoardExpandTest {
 
     @AfterTest fun reset() = ExpandOrigins.clear()
 
-    private fun board(w: Float, h: Float, test: InputScene.() -> Unit) {
+    private fun board(w: Float, h: Float, detail: (@Composable () -> Unit)? = null, test: InputScene.() -> Unit) {
         val page = TestPage.Library
         val tile = BoardTile("tile", page.id, 0f, 0f, w, h)
         val layout = BoardLayout(listOf(BoardGroup("main", tiles = listOf(tile))))
@@ -51,10 +57,44 @@ class BoardExpandTest {
                         overlay = { _, _, _, _ -> Box(Modifier.fillMaxSize().background(Color.Red)) })
                 }
                 page<TestPage.Library>(expand(TestPage.Library::class)) {
-                    Box(Modifier.fillMaxSize().background(Color.Green).clickable { detailClicks++ })
+                    if (detail != null) detail()
+                    else Box(Modifier.fillMaxSize().background(Color.Green).clickable { detailClicks++ })
                 }
             }
         }) { advance(900); test() }
+    }
+
+    @Test fun titleApproachesItsFinalBaselineInFractionalPixels() = board(2f, 2f, detail = {
+        Box(Modifier.fillMaxSize().background(Color.White)) {
+            BasicText("Book", Modifier.padding(start = 24.dp, top = 40.dp), style = TextStyle(color = Color.Black, fontSize = 22.sp))
+        }
+    }) {
+        // 读实际字形的墨色重心。只看窗口坐标会漏掉 Skia 独立取整每行字的情况。
+        fun baseline(pixels: ByteArray): Float {
+            var mass = 0L
+            var moment = 0L
+            for (y in 24..96) for (x in 12..180) {
+                val ink = 255 - (pixels[(y * 400 + x) * 4].toInt() and 255)
+                mass += ink
+                moment += ink * y
+            }
+            assertTrue(mass > 0)
+            return moment.toFloat() / mass
+        }
+        val source = Offset(100f, 90f)
+        touchDown(source)
+        advance(96)
+        touchUp(source)
+        val trace = mutableListOf<Float>()
+        repeat(36) {
+            val pixels = framePixels()
+            val page = ExpandOrigins.contentTransition.value
+            if (page != null && page.window.height >= 784f) trace += baseline(pixels)
+        }
+        val rest = baseline(framePixels())
+        assertTrue(trace.any { it - rest in 0.02f..0.9f }, "没有亚像素位移 $trace → $rest")
+        assertTrue(trace.zipWithNext().all { (a, b) -> b <= a + 0.01f }, "基线折返 $trace")
+        assertEquals(rest, trace.last())
     }
 
     private fun InputScene.tileHeight(): Int {
