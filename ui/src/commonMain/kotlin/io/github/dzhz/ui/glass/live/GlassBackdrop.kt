@@ -71,8 +71,7 @@ class GlassBackdrop internal constructor(
     private val drawSource: ContentDrawScope.() -> Unit,
 ) {
     // 主内容默认不离屏（Auto）：正文直接全分辨率画上屏。
-    // 当同一份源有 >= 2 个玻璃消费者时，自动通过 0.5x 的离屏 snapshotLayer 共享单次栅格化结果，
-    // 避免整页 DisplayList 在 RenderThread 上被各处玻璃重复重放 N 遍。
+    // 只有显式标记的静态根源才共享 0.5x 离屏快照，消费方数量本身不改变采样分辨率。
     // 顶栏表面 / 菜单层等小区域或隔离层可置 isolate = true，直接 1.0x 单次离屏共享。
     private var isolate = false
     /** 即使只有 1 个消费者也走 0.5x 离屏共享快照（用于包住整个导航树或静态壁纸的根采样源）。 */
@@ -177,14 +176,20 @@ class GlassBackdrop internal constructor(
      * [target] 在采样源里面时这一层不画：源里录着它自己，画下去就是无限递归，整个进程直接没了。
      */
     fun draw(scope: DrawScope, target: LayoutCoordinates) {
+        sample(target, scope, null)
+    }
+
+    internal fun sample(target: LayoutCoordinates, scope: DrawScope?, commands: BackdropSample?) {
         // 铺满当前裁剪区：补丁按自身位置平移画布，按 scope 尺寸画的矩形盖不到右端的附件
-        if (base.alpha > 0f) scope.fillClip(base)
+        if (base.alpha > 0f) {
+            if (commands != null) commands.append(color = base) else checkNotNull(scope).fillClip(base)
+        }
         if (!substitutes.needsShell) {
             val bodies = substitutes.bodies
-            for (i in bodies.indices) bodies[i].draw(scope, target)
+            for (i in bodies.indices) bodies[i].sample(target, scope, commands)
             return
         }
-        parent?.draw(scope, target)
+        parent?.sample(target, scope, commands)
         val source = coordinates ?: return
         if (!recorded || !source.isAttached || !target.isAttached || source.encloses(target)) return
         // 同窗口沿用 RenderNode 依赖更新; 仅跨窗口懒开启 PreDraw 监听, 避免平时持续空转。
@@ -192,6 +197,7 @@ class GlassBackdrop internal constructor(
             crossWindowReader = true
             preDrawEnabler?.invoke()
             redrawSignal.value
+            commands?.invalidate()
         }
         val width = source.size.width.toFloat()
         val height = source.size.height.toFloat()
@@ -214,7 +220,8 @@ class GlassBackdrop internal constructor(
         sourceToTarget[1, 1] = yAxis.y
         sourceToTarget[3, 0] = origin.x
         sourceToTarget[3, 1] = origin.y
-        scope.withTransform({ transform(sourceToTarget) }) { drawLayer(drawTargetLayer) }
+        if (commands != null) commands.append(layer = drawTargetLayer, transform = sourceToTarget)
+        else checkNotNull(scope).withTransform({ transform(sourceToTarget) }) { drawLayer(drawTargetLayer) }
     }
 
     /** 仅在几何/密度变化时在源节点绘制后录制一次 0.5x 快照引用指令；内容滚动由 HWUI RenderNode 依赖自动单次更新。 */
@@ -274,6 +281,55 @@ class GlassBackdrop internal constructor(
         invalidate()
     }
 
+}
+
+/**
+ * 同一目标的几个玻璃补丁共用本帧的图层顺序、补底和坐标变换。
+ * 缓存的是绘制指令里的图层引用，背景更新仍由子层传播。每次绘制都重新检查源和几何。
+ */
+internal class BackdropSample {
+    private class Command {
+        var color = Color.Transparent
+        var layer: GraphicsLayer? = null
+        val matrix = Matrix()
+    }
+
+    private val commands = mutableListOf<Command>()
+    private var count = 0
+    var revision = 0L
+        private set
+
+    fun update(backdrop: GlassBackdrop, target: LayoutCoordinates) {
+        count = 0
+        backdrop.sample(target, null, this)
+        if (count < commands.size) {
+            commands.subList(count, commands.size).clear()
+            invalidate()
+        }
+    }
+
+    internal fun invalidate() { revision++ }
+
+    internal fun append(color: Color = Color.Transparent, layer: GraphicsLayer? = null, transform: Matrix? = null) {
+        if (count == commands.size) commands.add(Command())
+        val command = commands[count++]
+        if (command.layer === layer && command.color == color &&
+            (transform == null || transform.values.contentEquals(command.matrix.values))
+        ) return
+        command.color = color
+        command.layer = layer
+        transform?.values?.copyInto(command.matrix.values)
+        invalidate()
+    }
+
+    fun draw(scope: DrawScope) {
+        for (i in commands.indices) {
+            val command = commands[i]
+            val layer = command.layer
+            if (layer == null) scope.fillClip(command.color)
+            else scope.withTransform({ transform(command.matrix) }) { drawLayer(layer) }
+        }
+    }
 }
 
 private data class BackdropElement(val backdrop: GlassBackdrop) : ModifierNodeElement<BackdropNode>() {

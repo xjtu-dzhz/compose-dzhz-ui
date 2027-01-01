@@ -15,13 +15,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import io.github.dzhz.ui.glass.base.RuntimeShader
 import io.github.dzhz.ui.glass.base.RuntimeShaderEffect
+import io.github.dzhz.ui.glass.base.SharedRuntimeShaders
 import kotlin.math.ceil
 
 private const val BlurOffsetPx = 2f
@@ -34,7 +37,7 @@ fun Modifier.drawGlassGradientBackdrop(
     fadeHeightPx: Float,
     referenceBlurRadiusPx: Float,
 ): Modifier {
-    // passes[1] 本身已是离屏结果，外层只需裁剪，不再多开一层冗余的 Offscreen FBO。
+    // 最后一遍本身已是离屏结果，外层只需裁剪，不再多开一层冗余的 Offscreen FBO。
     return graphicsLayer {
         shape = RectangleShape
         clip = true
@@ -86,8 +89,11 @@ private class GradientBackdropNode(
 
     override fun configureEffects(scope: GlassBackdropEffectScope) {
         val density = scope.recordingDensity
-        val current = renderer?.takeIf { rendererDensity == density }
-            ?: GlassGradientRenderer(fadeHeightPx, referenceBlurRadiusPx, density, passes).also {
+        // 桌面和网页可能在节点仍挂载时切换渲染后端。普通模糊只录制第一层。
+        val accelerated = glassEffectsSupported
+        val current = renderer?.takeIf { rendererDensity == density && it.accelerated == accelerated }
+            ?: GlassGradientRenderer(fadeHeightPx, referenceBlurRadiusPx, density,
+                if (accelerated) passes else passes.take(1)).also {
                 renderer = it
                 rendererDensity = density
             }
@@ -95,8 +101,8 @@ private class GradientBackdropNode(
         current.height = scope.size.height
     }
 
-    override fun drawSource(scope: DrawScope, source: DrawScope.() -> Unit) {
-        checkNotNull(renderer).draw(scope, source)
+    override fun drawSource(scope: DrawScope, paddedSize: IntSize, target: LayoutCoordinates) {
+        checkNotNull(renderer).draw(scope, paddedSize, backdrop, target)
     }
 }
 
@@ -112,18 +118,19 @@ private class GlassGradientRenderer(
     private val passes: List<GraphicsLayer>,
 ) {
     // 将宿主的参考半径换算为 COUI 核: 原权重 sigma=radius/3, 采样间距为 2px。
-    private val kernelRadius = ceil(
-        (referenceBlurRadiusPx * SigmaScale + 0.5f) * 3f / BlurOffsetPx,
-    ).toInt()
+    private val kernelRadius = gradientKernelRadius(referenceBlurRadiusPx)
     // 两遍共用一份程序，每次建 effect 前重设全部 uniform（见 GlassShaderCache）
-    private val shader by lazy { GlassShaderCache.get(gradientGaussianShader(kernelRadius)) }
+    private val shader by lazy { gradientGaussianProgram(kernelRadius) }
 
     /** 中间图相对原尺寸的比例：低版本整块 BlurEffect 不降。 */
-    private val resolution = if (glassEffectsSupported) 0.5f else 1f
+    val accelerated = passes.size == 2
+    private val resolution = if (accelerated) 0.5f else 1f
     private var lastSize = IntSize.Zero
     private var lastHeight = Float.NaN
     private var recordedSize = IntSize.Zero
     private var recordedLayoutDirection: LayoutDirection? = null
+    private val sample = BackdropSample()
+    private var recordedRevision = -1L
 
     var height: Float = 0f
 
@@ -134,41 +141,43 @@ private class GlassGradientRenderer(
         passes.forEach { it.compositingStrategy = CompositingStrategy.Offscreen }
     }
 
-    fun draw(scope: DrawScope, drawBackdrop: DrawScope.() -> Unit) {
-        if (scope.size.width <= 0f || scope.size.height <= 0f) return
+    fun draw(scope: DrawScope, inputSize: IntSize, backdrop: GlassBackdrop, target: LayoutCoordinates) {
         val paddedSize = IntSize(
-            ceil(scope.size.width * resolution).toInt(),
-            ceil(scope.size.height * resolution).toInt(),
+            ceil(inputSize.width * resolution).toInt(),
+            ceil(inputSize.height * resolution).toInt(),
         )
         updateEffects(paddedSize)
         passes.forEach { it.clipTo(paddedSize) }
-        // 新 Canvas 不继承 GlassBackdrop 的 padding 平移; 独立 Density 避免 DrawScope 循环代理。
-        trace("compose-dzhz-ui:draw:topBarBlur") {
-            passes[0].record(density, scope.layoutDirection, paddedSize) {
-                scale(resolution, resolution, Offset.Zero) {
-                    translate(padding, padding) { drawBackdrop() }
+        val geometryChanged = recordedSize != paddedSize || recordedLayoutDirection != scope.layoutDirection
+        sample.update(backdrop, target)
+        if (geometryChanged || recordedRevision != sample.revision) {
+            trace("compose-dzhz-ui:draw:topBarBlur") {
+                passes[0].record(density, scope.layoutDirection, paddedSize) {
+                    scale(resolution, resolution, Offset.Zero) {
+                        translate(padding, padding) { sample.draw(this) }
+                    }
                 }
             }
+            recordedRevision = sample.revision
         }
         // 独立图层落实两次栅格化, 不让第二遍在 Shader 内嵌套执行第一遍卷积。
         // 第二遍指令只引用第一遍; 子层更新仍会传播, 不需要因背景滚动而重录。
-        if (recordedSize != paddedSize || recordedLayoutDirection != scope.layoutDirection) {
+        if (accelerated && geometryChanged) {
             val horizontal = passes[0]
             passes[1].record(density, scope.layoutDirection, paddedSize) { drawLayer(horizontal) }
-            recordedSize = paddedSize
-            recordedLayoutDirection = scope.layoutDirection
         }
+        recordedSize = paddedSize
+        recordedLayoutDirection = scope.layoutDirection
         scope.translate(-padding, -padding) {
-            scale(1f / resolution, 1f / resolution, Offset.Zero) { drawLayer(passes[1]) }
+            scale(1f / resolution, 1f / resolution, Offset.Zero) { drawLayer(passes.last()) }
         }
     }
 
     private fun updateEffects(size: IntSize) {
         if (lastSize == size && lastHeight == height) return
-        if (!glassEffectsSupported) {
+        if (!accelerated) {
             // 低版本：整块均匀模糊，没有渐隐。
             passes[0].renderEffect = BlurEffect(referenceBlurRadiusPx, referenceBlurRadiusPx, TileMode.Decal)
-            passes[1].renderEffect = null
             lastSize = size
             lastHeight = height
             return
@@ -177,6 +186,7 @@ private class GlassGradientRenderer(
         // 中间图坐标 = 原尺寸 × resolution；采样间距仍对应原尺寸的 BlurOffsetPx
         val offset = BlurOffsetPx * resolution
         repeat(2) { index ->
+            shader.setFloatUniform("in_blurRadius", kernelRadius.toFloat())
             shader.setFloatUniform("in_blurOffset", if (index == 0) offset else 0f, if (index == 1) offset else 0f)
             shader.setFloatUniform("in_fadeOut", if (index == 1) 1f else 0f)
             shader.setFloatUniform("inputSize", size.width.toFloat(), size.height.toFloat())
@@ -190,10 +200,37 @@ private class GlassGradientRenderer(
     }
 }
 
+// AGSL 的循环上界必须是编译期常量。每四个半径共用一份程序，最多多展开一组双线性采样。
+// 常用核在 UI 线程按需创建；外部传入的超大半径沿用原来的精确上界，不永久留在进程缓存。
+private val gradientPrograms = arrayOfNulls<RuntimeShader>(16)
+
+private fun gradientKernelRadius(referenceRadius: Float) =
+    ceil((referenceRadius * SigmaScale + 0.5f) * 3f / BlurOffsetPx).toInt()
+
+private fun gradientSlot(radius: Int) = (radius.coerceAtLeast(1) - 1) / 4
+
+// 只考虑两种系统顶栏的默认值。固定栏按当前密度换算，折叠栏使用固定像素。
+internal fun topBarGradientSources(density: Float): List<String> =
+    listOf(GlassTopAppBarDefaults.referenceBlurRadius.value * density, GlassCollapsingAppBarDefaults.referenceBlurRadiusPx)
+        .map { gradientSlot(gradientKernelRadius(it)) }
+        .distinct()
+        .filter { it in gradientPrograms.indices && gradientPrograms[it] == null }
+        .map { gradientGaussianShader((it + 1) * 4) }
+
+internal fun gradientGaussianProgram(kernelRadius: Int): RuntimeShader {
+    val slot = gradientSlot(kernelRadius)
+    if (slot >= gradientPrograms.size) return RuntimeShader(gradientGaussianShader(kernelRadius))
+    return gradientPrograms[slot] ?: gradientGaussianShader((slot + 1) * 4).let { source ->
+        SharedRuntimeShaders.obtainRuntimeShader(source, source)
+    }.also {
+        gradientPrograms[slot] = it
+    }
+}
+
 // libhwui.so: OplusGradientGaussianBlurEffect::make_blur_effect, 保留整数半径、权重和剩余中心权重。
 // shortcut: 噪声种子固定, 不复刻原厂逐次随机的时间变化; 需要动态噪声时再接入渲染时钟。
-private fun gradientGaussianShader(kernelRadius: Int): String = """
-    const int in_blurRadius = $kernelRadius;
+private fun gradientGaussianShader(maxRadius: Int): String = """
+    uniform float in_blurRadius;
     uniform shader child;
     uniform float2 inputSize;
     uniform float gradientTop;
@@ -218,7 +255,7 @@ private fun gradientGaussianShader(kernelRadius: Int): String = """
         // 全程是真的变半径模糊；清晰页面只在半径不足两像素时才换上来——
         // 提前把清晰层和模糊层叠在一起，字会带着一圈晕。
         float ratio = 1.0 - position;
-        float radiusF = float(in_blurRadius) * ratio * ratio;
+        float radiusF = in_blurRadius * ratio * ratio;
         float keep = in_fadeOut > 0.5 ? smoothstep(0.4, 3.2, radiusF) : 1.0;
         if (radiusF <= 0.5) return half4(c * keep);
         // 卷积结果恢复中心 alpha 后恒为零; 保留清晰端直通, 不截断低但非零的覆盖率。
@@ -233,15 +270,16 @@ private fun gradientGaussianShader(kernelRadius: Int): String = """
         float w1 = exp(-1.0 / twoSigma2);
         float ratioStep = exp(-3.0 / twoSigma2);
         float ratioGrowth = exp(-2.0 / twoSigma2);
-        for (int i = 1; i <= in_blurRadius; i += 2) {
-            if (float(i) > radiusF + 1.0) break;
+        float lastTap = min(in_blurRadius, radiusF + 1.0);
+        for (int i = 1; i <= $maxRadius; i += 2) {
+            if (float(i) > lastTap) break;
             float w2 = w1 * ratioStep;
             ratioStep *= ratioGrowth;
             // 最后一项可能没有配对。只在分支里算权重和位置，共用后面的两次采样，
             // 以免循环展开时为单项和双项各生成一份采样代码。
             float wPair = w1;
             float tap = float(i);
-            if (i + 1 <= in_blurRadius && float(i + 1) <= radiusF + 1.0) {
+            if (float(i + 1) <= lastTap) {
                 wPair += w2;
                 tap += w2 / max(wPair, 1e-6);
             }

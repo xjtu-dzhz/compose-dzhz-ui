@@ -186,14 +186,19 @@ fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @C
             .excludeFromPageText(covered),
     ) {
         CompositionLocalProvider(LocalPageVisible provides visible) { RecedePage({ Recede.ofRoot(scope.relativeDepth) }) { content() } }
-        // 由此刻的深度现算：页面落定时深度必为 0，不会残留
-        Box(
-            Modifier.fillMaxSize().drawBehind {
-                val dim = Recede.dim(Recede.ofRoot(scope.relativeDepth))
-                if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
-            },
-        )
+        RootPageShade { Recede.ofRoot(scope.relativeDepth) }
     }
+}
+
+/** 压暗仍按当帧深度画。把绘制失效限制在遮罩本身，避免每帧连同下面的主页一起重录。 */
+@Composable
+internal fun RootPageShade(depth: () -> Float) {
+    Box(
+        Modifier.fillMaxSize().graphicsLayer().drawBehind {
+            val dim = Recede.dim(depth())
+            if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
+        },
+    )
 }
 
 /** 从卡片长大的页，飞在半空的那一块画在这里。盖在所有页面上面。 */

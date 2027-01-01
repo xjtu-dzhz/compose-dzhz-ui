@@ -26,12 +26,23 @@ import androidx.compose.ui.reportLtpoAnimationFrameRate
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.window.SystemBarProperties
 import androidx.compose.ui.window.setWindowSystemBarProperties
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.dzhz.ui.glass.base.BoardPreparation
+import io.github.dzhz.ui.glass.base.LocalBoardPreparation
+import io.github.dzhz.ui.glass.base.idlePrograms
+import io.github.dzhz.ui.glass.base.prepareGlassPrograms
+import io.github.dzhz.ui.nav.ExpandOrigins
+import kotlinx.coroutines.flow.collectLatest
 import io.github.dzhz.ui.adaptive.LocalWindowCreasePx
 import io.github.dzhz.ui.background.clearWallpaperCaches
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.LocalPlatformInputProfile
 import io.github.dzhz.ui.motion.LocalAnimationFrameRate
+import io.github.dzhz.ui.motion.LocalTransitionFrameRate
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.overlay.LocalOverlayPrivacy
 import io.github.dzhz.ui.theme.LocalSystemSeed
@@ -121,7 +132,10 @@ private var memoryPressure by mutableStateOf(false)
 fun setOhosLowMemory(low: Boolean) {
     skiaLowMemory = low
     memoryPressure = low
-    if (low) clearWallpaperCaches()
+    if (low) {
+        idlePrograms.clear()
+        clearWallpaperCaches()
+    }
 }
 
 /** 复用 CPF 的 DisplaySync 和帧率仲裁，不额外启动 VSync。 */
@@ -129,6 +143,13 @@ fun setOhosLowMemory(low: Boolean) {
 private val animationFrameRate: (Any, Int) -> Unit = { token, fps ->
     if (fps == 0) clearLtpoAnimationFrameRate(token)
     else reportLtpoAnimationFrameRate(token, fps, LtpoAnimationRateType.Fallback, isInfinite = true)
+}
+
+// 有限动画请求交给 CPF 汇总。系统依旧决定实际刷新率，当前面板档位不代表支持的最高档位。
+@OptIn(ExperimentalTencentComposeUiApi::class)
+private val transitionRate: (Any, Int) -> Unit = { token, fps ->
+    if (fps == 0) clearLtpoAnimationFrameRate(token)
+    else reportLtpoAnimationFrameRate(token, fps, LtpoAnimationRateType.Normalized, isInfinite = false)
 }
 
 /** 每个主窗口在 DzhzTheme 外包一层。windowId 来自 ArkTS 的 getWindowProperties().id。 */
@@ -189,6 +210,20 @@ fun ProvideOhosWindow(
             keepScreenOn = { OH_WindowManager_SetWindowKeepScreenOn(windowId, it) == 0 },
         )
     }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val density = LocalDensity.current.density
+    val preparation = remember<BoardPreparation>(window, lifecycle, privacy, density, refreshRate) {
+        { idle ->
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val ready = {
+                    !memoryPressure && privacy.canShowWindow && ExpandOrigins.contentTransition.value == null && idle()
+                }
+                idlePrograms.withOwner {
+                    snapshotFlow(ready).collectLatest { if (it) prepareGlassPrograms(density, refreshRate, ready) }
+                }
+            }
+        }
+    }
     LifecycleStartEffect(window, privacy) {
         privacy.sync()
         window.setVisible(true)
@@ -198,6 +233,7 @@ fun ProvideOhosWindow(
     if (!privacy.canShowWindow) return
     CompositionLocalProvider(
         LocalMemoryPressure provides memoryPressure,
+        LocalBoardPreparation provides preparation,
         LocalSkikoWindow provides window,
         LocalOhosWindowId provides windowId,
         LocalPrivacyRequests provides privacy,
@@ -207,6 +243,7 @@ fun ProvideOhosWindow(
         LocalPlatformInputProfile provides if (environment.pointer) InputProfile.Pointer else InputProfile.Touch,
         LocalSystemFontWeightScale provides environment.fontWeightScale,
         LocalAnimationFrameRate provides animationFrameRate,
+        LocalTransitionFrameRate provides transitionRate,
         LocalDisplayRefreshRate provides (refreshRate.takeIf { it.isFinite() && it > 0f } ?: 60f),
         LocalDisplayShortSideDp provides (displayShortSideDp.takeIf { it.isFinite() && it > 0f } ?: 412f),
         LocalTouchExploration provides touchExploration,

@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,8 +111,11 @@ internal class TileFaceInput(
     val iconColor: Color,
 )
 
-private val FIGURE_SIZES = listOf(19)
-private val SCENE_FIGURE_SIZES = listOf(19, 17, 15, 14)
+// 宽卡数字先按常规字号试排，主题卡不够宽时才用小号。只复用样式，宽度仍按当前字体和屏幕测量。
+private object WideFigures {
+    val regular = Editorial.figure.copy(fontSize = 19.sp, lineHeight = 23.sp)
+    val smaller by lazy { listOf(17, 15, 14).map { regular.copy(fontSize = it.sp) } }
+}
 
 /** 按形态分派到各档排版。[face] 是淡入淡出里这一层自己的卡面，[w] 是落定的格宽。 */
 @Composable
@@ -164,9 +168,12 @@ private fun TileFaceInput.WideFace(face: CardFace) {
         val fit = if (figure) {
             val measurer = rememberTextMeasurer()
             val widthLimit = with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
-            (if (face.scene != null) SCENE_FIGURE_SIZES else FIGURE_SIZES).firstOrNull { size ->
-                val style = Editorial.figure.copy(fontSize = size.sp, lineHeight = 23.sp)
-                measurer.measure(AnnotatedString(statText), style, maxLines = 1).size.width <= widthLimit
+            val text = AnnotatedString(statText)
+            fun fits(style: TextStyle) = measurer.measure(text, style, maxLines = 1).size.width <= widthLimit
+            when {
+                fits(WideFigures.regular) -> WideFigures.regular
+                face.scene != null -> WideFigures.smaller.firstOrNull { fits(it) }
+                else -> null
             }
         } else null
         val useFigure = fit != null
@@ -195,11 +202,7 @@ private fun TileFaceInput.WideFace(face: CardFace) {
             }
             Text(
                 statText,
-                style = if (fit != null) {
-                    Editorial.figure.copy(fontSize = fit.sp, lineHeight = 23.sp)
-                } else {
-                    DzhzTheme.type.small.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
-                },
+                style = fit ?: DzhzTheme.type.small.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
                 color = statColor,
                 modifier = Modifier.cardTextBacking(statColor),
                 maxLines = if (useFigure) 1 else sentenceLines,
@@ -439,7 +442,9 @@ private fun TileLines(
         fontScale = LocalDensity.current.fontScale,
     )
     FitRows(rowHeight, modifier) {
-        lines.take(MAX_TILE_LINE_ROWS).forEach { line -> TileLineRow(line, rowHeight, ink, muted, onLine, compact, brief) }
+        for (i in 0 until minOf(lines.size, MAX_TILE_LINE_ROWS)) {
+            TileLineRow(lines[i], rowHeight, ink, muted, onLine, compact, brief)
+        }
     }
 }
 
@@ -526,7 +531,7 @@ private fun FitRows(rowHeight: Dp, modifier: Modifier = Modifier, content: @Comp
         val fit = if (constraints.hasBoundedHeight && h > 0) constraints.maxHeight / h else measurables.size
         val count = minOf(fit, measurables.size)
         val row = Constraints.fixed(constraints.maxWidth, h)
-        val placeables = measurables.take(count).map { it.measure(row) }
+        val placeables = Array(count) { i -> measurables[i].measure(row) }
         layout(constraints.maxWidth, (count * h).coerceIn(constraints.minHeight, constraints.maxHeight)) {
             placeables.forEachIndexed { i, p -> p.place(0, i * h) }
         }
@@ -630,9 +635,12 @@ private fun TileLinesRich(
         CardType.row(16f, 10f, fontScale)
     }
     FitRows(rowHeight, modifier) {
-        lines.take(MAX_TILE_LINE_ROWS * columns).chunked(columns).forEach { row ->
+        val count = minOf(lines.size, MAX_TILE_LINE_ROWS * columns)
+        for (start in 0 until count step columns) {
+            val occupied = minOf(columns, count - start)
             Row(Modifier.fillMaxWidth().height(rowHeight), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { line ->
+                repeat(occupied) { column ->
+                    val line = lines[start + column]
                     val link = line.link
                     Row(
                         Modifier
@@ -652,7 +660,7 @@ private fun TileLinesRich(
                     }
                 }
                 // 最后一行不满时补位，别让单条撑满两栏
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(columns - occupied) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

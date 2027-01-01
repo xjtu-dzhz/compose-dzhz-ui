@@ -5,6 +5,7 @@ import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerButton
 import io.github.dzhz.ui.head.HeadState
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Spacer
@@ -98,11 +99,11 @@ class BoardScaffoldTest {
         }
     }
 
-    private fun page(scroll: ScrollState = ScrollState(0), saved: (BoardLayout) -> Unit = {}, width: Int = 400, side: Dp = 0.dp, block: Page.() -> Unit) = SwingUtilities.invokeAndWait {
+    private fun page(scroll: ScrollState = ScrollState(0), saved: (BoardLayout) -> Unit = {}, width: Int = 400, side: Dp = 0.dp, direction: LayoutDirection = LayoutDirection.Ltr, block: Page.() -> Unit) = SwingUtilities.invokeAndWait {
         val clock = StandardTestDispatcher()
         var timeout = 0L
         lateinit var board: BoardState
-        val scene = ImageComposeScene(width, 800, Density(1f), coroutineContext = clock) {
+        val scene = ImageComposeScene(width, 800, Density(1f), direction, coroutineContext = clock) {
             DzhzTheme(dark = false) {
                 timeout = LocalViewConfiguration.current.longPressTimeoutMillis
                 board = rememberBoard(layout, saved, scroll = scroll)
@@ -128,6 +129,31 @@ class BoardScaffoldTest {
         } finally {
             scene.close()
         }
+    }
+
+    @Test fun liftedCardFollowsSubpixelMovesAndReversalsOnTheSameFrame() = dragIn(LayoutDirection.Ltr)
+
+    @Test fun liftedCardStaysUnderTheFingerInRtl() = dragIn(LayoutDirection.Rtl)
+
+    private fun dragIn(direction: LayoutDirection) = page(direction = direction) {
+        fun position() = assertNotNull(find("g1-0")).topLeft
+        val from = assertNotNull(find("g1-0")).center
+        longPress(from)
+        frames(64)
+        assertTrue(board().session.draggingTile)
+        val start = position()
+        assertEquals(from.x, assertNotNull(find("g1-0")).center.x, 12f, "拿起时卡片应留在手指下")
+        for (dy in listOf(0.25f, 0.5f, 0.75f, 1f, 0.5f, -0.25f, 0f)) {
+            val delta = Offset(-dy / 2, dy)
+            send(PointerEventType.Move, from + delta)
+            frame()
+            val moved = position() - start
+            assertEquals(delta.x, moved.x, 0.01f, "水平位移 $delta")
+            assertEquals(delta.y, moved.y, 0.01f, "垂直位移 $delta")
+        }
+        send(PointerEventType.Release, from)
+        frames(60)
+        assertFalse(board().session.active || board().ghostSettling)
     }
 
     private fun switchEditing(from: Int, title: String, slides: Boolean = false) {

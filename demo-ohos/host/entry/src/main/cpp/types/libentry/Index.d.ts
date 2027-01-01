@@ -1,4 +1,5 @@
 import { ArkUIViewController } from '@cpf-kmp-cmp/compose/src/main/cpp/types/libcompose_arkui_utils'
+export const enableDriverCache: (cacheDir: string, version: string) => void
 export const create: (windowId: number, hasVibrator: boolean, play: (kind: number) => void) => ArkUIViewController
 export const updateWindowMotion: (windowId: number, cornerPx: number, reduced: boolean,
   refreshRate: number, shortSideDp: number, touchExploration: boolean) => void

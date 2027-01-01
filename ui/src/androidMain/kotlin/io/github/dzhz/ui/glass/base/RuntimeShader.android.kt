@@ -10,6 +10,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal actual fun sharedShader(source: String): RuntimeShader = RuntimeShader(source)
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 actual fun RuntimeShader(shaderString: String): RuntimeShader {
     val shader = android.graphics.RuntimeShader(shaderString)
     return AndroidRuntimeShader(shader)

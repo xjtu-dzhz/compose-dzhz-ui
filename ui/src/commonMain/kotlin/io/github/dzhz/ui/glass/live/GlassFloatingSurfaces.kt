@@ -45,6 +45,8 @@ import io.github.dzhz.ui.glass.base.ColorFilterEffect
 import io.github.dzhz.ui.glass.base.OverlayEffect
 import io.github.dzhz.ui.glass.base.RuntimeShaderEffect
 import io.github.dzhz.ui.glass.base.chain
+import io.github.dzhz.ui.glass.base.overlayOnSource
+import io.github.dzhz.ui.glass.menu.glassLayersAreRasterized
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -99,27 +101,26 @@ data class GlassFloatingShadow(
     val smoothCorner: Boolean = false,
 )
 
+// 每次写完全部 uniform 后立即创建保存快照的 RenderEffect。每种材质只拼一次源码，
+// 各主体复用同一份焦散程序；图层及效果缓存仍由各自节点持有。
+private object FloatingPrograms {
+    val single by lazy { listOf(GlassShaderCache.get(glassFloatingStandaloneShader())) }
+    val linked by lazy { listOf(GlassShaderCache.get(glassFloatingShader(1)), GlassShaderCache.get(glassFloatingShader(2))) }
+    val caustic by lazy { GlassShaderCache.get(GlassCausticShader) }
+}
+
 /** 创建时直接验证着色器能否编译; 宿主负责报告失败, 不在绘制时吞没错误。 */
 class GlassFloatingRenderer private constructor(internal val surfaceCount: Int) {
     constructor() : this(3)
 
     internal val standalone = surfaceCount == 1
-    // 每次用前全部 uniform 都会重设并当场建 RenderEffect，可以全进程共用（见 GlassShaderCache）
-    internal val shaders by lazy {
-        if (standalone) listOf(GlassShaderCache.get(glassFloatingStandaloneShader()))
-        else listOf(GlassShaderCache.get(glassFloatingShader(1)), GlassShaderCache.get(glassFloatingShader(2)))
-    }
-    internal val causticShaders by lazy { List(surfaceCount) { GlassShaderCache.get(GlassCausticShader) } }
+    internal val shaders get() = if (standalone) FloatingPrograms.single else FloatingPrograms.linked
+    internal val causticShader get() = FloatingPrograms.caustic
     internal val shadowRenderer = GlassShadowRenderer(surfaceCount)
-    internal val destinationEffect by lazy {
-        RuntimeShaderEffect(
-            GlassShaderCache.get("uniform shader image; half4 main(float2 p) { return image.eval(p); }"), "image",
-        )
-    }
 
     init {
         // 创建时编译片段, 失败在宿主这一侧暴露; 跑不动特效的设备不编译。
-        if (glassEffectsSupported) { shaders; causticShaders; destinationEffect }
+        if (glassEffectsSupported) { shaders; causticShader }
     }
 
     companion object {
@@ -245,6 +246,15 @@ private fun Modifier.floatingSurfaces(
     val shadowLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
     val causticLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
     val materialLayers = List(renderer.surfaceCount) { rememberGraphicsLayer() }
+    // 只在先栅格化图层的后端共享多主体的交叠区域。Skia 的 Picture 会在每个消费者重放，
+    // 多套离屏层反而多一次合成。单主体原本就只采样一次。
+    val sharedSource = if (renderer.surfaceCount > 1 && glassLayersAreRasterized && glassEffectsSupported) {
+        rememberGraphicsLayer()
+    } else null
+    val sample = remember(backdrop) { BackdropSample() }
+    val inputs = remember(sample, materialLayers, causticLayers, sharedSource, recordingDensity) {
+        mutableMapOf<GraphicsLayer, FloatingInput>()
+    }
     // 轮廓只依赖形状、像素尺寸和排版方向; 每个槽位仅保留当前轮廓, 不积累动画历史。
     val outlineCache = remember(renderer, recordingDensity) { arrayOfNulls<CachedOutline>(renderer.surfaceCount) }
     // 着色器参数只跟主体的尺寸与形变有关：主体只是换了位置（跟着页面滚、跟着顶栏折叠）时，
@@ -256,8 +266,10 @@ private fun Modifier.floatingSurfaces(
         Array(renderer.surfaceCount) { EffectMemo() }
     }
     val displayShortSide = rememberDisplayShortSideDp()
-    val materialInputs = remember(materials) {
-        materials.map { material ->
+    // 每个槽位独立保留底材。边光、亮度、位置变化都不改变模糊和两遍混色。
+    val materialInputs = List(renderer.surfaceCount) { index ->
+        val material = materials[index]
+        remember(material.blurRadius, material.firstColor, material.firstBlendMode, material.secondColor, material.secondBlendMode) {
             // 顶栏默认半径为零, 仍须保留采样及两层混色。
             val blur = if (material.blurRadius == 0f) null
                 else BlurEffect(material.blurRadius, material.blurRadius, TileMode.Mirror)
@@ -375,7 +387,7 @@ private fun Modifier.floatingSurfaces(
             fun makeCaustic(index: Int, bounds: Rect): RenderEffect {
                 val node = nodes[index]
                 val shadow = shadows[index]
-                return renderer.causticShaders[index].apply {
+                return renderer.causticShader.apply {
                     setIntUniform("u_foregroundComposition", if (foregroundComposition) 1 else 0)
                     setFloatUniform("u_offset", bounds.left - node.bounds.left, bounds.top - node.bounds.top)
                     setFloatUniform("u_invScale", 1f / node.scaleX, 1f / node.scaleY)
@@ -448,8 +460,7 @@ private fun Modifier.floatingSurfaces(
                 val effect = materialInputs[index].chain(RuntimeShaderEffect(shader, "u_originShader"))
                 // 分开材质前景与完整背景, 不让材质 patch 外沿覆盖实际 destination。
                 // shortcut: 采样源不含兄弟前景; 需严格对齐重叠光效时应补全 destination 绘制顺序。
-                return if (foregroundComposition) effect else
-                    OverlayEffect(renderer.destinationEffect, effect)
+                return if (foregroundComposition) effect else overlayOnSource(effect)
             }
             fun causticRect(index: Int): Rect {
                 val node = nodes[index]
@@ -471,7 +482,7 @@ private fun Modifier.floatingSurfaces(
                 // 底栏这种要回填背景的，材质那块还得把光晕那块整个重放，光晕着色器一帧跑两遍
                 val merged = group.size == 1
                 group.forEach { index ->
-                    if (!reduced) commands.add(shadowLayers[index])
+                    if (!reduced && shadows[index].elevation > 0f) commands.add(shadowLayers[index])
                     if (hasCaustic(index) && !merged) {
                         // 顶栏不回填背景; 默认路径仍保留完整 destination, 不改成 PLUS 光贡献。
                         appendPatch(causticLayers[index], causticRect(index),
@@ -506,43 +517,63 @@ private fun Modifier.floatingSurfaces(
                     commands.add(contentLayers[index])
                 }
             }
+            // 投影只依赖上面读取的窗口位置、形变与光源。只刷新内容或背景时复用录制，
+            // 采样和动态高光仍在本帧的绘制阶段更新。
+            if (!reduced) shadowLayers.forEachIndexed { index, layer ->
+                val node = nodes[index]
+                val shadow = shadows[index]
+                if (!node.visible || node.alpha <= InvisibleAlpha || shadow.elevation <= 0f) return@forEachIndexed
+                val bounds = node.bounds
+                val recordSize = IntSize(ceil(bounds.width * node.scaleX).toInt().coerceAtLeast(1),
+                    ceil(bounds.height * node.scaleY).toInt().coerceAtLeast(1))
+                layer.record(density = recordingDensity, layoutDirection = layoutDirection, size = recordSize) {
+                    drawIntoCanvas { canvas ->
+                        val roundedRect = node.cornerRadius != null &&
+                            node.resolvedCornerRadius < min(bounds.width, bounds.height) * 0.5f
+                        renderer.shadowRenderer.draw(canvas, index, bounds.width, bounds.height,
+                            node.scaleX, node.scaleY, windowOrigin.x + layer.translationX,
+                            windowOrigin.y + layer.translationY, node.alpha, shadow.color.toArgb(),
+                            shadow.elevation, shadow.lightY,
+                            if (shadow.lightZ > 0f) shadow.lightZ else defaultLightZ,
+                            shadow.lightRadius,
+                            if (roundedRect) GlassShadowOutline.RoundRect
+                            else if (shadow.smoothCorner) GlassShadowOutline.SmoothCapsule else GlassShadowOutline.Oval,
+                            radius = node.resolvedCornerRadius)
+                    }
+                }
+            }
+            val sharedBounds = if (sharedSource != null && backing == null) sharedSampleBounds(patches.map { it.bounds }) else null
             val drawCommands = commands.toList()
             onDrawWithContent {
                 // 子项只录制透明前景; 真实输出遵守 shadow/caustic -> material/content 的 Z 分组顺序。
                 drawContent()
-                if (!reduced) shadowLayers.forEachIndexed { index, layer ->
-                    if (!nodes[index].visible || nodes[index].alpha <= InvisibleAlpha) return@forEachIndexed
-                    val bounds = nodes[index].bounds
-                    val node = nodes[index]
-                    val recordSize = IntSize(ceil(bounds.width * node.scaleX).toInt().coerceAtLeast(1),
-                        ceil(bounds.height * node.scaleY).toInt().coerceAtLeast(1))
-                    // 纯投影不录制 drawContent; 显式 Density 避免重定向外层作用域后形成循环引用。
-                    layer.record(density = recordingDensity, layoutDirection = layoutDirection, size = recordSize) {
-                        drawIntoCanvas { canvas ->
-                            val roundedRect = node.cornerRadius != null &&
-                                node.resolvedCornerRadius < min(bounds.width, bounds.height) * 0.5f
-                            renderer.shadowRenderer.draw(canvas, index, bounds.width, bounds.height,
-                                node.scaleX, node.scaleY, windowOrigin.x + layer.translationX,
-                                windowOrigin.y + layer.translationY, node.alpha, shadows[index].color.toArgb(),
-                                shadows[index].elevation, shadows[index].lightY,
-                                if (shadows[index].lightZ > 0f) shadows[index].lightZ else defaultLightZ,
-                                shadows[index].lightRadius,
-                                if (roundedRect) GlassShadowOutline.RoundRect
-                                else if (shadows[index].smoothCorner) GlassShadowOutline.SmoothCapsule else GlassShadowOutline.Oval,
-                                radius = node.resolvedCornerRadius)
-                        }
+                val under = if (patches.isEmpty()) null else backing?.invoke()
+                if (patches.isNotEmpty() && under?.alpha != 1f) sample.update(backdrop, target)
+                // 只共享本次绘制的坐标和指令。固定采样层引用仍会跟随子层更新，高光由 renderEffect 独立更新。
+                fun record(layer: GraphicsLayer, input: FloatingInput, draw: DrawScope.() -> Unit) {
+                    if (inputs[layer] == input) return
+                    val rect = input.bounds
+                    layer.record(recordingDensity, layoutDirection, IntSize(rect.width.toInt(), rect.height.toInt())) {
+                        translate(-rect.left, -rect.top, draw)
+                    }
+                    inputs[layer] = input
+                }
+                if (sharedSource != null && sharedBounds != null) {
+                    val area = IntSize(sharedBounds.width.toInt(), sharedBounds.height.toInt())
+                    sharedSource.topLeft = IntOffset(sharedBounds.left.toInt(), sharedBounds.top.toInt())
+                    sharedSource.compositingStrategy = CompositingStrategy.Offscreen
+                    sharedSource.clipTo(area)
+                    record(sharedSource, FloatingInput(sharedBounds, layoutDirection, sample.revision, null, emptyList())) {
+                        sample.draw(this)
                     }
                 }
                 patches.forEach { patch ->
-                    patch.layer.record(size = IntSize(patch.bounds.width.toInt(), patch.bounds.height.toInt())) {
-                        translate(-patch.bounds.left, -patch.bounds.top) {
-                            val under = backing?.invoke()
-                            // 最底下常垫一层不透明的：这一帧采不到画面，玻璃也不会是空的
-                            if (under != null) fillClip(under.copy(alpha = 1f))
-                            backdrop.draw(this, target)
-                            if (under != null && under.alpha > 0f) fillClip(under)
-                            patch.prefix.forEach { drawLayer(it) }
-                        }
+                    val shared = sharedSource?.takeIf { sharedBounds != null }
+                    val revision = if (shared == null) sample.revision else -1L
+                    record(patch.layer, FloatingInput(patch.bounds, layoutDirection, revision, under, patch.prefix)) {
+                        if (shared != null) drawLayer(shared)
+                        else drawFloatingSource(under) { sample.draw(this) }
+                        patch.prefix.forEach { drawLayer(it) }
                     }
                 }
                 drawCommands.forEach { layer ->
@@ -579,6 +610,44 @@ private class EffectMemo {
 }
 
 private data class FloatingPatch(val layer: GraphicsLayer, val bounds: Rect, val prefix: List<GraphicsLayer>)
+
+/** 每个材质、焦散和共享图层只保留当前位置的一条输入记录。 */
+private data class FloatingInput(
+    val bounds: Rect,
+    val direction: LayoutDirection,
+    val revision: Long,
+    val under: Color?,
+    val prefix: List<GraphicsLayer>,
+)
+
+/**
+ * 采样区已经按整数像素裁到窗口。共享需多写一张离屏图，各补丁还要读它。
+ * 节省的重复采样至少覆盖一个 32×32 区域（RGBA8 为 4 KiB），且共享层面积
+ * 不超过省下的面积的四倍，即至少省去原采样量的 20%。这是面积预算，不估计 GPU 耗时。
+ */
+internal fun sharedSampleBounds(areas: List<Rect>): Rect? {
+    if (areas.size < 2) return null
+    var bounds = areas.first()
+    var pixels = 0.0
+    for (area in areas) {
+        pixels += area.width.toDouble() * area.height
+        bounds = Rect(min(bounds.left, area.left), min(bounds.top, area.top),
+            max(bounds.right, area.right), max(bounds.bottom, area.bottom))
+    }
+    val shared = bounds.width.toDouble() * bounds.height
+    val saved = pixels - shared
+    return bounds.takeIf { saved >= 32 * 32 && saved * 4 >= shared }
+}
+
+/** 转场底色完全盖住采样源时只填一次。只要还有一点透光，就照常采样并保留两层混合。 */
+internal inline fun DrawScope.drawFloatingSource(under: Color?, drawSource: () -> Unit) {
+    if (under != null) {
+        fillClip(under.copy(alpha = 1f))
+        if (under.alpha == 1f) return
+    }
+    drawSource()
+    if (under != null && under.alpha > 0f) fillClip(under)
+}
 
 private fun GraphicsLayer.setOutline(outline: Outline) {
     when (outline) {

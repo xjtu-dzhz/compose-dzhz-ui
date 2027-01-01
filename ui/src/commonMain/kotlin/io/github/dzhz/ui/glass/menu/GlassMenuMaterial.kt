@@ -84,14 +84,13 @@ internal fun glassMenuMaterial(
     collapseBlend: (() -> Float)? = null,
     mergeSource: GlassMenuMaterialSource? = null,
 ): GlassMenuMaterial {
-    // 材质组合覆盖进入、退出和反向动画, 不按 expanded 提前释放背景。
-    backdrop.RetainWhileComposed()
     val surface = LocalGlassMenuStyle.current.colors.surface
     val dark = LocalGlassMenuStyle.current.isDark
     // 固定使用 COUI RoundFrameLayout 的普通材质模式 4, 不按 HDR 状态切换。
     val mix = if (dark) Color(0x99262626) else Color(0x99CDCDCD)
     val blend = if (dark) Color(0x99262626) else Color(0xBFEEEEEE)
     val themeTint = LocalGlassMenuStyle.current.themeTint
+    // 模糊器在进入、退出及反向动画期间持有背景。材质不重复登记同一个消费者。
     val blurredBackdrop = rememberGlassMenuBlur(backdrop, surface)
     val backgroundLayer = rememberGraphicsLayer()
     val source = remember(backgroundLayer, shape) { GlassMenuMaterialSource(backgroundLayer, shape) }

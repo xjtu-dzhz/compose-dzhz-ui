@@ -47,6 +47,10 @@ actual fun OverlayEffect(background: RenderEffect, foreground: RenderEffect): Re
     ImageFilter.makeBlend(BlendMode.SRC_OVER, background.skiaImageFilter, foreground.skiaImageFilter, null)
         .asComposeRenderEffect()
 
+// SkImageFilters::Blend 的空输入就是原始图层。保留前景的整条过滤链及原图的透明度。
+internal actual fun overlayOnSource(foreground: RenderEffect): RenderEffect =
+    ImageFilter.makeBlend(BlendMode.SRC_OVER, null, foreground.skiaImageFilter, null).asComposeRenderEffect()
+
 actual fun Paint.blur(radius: Float) {
     this.skiaPaint.maskFilter =
         if (radius > 0f) MaskFilter.makeBlur(FilterBlurMode.NORMAL, radius)

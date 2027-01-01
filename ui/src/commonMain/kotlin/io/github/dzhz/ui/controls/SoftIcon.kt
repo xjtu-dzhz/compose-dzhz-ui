@@ -34,9 +34,11 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.EmptyPath
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.group
+import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -70,18 +72,26 @@ class SoftIcon internal constructor(val name: String, internal val parts: List<I
 
     private fun draw(filled: Float, lines: Boolean = true) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = autoMirror).apply {
         // 选中才长出来的那块，平时没有
-        for (part in parts) if (part.motion.grow > 0f) group(clipPathData = if (part.window.isEmpty()) EmptyPath else addPathNodes(part.window)) {
-            group(translationX = part.motion.from.x, translationY = part.motion.from.y) {
-                if (filled > 0f && part.fill.isNotEmpty()) addPath(addPathNodes(part.fill), fill = Ink, fillAlpha = filled)
-                if (part.body.isNotEmpty()) stroke(part.body)
-                if (lines && part.line.isNotEmpty()) stroke(part.line)
-                if (part.dot.isNotEmpty()) addPath(addPathNodes(part.dot), fill = Ink)
+        for (part in parts) if (part.motion.grow > 0f) {
+            val from = part.motion.from
+            // 大多数笔画在原点且没有裁剪窗口，无需为它们建立两层空变换。
+            if (from == Offset.Zero && part.window.isEmpty()) {
+                drawPart(part, filled, lines)
+            } else group(clipPathData = part.windowNodes) {
+                group(translationX = from.x, translationY = from.y) { drawPart(part, filled, lines) }
             }
         }
     }.build()
 
-    private fun ImageVector.Builder.stroke(data: String) =
-        addPath(addPathNodes(data), stroke = Ink, strokeLineWidth = LineWidth, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+    private fun ImageVector.Builder.drawPart(part: IconPart, filled: Float, lines: Boolean) {
+        if (filled > 0f && part.fill.isNotEmpty()) addPath(part.fillNodes, fill = Ink, fillAlpha = filled)
+        if (part.body.isNotEmpty()) stroke(part.bodyNodes)
+        if (lines && part.line.isNotEmpty()) stroke(part.lineNodes)
+        if (part.dot.isNotEmpty()) addPath(part.dotNodes, fill = Ink)
+    }
+
+    private fun ImageVector.Builder.stroke(data: List<PathNode>) =
+        addPath(data, stroke = Ink, strokeLineWidth = LineWidth, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 
     private companion object {
         val Ink = SolidColor(Color.Black)
@@ -104,7 +114,20 @@ internal class IconPart(
     val body: String = "", val line: String = "", val dot: String = "", val fill: String = body, val window: String = "",
     val gap: Boolean = false, val inside: Boolean = false, val trace: Boolean = false, val redraw: Boolean = false,
     val motion: IconMotion = IconMotion.Still,
-)
+) {
+    // 静态的几种画法和动画只共用解析后的指令。Path 和画笔归每个动画实例自己所有。
+    private val bodyData = nodes(body)
+    val bodyNodes by bodyData
+    val fillNodes by if (fill == body) bodyData else nodes(fill)
+    val lineNodes by nodes(line)
+    val dotNodes by nodes(dot)
+    val windowNodes by nodes(window)
+
+    private companion object {
+        val empty = lazyOf(EmptyPath)
+        fun nodes(data: String) = if (data.isEmpty()) empty else lazy { addPathNodes(data) }
+    }
+}
 
 /**
  * 选中时怎么动。除了 [from] 和 [grow]，动完都回到原样。每样东西按自己的行为配，别都写成跳一下。
@@ -140,7 +163,10 @@ private const val LineWidth = 1.9f
 /** 只有线的图标选中时粗多少。 */
 private const val Bolder = 0.7f
 
-private fun pen(width: Float = LineWidth, effect: PathEffect? = null) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
+private val linePen = Stroke(LineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+private fun pen(width: Float = LineWidth, effect: PathEffect? = null) =
+    if (width == LineWidth && effect == null) linePen else Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect)
 
 private val SlowDown = Easing { 1f - (1f - it).pow(3) }
 
@@ -157,6 +183,7 @@ fun FillIcon(icon: SoftIcon, on: Boolean, contentDescription: String?, modifier:
     val rest = DzhzTheme.colors.muted
     val calm = LocalReducedEffects.current
     val drawn = remember(icon) { icon.parts.map(::DrawnPart) }
+    val layerPaint = remember { Paint() }
     val target = if (on) 1f else 0f
     val millis = if (on) 640 else 260
     val filled = animateFloatAsState(target, tween(millis, easing = SlowDown))
@@ -172,16 +199,16 @@ fun FillIcon(icon: SoftIcon, on: Boolean, contentDescription: String?, modifier:
         }
     }
     Canvas(modifier.size(size).semantics { if (contentDescription != null) this.contentDescription = contentDescription }) {
-        drawFilling(drawn, icon.autoMirror, filled.value.coerceIn(0f, 1f), moved.value, act.value, rest, tint)
+        drawFilling(drawn, layerPaint, icon.autoMirror, filled.value.coerceIn(0f, 1f), moved.value, act.value, rest, tint)
     }
 }
 
 private class DrawnPart(val part: IconPart) {
-    val body = path(part.body)
-    val fill = path(part.fill)
-    val line = path(part.line)
-    val dot = path(part.dot)
-    val window = if (part.window.isEmpty()) null else path(part.window)
+    val body = part.bodyNodes.toPath()
+    val fill = if (part.fill == part.body) body else part.fillNodes.toPath()
+    val line = part.lineNodes.toPath()
+    val dot = part.dotNodes.toPath()
+    val window = if (part.window.isEmpty()) null else part.windowNodes.toPath()
 
     /** 最长的一笔有多长；几笔一起描，短的先描完。 */
     val length = if (part.trace || part.redraw) part.line.split('M').filter { it.isNotBlank() }.maxOf { stroke ->
@@ -195,20 +222,22 @@ private class DrawnPart(val part: IconPart) {
 }
 
 /** 没选中的颜色一层，选中的颜色一层，按灌到的高度分开。每层先用黑色画形状再一次上色：颜色半透明时，叠着的地方不会变深。 */
-private fun DrawScope.drawFilling(parts: List<DrawnPart>, autoMirror: Boolean, filled: Float, moved: Float, act: Float, rest: Color, tint: Color) {
+private fun DrawScope.drawFilling(parts: List<DrawnPart>, layerPaint: Paint, autoMirror: Boolean, filled: Float, moved: Float, act: Float, rest: Color, tint: Color) {
     val mirrored = autoMirror && layoutDirection == LayoutDirection.Rtl
     val level = 24f * (1f - filled)
     val onlyLines = parts.all { it.part.body.isEmpty() && it.part.dot.isEmpty() }
     val width = if (onlyLines) LineWidth + Bolder * filled else LineWidth
     fun DrawScope.each(draw: DrawScope.(DrawnPart) -> Unit) = parts.forEach { place(it, moved, act) { draw(it) } }
 
-    if (filled < 1f) tinted(lerp(rest, tint, filled), mirrored) {
+    if (filled < 1f) tinted(lerp(rest, tint, filled), mirrored, layerPaint) {
         clipRect(-Room, -Room, 24f + Room, level) {
             each { if (!it.part.trace) { drawPath(it.body, Color.Black, style = pen()); drawStrokes(it, width, act) } }
         }
         each { if (it.part.trace) drawPath(it.line, Color.Black, style = pen(width)) }
     }
-    tinted(tint, mirrored) {
+    // 没选中时，第二层只画实心点。没有点的图标不用保存一张透明图层。
+    if (filled == 0f && parts.none { it.part.dot.isNotEmpty() }) return
+    tinted(tint, mirrored, layerPaint) {
         if (filled < 1f) clipRect(-Room, -Room, 24f + Room, level) { each { drawPath(it.dot, Color.Black) } }
         if (filled > 0f) {
             clipRect(-Room, level, 24f + Room, 24f + Room) { each { if (!it.part.trace) drawSelected(it, width, act) } }
@@ -244,10 +273,10 @@ private fun DrawScope.drawSelected(it: DrawnPart, width: Float, act: Float) {
 private const val Room = 4f
 
 /** 在 24 见方的坐标里画，单独一层，画完统一换成 [color]。 */
-private fun DrawScope.tinted(color: Color, mirrored: Boolean, draw: DrawScope.() -> Unit) {
+private fun DrawScope.tinted(color: Color, mirrored: Boolean, paint: Paint, draw: DrawScope.() -> Unit) {
     val room = Size(size.width * Room / 24f, size.height * Room / 24f)
     val area = Rect(-room.width, -room.height, size.width + room.width, size.height + room.height)
-    drawContext.canvas.saveLayer(area, Paint())
+    drawContext.canvas.saveLayer(area, paint)
     withTransform({
         if (mirrored) scale(-1f, 1f)
         scale(size.width / 24f, size.height / 24f, Offset.Zero)

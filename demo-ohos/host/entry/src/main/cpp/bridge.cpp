@@ -1,8 +1,27 @@
 // 必须最先包含：里面有叫 EOF、HUGE 的枚举，放在系统头文件后面会被宏替换掉。
 #include "libkn_api.h"
 #include <napi/native_api.h>
+#include <string>
+
+void StartDriverCache(std::string dir, std::string version) noexcept;
+void TrimDriverCache(bool low);
+void ReportDriverCache();
 
 namespace {
+napi_value enableDriverCache(napi_env env, napi_callback_info info) {
+    size_t count = 2;
+    napi_value args[2];
+    char dir[1024], version[512];
+    size_t dirSize, versionSize;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 2 &&
+        napi_get_value_string_utf8(env, args[0], dir, sizeof(dir), &dirSize) == napi_ok && dirSize < sizeof(dir) - 1 &&
+        napi_get_value_string_utf8(env, args[1], version, sizeof(version), &versionSize) == napi_ok &&
+        versionSize < sizeof(version) - 1) {
+        StartDriverCache(dir, version);
+    }
+    return nullptr;
+}
+
 napi_value create(napi_env env, napi_callback_info info) {
     size_t count = 3;
     napi_value args[3];
@@ -49,7 +68,10 @@ napi_value disposeWindow(napi_env env, napi_callback_info info) {
     bool destroyed;
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 2 &&
         napi_get_value_int32(env, args[0], &id) == napi_ok &&
-        napi_get_value_bool(env, args[1], &destroyed) == napi_ok) DisposeHostWindow(id, destroyed);
+        napi_get_value_bool(env, args[1], &destroyed) == napi_ok) {
+        ReportDriverCache();
+        DisposeHostWindow(id, destroyed);
+    }
     return nullptr;
 }
 
@@ -58,7 +80,10 @@ napi_value setMemoryPressure(napi_env env, napi_callback_info info) {
     napi_value arg;
     bool low;
     if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok && count == 1 &&
-        napi_get_value_bool(env, arg, &low) == napi_ok) SetHostMemoryPressure(low);
+        napi_get_value_bool(env, arg, &low) == napi_ok) {
+        TrimDriverCache(low);
+        SetHostMemoryPressure(low);
+    }
     return nullptr;
 }
 
@@ -90,6 +115,7 @@ napi_value updateWindowMotion(napi_env env, napi_callback_info info) {
 napi_value init(napi_env env, napi_value exports) {
     androidx_compose_ui_arkui_init(env, exports);
     napi_property_descriptor methods[] = {
+        {"enableDriverCache", nullptr, enableDriverCache, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"updateWindowMotion", nullptr, updateWindowMotion, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"updateWindowEnvironment", nullptr, updateWindowEnvironment, nullptr, nullptr, nullptr, napi_default, nullptr},

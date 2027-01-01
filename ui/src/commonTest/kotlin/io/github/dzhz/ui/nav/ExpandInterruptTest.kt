@@ -7,6 +7,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -31,6 +32,41 @@ class ExpandInterruptTest {
 
     private fun reportPop(origin: ExpandOrigins.Origin, progress: Float) =
         ExpandOrigins.report(origin, progress, full, popping = true, running = true, held = false)
+
+    @Test
+    fun aReversalUsesTheSameWindowAndLayersButTheNextCardStartsClean() {
+        val origin = openDetailFromCard()
+        ExpandOrigins.report(origin, 0.2f, full, popping = false, running = true, held = false)
+        val opening = assertNotNull(ExpandOrigins.contentTransition.value)
+        opening.overlayReady = true
+        repeat(12) { opening.advance(it * 8_333_333L, scale = 1f) }
+        val at = opening.window
+        val depth = opening.grown
+        assertTrue(depth > 0f && depth < 1f)
+        reportPop(origin, 0.8f)
+        val closing = assertNotNull(ExpandOrigins.contentTransition.value)
+        assertSame(opening.motion, closing.motion)
+        assertSame(opening.layers, closing.layers)
+        assertSame(at, closing.window)
+        assertEquals(depth, closing.grown)
+        val next = openDetailFromCard()
+        ExpandOrigins.report(next, 0.1f, full, popping = false, running = true, held = false)
+        assertNotSame(closing.layers, assertNotNull(ExpandOrigins.contentTransition.value).layers)
+    }
+
+    @Test
+    fun anOpenWindowRetargetsAfterResizing() {
+        val origin = openDetailFromCard()
+        ExpandOrigins.report(origin, 0.2f, full, popping = false, running = true, held = false)
+        val live = assertNotNull(ExpandOrigins.contentTransition.value)
+        live.overlayReady = true
+        live.advance(0L, scale = 1f)
+        val resized = Size(1280f, 2832f)
+        ExpandOrigins.report(origin, 0.4f, resized, popping = false, running = true, held = false)
+        repeat(90) { live.advance((it + 1) * 8_333_333L, scale = 1f) }
+        assertEquals(Rect(0f, 0f, resized.width, resized.height), live.window)
+        assertTrue(live.openingAtRest)
+    }
 
     @Test
     fun pushingWhileCancelledGestureSettlesKeepsTheOriginalPage() {
