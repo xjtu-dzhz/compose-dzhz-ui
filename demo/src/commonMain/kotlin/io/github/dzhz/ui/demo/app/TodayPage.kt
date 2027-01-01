@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +33,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -75,6 +79,8 @@ import io.github.dzhz.ui.media.ChartPoint
 import io.github.dzhz.ui.media.RingChart
 import io.github.dzhz.ui.media.RingPart
 import io.github.dzhz.ui.media.TouchChart
+import io.github.dzhz.ui.nav.ExperimentalOpeningCardScrollApi
+import io.github.dzhz.ui.nav.openingCardScroll
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.BannerHost
 import io.github.dzhz.ui.overlay.BannerState
@@ -99,6 +105,7 @@ internal val ShowHeads: List<HeadImage> = listOf(HeadImage.Skin(DuskHero), HeadI
 @Composable
 internal fun PrepareDemoCatalog(
     busy: () -> Boolean,
+    headerY: () -> Float?,
     worker: CoroutineDispatcher = Dispatchers.Default,
     prepare: suspend () -> Unit = { prepareDemoCatalog() },
 ) {
@@ -115,7 +122,14 @@ internal fun PrepareDemoCatalog(
     }
     if (busy()) return
     VisiblePageEffect(pauseWhileSettling = true) {
-        delay(90)
+        // 滚到边缘后 ScrollState 已经停下，外层可能仍在回弹。只在空闲检查时读取实际位置。
+        var previous = headerY()
+        while (true) {
+            delay(90)
+            val current = headerY()
+            if (current != null && current == previous) break
+            previous = current
+        }
         withContext(worker) { prepare() }
         ready = true
     }
@@ -142,7 +156,11 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
     var cups by rememberSaveable { mutableIntStateOf(3) }
     var stop by rememberSaveable { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
-    PrepareDemoCatalog(busy = { scroll.isScrollInProgress || board.editing.on || refreshing })
+    var header by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    PrepareDemoCatalog(
+        busy = { scroll.isScrollInProgress || board.editing.on || refreshing },
+        headerY = { header?.takeIf { it.isAttached }?.positionInRoot()?.y },
+    )
     LaunchedEffect(refreshing) { if (refreshing) { delay(1200); refreshing = false } }
     val faces = lifeFaces(
         done, cups,
@@ -157,7 +175,7 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
         pull = { content -> DropRefresh(refreshing, { refreshing = true }, topPadding = status, color = head.ink, content = content) },
         head = head,
         headContent = { width ->
-            HeadContent(head, width, Modifier.padding(horizontal = 16.dp)) {
+            HeadContent(head, width, Modifier.onGloballyPositioned { header = it }.padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(status + BOARD_BAR_HEIGHT))
                 Text(tr("早上好", "Good morning"), Modifier.padding(start = 4.dp), style = Editorial.masthead, color = head.ink)
                 Text(tr("出发去海边的第二天", "Day two at the seaside"), Modifier.padding(start = 4.dp, top = 4.dp), style = DzhzTheme.type.small, color = head.muted)
@@ -196,6 +214,7 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
 }
 
 /** 从卡片放大出来的小页：上面是那一句，下面按内容各不相同。 */
+@OptIn(ExperimentalOpeningCardScrollApi::class)
 @Composable
 internal fun FacePage(key: String, onBack: () -> Unit) {
     val face = lifeFace(key)
@@ -203,9 +222,18 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
     val tint = face.colors.tint(LocalIsDarkTheme.current)
     val bar = rememberGlassTopAppBarScrollBehavior()
     PageScaffold(face.title, onBack = onBack, scrollBehavior = bar) { padding ->
+        val list = rememberReportedLazyListState()
+        val edge = rememberOverscrollEffect()
+        val body = Modifier.fillMaxSize()
+        // 摘要和封面列表可以起滑，图表和滑杆仍用原有的手势判定。
+        val scroll = if (showing >= 0) body else body.openingCardScroll(ShowRoute.Face(key), list, edge) { index ->
+            index == 0 || key == "movie" || key == "book"
+        }
         LazyColumn(
-            Modifier.fillMaxSize(), rememberReportedLazyListState(), PaddingValues(start = 16.dp, end = 16.dp, top = padding.top + 4.dp, bottom = 32.dp),
+            scroll,
+            list, PaddingValues(start = 16.dp, end = 16.dp, top = padding.top + 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
+            overscrollEffect = edge,
         ) {
             item {
                 SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {

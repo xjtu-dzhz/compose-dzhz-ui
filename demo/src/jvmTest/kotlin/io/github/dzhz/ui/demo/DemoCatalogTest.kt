@@ -47,6 +47,7 @@ class DemoCatalogTest {
         val visible = mutableStateOf(false)
         val settling = mutableStateOf(false)
         val busy = mutableStateOf(false)
+        var y: Float? = null
         var passes = 0
         var interrupted = false
         val scene = ImageComposeScene(32, 32, Density(1f), coroutineContext = ui) {
@@ -54,7 +55,7 @@ class DemoCatalogTest {
                 LocalPageVisible provides PageSignal { visible.value },
                 LocalPageSettling provides PageSignal { settling.value },
             ) {
-                PrepareDemoCatalog(busy = { busy.value }, worker = worker) {
+                PrepareDemoCatalog(busy = { busy.value }, headerY = { y }, worker = worker) {
                     assertSame(worker, currentCoroutineContext()[ContinuationInterceptor])
                     if (++passes == 1) {
                         try {
@@ -88,7 +89,15 @@ class DemoCatalogTest {
             assertEquals(0, passes)
             busy.value = false
             frame()
-            frame(240)
+            // 松手后滚动标志已清掉。头部未定位或仍在回弹时，不能开始加载。
+            frame(120)
+            assertEquals(0, passes)
+            for (position in listOf(-2014f, -1710f, -1601f)) {
+                y = position
+                frame(90)
+                assertEquals(0, passes)
+            }
+            frame(90)
             assertEquals(1, passes)
             assertFalse(interrupted)
             busy.value = true

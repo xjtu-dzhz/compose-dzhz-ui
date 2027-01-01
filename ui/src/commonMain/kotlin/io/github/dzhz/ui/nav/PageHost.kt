@@ -52,7 +52,8 @@ private val PageHostEffects = NavDisplayEffects(enableCornerClip = false)
  * 整个应用的页面：栈底一页用 [rootPage] 登记，其余用 [page]。从卡片、圆钮打开的页从那一块长大，返回收回去；
  * 在页面里右滑也能返回，跟手、可以反悔。
  *
- * 转场途中的页不接触摸、不演入场，被盖住的页算看不见（见 [LocalPageVisible]）、跟着往后退，都在这里。
+ * 转场中的页不接按压、不演入场。卡片接近落稳时，可用 [openingCardScroll] 登记能提前滚动的列表。
+ * 被盖住的页算看不见（见 [LocalPageVisible]）、跟着往后退。
  * 压栈时要先调 [ExpandOrigins.onPush]。
  *
  * @param screenCornerPx 屏幕圆角，页面放大到全屏时四角和它接上
@@ -70,17 +71,18 @@ fun PageHost(
     val expand = rememberExpandTransitions(screenCornerPx)
     Box(modifier.fillMaxSize().swipeBack { backStack.size > 1 && canSwipeBack() }) {
         val nested = LocalHasExpandOverlay.current
-        CompositionLocalProvider(LocalHasExpandOverlay provides true) {
+        val scroll = remember(backStack) { OpeningScroll(backStack) }
+        CompositionLocalProvider(LocalHasExpandOverlay provides true, LocalOpeningScroll provides scroll) {
             NavDisplay(backStack = backStack, onBack = onBack, effects = PageHostEffects) { pages(expand) }
         }
         if (!nested) ExpandOverlay(screenCornerPx)
-        OpeningTouchGuard(backStack)
+        OpeningTouchGuard(backStack, scroll, screenCornerPx)
     }
 }
 
-/** 展开中让触点命中这一层，避免点到页面按钮。这里不消费移动，外层的 swipeBack 仍可接管右滑。 */
+/** 展开中让触点命中这一层，避免点到页面按钮。只有已登记的主列表能接手纵滑，外层的 swipeBack 仍可接管右滑。 */
 @Composable
-private fun BoxScope.OpeningTouchGuard(backStack: PageStack) {
+private fun BoxScope.OpeningTouchGuard(backStack: PageStack, scroll: OpeningScroll, cornerPx: Float) {
     val blocking by remember(backStack) {
         derivedStateOf {
             val live = ExpandOrigins.contentTransition.value ?: return@derivedStateOf false
@@ -93,14 +95,12 @@ private fun BoxScope.OpeningTouchGuard(backStack: PageStack) {
     Layout(
         modifier = Modifier.matchParentSize(),
         content = {
-            Spacer(Modifier.fillMaxSize().pointerInput(Unit) {
-                awaitPointerEventScope { while (true) awaitPointerEvent() }
-            })
+            Spacer(Modifier.fillMaxSize().guardOpeningScroll(scroll, backStack.lastOrNull(), cornerPx))
         },
     ) { measurables, constraints ->
         val guard = measurables.single().measure(constraints)
         layout(guard.width, guard.height) {
-            if (blocking) guard.place(0, 0)
+            if (blocking || (scroll.heldBy != null && backStack.lastOrNull() === scroll.heldBy)) guard.place(0, 0)
         }
     }
 }
