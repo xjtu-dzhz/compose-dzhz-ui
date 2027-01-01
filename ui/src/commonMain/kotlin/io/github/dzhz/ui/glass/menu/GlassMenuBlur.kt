@@ -4,6 +4,7 @@ package io.github.dzhz.ui.glass.menu
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import io.github.dzhz.ui.glass.base.RuntimeShaderEffect
+import io.github.dzhz.ui.glass.live.BackdropSample
 import io.github.dzhz.ui.glass.live.GlassBackdrop
 import io.github.dzhz.ui.glass.live.GlassShaderCache
 import io.github.dzhz.ui.glass.live.clipTo
@@ -35,16 +37,17 @@ private const val GlassMenuBlurRadius = 160
 @Composable
 internal fun rememberGlassKawaseBlur(backdrop: GlassBackdrop, background: Color, radius: Int): GlassMenuBlur {
     backdrop.RetainWhileComposed()
-    val layers = List(menuBlurLayerCount(radius, glassEffectsSupported)) { rememberGraphicsLayer() }
+    val layers = List(menuBlurLayerCount(radius, glassEffectsSupported, glassLayersAreRasterized)) { rememberGraphicsLayer() }
     return remember(backdrop, background, radius, layers) {
         GlassMenuBlur(backdrop, background, radius, layers)
     }
 }
 
-internal fun menuBlurLayerCount(radius: Int, shaders: Boolean): Int = when {
+internal fun menuBlurLayerCount(radius: Int, shaders: Boolean, rasterized: Boolean): Int = when {
     radius == 0 -> 0
-    shaders -> 10 // 降采样输入和九遍 Kawase
-    else -> 2 // 降采样输入和一遍普通模糊
+    !shaders -> 1 // 小图直接做一次普通模糊
+    rasterized -> 10 // 四倍输入网格单独降采样，再做九遍 Kawase
+    else -> 9 // 已按小图网格录制，第一遍直接处理原始输入
 }
 
 // 只有真正执行 4:1 降采样的那条路径才录制四倍网格。没有降采样着色器时，
@@ -62,11 +65,16 @@ class GlassMenuBlur internal constructor(
     // 每次建 effect 前重设全部 uniform，全进程共用一份程序（见 GlassShaderCache）
     private val downsampleShader by lazy { GlassShaderCache.get(MenuDownsampleShader) }
     private val blurShader by lazy { GlassShaderCache.get(MenuKawaseShader) }
-    private val downsample = glassLayersAreRasterized && layers.size > 2
+    private val downsample = layers.size == 10
     private var firstSize = IntSize.Zero
     private var recordedBlurSize = IntSize.Zero
     private var recordedDensity: Density? = null
     private var recordedLayoutDirection: LayoutDirection? = null
+    private val sample = BackdropSample()
+    private var recordedRevision = -1L
+    private var recordedMenuSize = Size.Unspecified
+    private var recordedScale = Float.NaN
+    private var recordedTranslation = Offset.Unspecified
 
     init {
         layers.forEach { it.compositingStrategy = CompositingStrategy.Offscreen }
@@ -80,10 +88,11 @@ class GlassMenuBlur internal constructor(
             target.withTransform({
                 scale(1f / sampleScale, 1f / sampleScale, Offset.Zero)
                 translate(-translation.x, -translation.y)
-            }) { backdrop.draw(this, coordinates) }
+            }) { sample.draw(this) }
         }
         val menuSize = scope.size
         if (!coordinates.isAttached || menuSize.width <= 0f || menuSize.height <= 0f) return
+        sample.update(backdrop, coordinates)
         if (radius == 0) {
             scope.drawRect(background)
             drawSource(scope)
@@ -107,17 +116,29 @@ class GlassMenuBlur internal constructor(
         val captureSize = menuCaptureSize(blurSize, downsample)
         updateEffects(captureSize, blurSize)
 
-        layers[0].clipTo(captureSize)
-        layers[0].record(scope, scope.layoutDirection, captureSize) {
-            // 补底也进入采样链, 不能在材质混色之后再补不透明背景。
-            drawRect(background)
-            withTransform({
-                scale(captureSize.width / menuSize.width, captureSize.height / menuSize.height, Offset.Zero)
-            }) {
-                drawSource(this)
+        val density = recordedDensity
+        val geometryChanged = recordedBlurSize != blurSize || density == null || density.density != scope.density ||
+            density.fontScale != scope.fontScale || recordedLayoutDirection != scope.layoutDirection
+        if (geometryChanged || recordedRevision != sample.revision || recordedMenuSize != menuSize ||
+            recordedScale != sampleScale || recordedTranslation != translation
+        ) {
+            val recordingDensity = Density(scope.density, scope.fontScale)
+            layers[0].clipTo(captureSize)
+            layers[0].record(recordingDensity, scope.layoutDirection, captureSize) {
+                // 补底也进入采样链, 不能在材质混色之后再补不透明背景。
+                drawRect(background)
+                withTransform({
+                    scale(captureSize.width / menuSize.width, captureSize.height / menuSize.height, Offset.Zero)
+                }) {
+                    drawSource(this)
+                }
             }
+            recordedRevision = sample.revision
+            recordedMenuSize = menuSize
+            recordedScale = sampleScale
+            recordedTranslation = translation
+            if (geometryChanged) recordBlurPasses(recordingDensity, scope.layoutDirection, blurSize)
         }
-        recordBlurPasses(scope, blurSize)
         scope.withTransform({
             // native 使用输入区域与实际中间图尺寸的比值, 不是固定乘八。
             scale(menuSize.width / blurSize.width, menuSize.height / blurSize.height, Offset.Zero)
@@ -126,34 +147,27 @@ class GlassMenuBlur internal constructor(
         }
     }
 
-    private fun recordBlurPasses(scope: DrawScope, size: IntSize) {
-        val density = recordedDensity
-        if (recordedBlurSize == size && density != null && density.density == scope.density &&
-            density.fontScale == scope.fontScale && recordedLayoutDirection == scope.layoutDirection
-        ) return
+    private fun recordBlurPasses(recordingDensity: Density, direction: LayoutDirection, size: IntSize) {
         // 固定指令只引用前驱层; RenderNode 继续跟踪动态内容, GraphicsLayer 负责恢复被回收的指令。
         // 保存 Density 值, 不让恢复回调持有不断重定向的 DrawScope。
-        val recordingDensity = Density(scope.density, scope.fontScale)
         for (index in 1..layers.lastIndex) {
             val previous = layers[index - 1]
             layers[index].clipTo(size)
-            layers[index].record(recordingDensity, scope.layoutDirection, size) {
+            layers[index].record(recordingDensity, direction, size) {
                 drawLayer(previous)
             }
         }
         recordedBlurSize = size
         recordedDensity = recordingDensity
-        recordedLayoutDirection = scope.layoutDirection
+        recordedLayoutDirection = direction
     }
 
     private fun updateEffects(captureSize: IntSize, blurSize: IntSize) {
         if (firstSize == captureSize) return
         firstSize = captureSize
-        if (layers.size == 2) {
-            // 低版本：缩小图上只做一次普通高斯模糊，不再穿过八个无效果的离屏图层。
+        if (layers.size == 1) {
             val sigma = (radius / 160f) * 4f
-            layers[0].renderEffect = null
-            layers[1].renderEffect = BlurEffect(sigma, sigma, TileMode.Clamp)
+            layers[0].renderEffect = BlurEffect(sigma, sigma, TileMode.Clamp)
             return
         }
         if (downsample) {
@@ -165,7 +179,7 @@ class GlassMenuBlur internal constructor(
             shader.setFloatUniform("inputSize", blurSize.width.toFloat(), blurSize.height.toFloat())
             // fastKawase 的 radius 分支先减十, p=10, 再执行 i=1..9; 160 对应原菜单取样。
             shader.setFloatUniform("in_blurOffset", (index + 1) * ((radius - 10f) / (9f * 10f)) / 8f)
-            layers[index + 1].renderEffect = RuntimeShaderEffect(shader, "child")
+            layers[index + if (downsample) 1 else 0].renderEffect = RuntimeShaderEffect(shader, "child")
         }
     }
 }

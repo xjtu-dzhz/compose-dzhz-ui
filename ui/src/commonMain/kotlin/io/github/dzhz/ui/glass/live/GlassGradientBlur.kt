@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
@@ -100,8 +101,8 @@ private class GradientBackdropNode(
         current.height = scope.size.height
     }
 
-    override fun drawSource(scope: DrawScope, source: DrawScope.() -> Unit) {
-        checkNotNull(renderer).draw(scope, source)
+    override fun drawSource(scope: DrawScope, paddedSize: IntSize, target: LayoutCoordinates) {
+        checkNotNull(renderer).draw(scope, paddedSize, backdrop, target)
     }
 }
 
@@ -128,6 +129,8 @@ private class GlassGradientRenderer(
     private var lastHeight = Float.NaN
     private var recordedSize = IntSize.Zero
     private var recordedLayoutDirection: LayoutDirection? = null
+    private val sample = BackdropSample()
+    private var recordedRevision = -1L
 
     var height: Float = 0f
 
@@ -138,30 +141,33 @@ private class GlassGradientRenderer(
         passes.forEach { it.compositingStrategy = CompositingStrategy.Offscreen }
     }
 
-    fun draw(scope: DrawScope, drawBackdrop: DrawScope.() -> Unit) {
-        if (scope.size.width <= 0f || scope.size.height <= 0f) return
+    fun draw(scope: DrawScope, inputSize: IntSize, backdrop: GlassBackdrop, target: LayoutCoordinates) {
         val paddedSize = IntSize(
-            ceil(scope.size.width * resolution).toInt(),
-            ceil(scope.size.height * resolution).toInt(),
+            ceil(inputSize.width * resolution).toInt(),
+            ceil(inputSize.height * resolution).toInt(),
         )
         updateEffects(paddedSize)
         passes.forEach { it.clipTo(paddedSize) }
-        // 新 Canvas 不继承 GlassBackdrop 的 padding 平移; 独立 Density 避免 DrawScope 循环代理。
-        trace("compose-dzhz-ui:draw:topBarBlur") {
-            passes[0].record(density, scope.layoutDirection, paddedSize) {
-                scale(resolution, resolution, Offset.Zero) {
-                    translate(padding, padding) { drawBackdrop() }
+        val geometryChanged = recordedSize != paddedSize || recordedLayoutDirection != scope.layoutDirection
+        sample.update(backdrop, target)
+        if (geometryChanged || recordedRevision != sample.revision) {
+            trace("compose-dzhz-ui:draw:topBarBlur") {
+                passes[0].record(density, scope.layoutDirection, paddedSize) {
+                    scale(resolution, resolution, Offset.Zero) {
+                        translate(padding, padding) { sample.draw(this) }
+                    }
                 }
             }
+            recordedRevision = sample.revision
         }
         // 独立图层落实两次栅格化, 不让第二遍在 Shader 内嵌套执行第一遍卷积。
         // 第二遍指令只引用第一遍; 子层更新仍会传播, 不需要因背景滚动而重录。
-        if (accelerated && (recordedSize != paddedSize || recordedLayoutDirection != scope.layoutDirection)) {
+        if (accelerated && geometryChanged) {
             val horizontal = passes[0]
             passes[1].record(density, scope.layoutDirection, paddedSize) { drawLayer(horizontal) }
-            recordedSize = paddedSize
-            recordedLayoutDirection = scope.layoutDirection
         }
+        recordedSize = paddedSize
+        recordedLayoutDirection = scope.layoutDirection
         scope.translate(-padding, -padding) {
             scale(1f / resolution, 1f / resolution, Offset.Zero) { drawLayer(passes.last()) }
         }

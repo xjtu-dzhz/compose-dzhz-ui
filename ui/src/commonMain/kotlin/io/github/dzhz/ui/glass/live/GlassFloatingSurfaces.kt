@@ -251,6 +251,10 @@ private fun Modifier.floatingSurfaces(
     val sharedSource = if (renderer.surfaceCount > 1 && glassLayersAreRasterized && glassEffectsSupported) {
         rememberGraphicsLayer()
     } else null
+    val sample = remember(backdrop) { BackdropSample() }
+    val inputs = remember(sample, materialLayers, causticLayers, sharedSource, recordingDensity) {
+        mutableMapOf<GraphicsLayer, FloatingInput>()
+    }
     // 轮廓只依赖形状、像素尺寸和排版方向; 每个槽位仅保留当前轮廓, 不积累动画历史。
     val outlineCache = remember(renderer, recordingDensity) { arrayOfNulls<CachedOutline>(renderer.surfaceCount) }
     // 着色器参数只跟主体的尺寸与形变有关：主体只是换了位置（跟着页面滚、跟着顶栏折叠）时，
@@ -543,22 +547,33 @@ private fun Modifier.floatingSurfaces(
             onDrawWithContent {
                 // 子项只录制透明前景; 真实输出遵守 shadow/caustic -> material/content 的 Z 分组顺序。
                 drawContent()
+                val under = if (patches.isEmpty()) null else backing?.invoke()
+                if (patches.isNotEmpty() && under?.alpha != 1f) sample.update(backdrop, target)
+                // 只共享本次绘制的坐标和指令。固定采样层引用仍会跟随子层更新，高光由 renderEffect 独立更新。
+                fun record(layer: GraphicsLayer, input: FloatingInput, draw: DrawScope.() -> Unit) {
+                    if (inputs[layer] == input) return
+                    val rect = input.bounds
+                    layer.record(recordingDensity, layoutDirection, IntSize(rect.width.toInt(), rect.height.toInt())) {
+                        translate(-rect.left, -rect.top, draw)
+                    }
+                    inputs[layer] = input
+                }
                 if (sharedSource != null && sharedBounds != null) {
                     val area = IntSize(sharedBounds.width.toInt(), sharedBounds.height.toInt())
                     sharedSource.topLeft = IntOffset(sharedBounds.left.toInt(), sharedBounds.top.toInt())
                     sharedSource.compositingStrategy = CompositingStrategy.Offscreen
                     sharedSource.clipTo(area)
-                    sharedSource.record(size = area) {
-                        translate(-sharedBounds.left, -sharedBounds.top) { backdrop.draw(this, target) }
+                    record(sharedSource, FloatingInput(sharedBounds, layoutDirection, sample.revision, null, emptyList())) {
+                        sample.draw(this)
                     }
                 }
                 patches.forEach { patch ->
-                    patch.layer.record(size = IntSize(patch.bounds.width.toInt(), patch.bounds.height.toInt())) {
-                        translate(-patch.bounds.left, -patch.bounds.top) {
-                            if (sharedSource != null && sharedBounds != null) drawLayer(sharedSource)
-                            else drawFloatingSource(backing?.invoke()) { backdrop.draw(this, target) }
-                            patch.prefix.forEach { drawLayer(it) }
-                        }
+                    val shared = sharedSource?.takeIf { sharedBounds != null }
+                    val revision = if (shared == null) sample.revision else -1L
+                    record(patch.layer, FloatingInput(patch.bounds, layoutDirection, revision, under, patch.prefix)) {
+                        if (shared != null) drawLayer(shared)
+                        else drawFloatingSource(under) { sample.draw(this) }
+                        patch.prefix.forEach { drawLayer(it) }
                     }
                 }
                 drawCommands.forEach { layer ->
@@ -596,17 +611,32 @@ private class EffectMemo {
 
 private data class FloatingPatch(val layer: GraphicsLayer, val bounds: Rect, val prefix: List<GraphicsLayer>)
 
-/** 采样区已经按整数像素裁到窗口。只有合并后确实少画像素时才共享，保留原始分辨率。 */
+/** 每个材质、焦散和共享图层只保留当前位置的一条输入记录。 */
+private data class FloatingInput(
+    val bounds: Rect,
+    val direction: LayoutDirection,
+    val revision: Long,
+    val under: Color?,
+    val prefix: List<GraphicsLayer>,
+)
+
+/**
+ * 采样区已经按整数像素裁到窗口。共享需多写一张离屏图，各补丁还要读它。
+ * 节省的重复采样至少覆盖一个 32×32 区域（RGBA8 为 4 KiB），且共享层面积
+ * 不超过省下的面积的四倍，即至少省去原采样量的 20%。这是面积预算，不估计 GPU 耗时。
+ */
 internal fun sharedSampleBounds(areas: List<Rect>): Rect? {
     if (areas.size < 2) return null
     var bounds = areas.first()
-    var pixels = 0f
+    var pixels = 0.0
     for (area in areas) {
-        pixels += area.width * area.height
+        pixels += area.width.toDouble() * area.height
         bounds = Rect(min(bounds.left, area.left), min(bounds.top, area.top),
             max(bounds.right, area.right), max(bounds.bottom, area.bottom))
     }
-    return bounds.takeIf { it.width * it.height < pixels }
+    val shared = bounds.width.toDouble() * bounds.height
+    val saved = pixels - shared
+    return bounds.takeIf { saved >= 32 * 32 && saved * 4 >= shared }
 }
 
 /** 转场底色完全盖住采样源时只填一次。只要还有一点透光，就照常采样并保留两层混合。 */

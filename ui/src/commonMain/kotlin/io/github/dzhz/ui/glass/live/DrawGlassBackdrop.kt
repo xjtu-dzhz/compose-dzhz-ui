@@ -6,17 +6,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.ceil
 
@@ -29,19 +24,15 @@ class GlassBackdropEffectScope internal constructor(internal val recordingDensit
 
 /** 背景采样、录制和内容层序；子类决定外扩与怎样画采样。各节点独立拥有可变资源。 */
 internal abstract class DrawGlassBackdropNode(var backdrop: GlassBackdrop) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
-    private var layer: GraphicsLayer? = null
     private var coordinates: LayoutCoordinates? = null
     private var effectScope: GlassBackdropEffectScope? = null
 
     override fun onAttach() {
-        layer = requireGraphicsContext().createGraphicsLayer()
         backdrop.retain()
     }
 
     override fun onDetach() {
         backdrop.release()
-        layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
-        layer = null
         coordinates = null
         effectScope = null
     }
@@ -71,7 +62,7 @@ internal abstract class DrawGlassBackdropNode(var backdrop: GlassBackdrop) : Mod
 
     protected abstract fun configureEffects(scope: GlassBackdropEffectScope)
 
-    protected abstract fun drawSource(scope: DrawScope, source: DrawScope.() -> Unit)
+    protected abstract fun drawSource(scope: DrawScope, paddedSize: IntSize, target: LayoutCoordinates)
 
     override fun ContentDrawScope.draw() {
         val target = coordinates
@@ -82,15 +73,8 @@ internal abstract class DrawGlassBackdropNode(var backdrop: GlassBackdrop) : Mod
             scope.padding = 0f
             configureEffects(scope)
             val padding = ceil(scope.padding).toInt()
-            val targetLayer = checkNotNull(layer)
-            targetLayer.topLeft = IntOffset(-padding, -padding)
-            targetLayer.record(scope.recordingDensity, layoutDirection,
-                IntSize(size.width.toInt() + 2 * padding, size.height.toInt() + 2 * padding)) {
-                translate(padding.toFloat(), padding.toFloat()) {
-                    drawSource(this) { backdrop.draw(this, target) }
-                }
-            }
-            drawLayer(targetLayer)
+            // 最后一遍已经是独立图层，直接放回目标原点，省掉位移互相抵消的中转层。
+            drawSource(this, IntSize(size.width.toInt() + 2 * padding, size.height.toInt() + 2 * padding), target)
         }
         drawContent()
     }
