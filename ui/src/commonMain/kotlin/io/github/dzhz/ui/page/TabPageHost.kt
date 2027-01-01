@@ -3,6 +3,8 @@
  */
 package io.github.dzhz.ui.page
 
+import io.github.dzhz.ui.glass.base.LocalPreparationBudget
+
 import io.github.dzhz.ui.motion.smooth
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -275,8 +277,13 @@ fun TabPageHost(
     ClearFocusOnSwitch(selected)
     val contents = remember(pageCount) { mutableStateMapOf<Int, TabContent>() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateFlow
-    LaunchedEffect(contents, lifecycle) {
-        precomposeTabs(pageCount, contents, { current }, { outerVisible.value }, lifecycle)
+    val preparation = remember { TabPreparation() }
+    val transition by rememberUpdatedState(LocalPageTransitionRunning.current)
+    val budget = LocalPreparationBudget.current
+    LaunchedEffect(contents, lifecycle, motion, budget) {
+        precomposeTabs(pageCount, contents, { current }, {
+            outerVisible.value && !transition.value && !motion.moving && preparation.idle()
+        }, lifecycle, budget)
     }
     Box(
         modifier.fillMaxSize().tabPageSwipe(
@@ -297,6 +304,7 @@ fun TabPageHost(
                 TabContent(ready = opened, prewarm = prewarm(index)) {
                     CompositionLocalProvider(
                         LocalPageVisible provides seen,
+                        LocalTabPreparation provides preparation,
                         LocalEnterAnimations provides if (opened) PageSignal.True else PageSignal.False,
                     ) { ProvideTabSwipeRegions(regions[index]) { saved.SaveableStateProvider(index) { latestPage(index) } } }
                 }

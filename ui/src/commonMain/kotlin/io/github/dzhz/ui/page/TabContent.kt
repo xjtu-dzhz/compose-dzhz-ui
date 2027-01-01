@@ -7,10 +7,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.SubcomposeLayoutState
@@ -23,6 +25,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import io.github.dzhz.ui.glass.base.PreparationBudget
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -147,6 +150,31 @@ private suspend fun uiQuietFor(window: Duration): Boolean {
     return busyTotal < window * PRECOMPOSE_BUSY_RATIO
 }
 
+/** 每个换页宿主只观察自己下面的看板。触摸状态在准备协程里读取，不触发页面重组。 */
+internal class TabPreparation {
+    private val blockers = mutableStateListOf<() -> Boolean>()
+
+    fun observe(busy: () -> Boolean): () -> Unit {
+        blockers.add(busy)
+        return { blockers.remove(busy) }
+    }
+
+    fun idle(): Boolean = blockers.none { it() }
+}
+
+internal val LocalTabPreparation = staticCompositionLocalOf<TabPreparation?> { null }
+
+/** 允许短暂的常驻动画。忙时跳过这一批，连续两次忙再回到长观察窗。 */
+internal suspend fun awaitTabSlice(busy: Flow<Boolean> = uiBusy, available: () -> Boolean): Boolean {
+    repeat(2) {
+        delay(PRECOMPOSE_GAP)
+        if (!available()) return false
+        // 读取 Recomposer 状态也可能挂起。最后一次检查和推进预组合之间不能再让出 UI 线程。
+        if (!busy.first()) return available()
+    }
+    return false
+}
+
 /** 下一个要后台组合的页：从左到右，跳过当前页（当前页另行处理）。 */
 internal fun precomposeTarget(pageCount: Int, pending: Set<Int>, selected: Int): Int? =
     (0 until pageCount).firstOrNull { it in pending && it != selected }
@@ -165,6 +193,7 @@ internal suspend fun precomposeTabs(
     selected: () -> Int,
     visible: () -> Boolean,
     lifecycleState: StateFlow<Lifecycle.State>,
+    budget: PreparationBudget? = null,
 ) {
     var settle = PRECOMPOSE_SETTLE
     while (true) {
@@ -183,20 +212,18 @@ internal suspend fun precomposeTabs(
             snapshotFlow { visible() }.first { it }
             continue
         }
+        val active = selected()
         if (!uiQuietFor(settle)) {
             settle = PRECOMPOSE_SETTLE
             continue
         }
         settle = PRECOMPOSE_RECHECK
         val burst = TimeSource.Monotonic.markNow()
-        var busyStreak = 0
-        while (burst.elapsedNow() < PRECOMPOSE_BURST && visible()) {
-            // 在帧与帧之间做，不占某一帧
-            delay(PRECOMPOSE_GAP)
-            if (!lifecycleState.value.isAtLeast(Lifecycle.State.STARTED)) break
-            // 连着两次撞上界面忙（开始滚动、切页、转场）就收手；单次多半是常驻小循环的那一下
-            busyStreak = if (uiBusy.first()) busyStreak + 1 else 0
-            if (busyStreak >= 2) {
+        while (burst.elapsedNow() < PRECOMPOSE_BURST) {
+            val allowed = awaitTabSlice {
+                lifecycleState.value.isAtLeast(Lifecycle.State.STARTED) && active == selected() && visible()
+            }
+            if (!allowed) {
                 settle = PRECOMPOSE_SETTLE
                 break
             }
@@ -204,13 +231,22 @@ internal suspend fun precomposeTabs(
             val pending = contents.filterValues { it.backgroundWork }.keys
             val index = precomposeTarget(pageCount, pending, selected()) ?: break
             val target = contents[index] ?: break
-            if (!target.composed) {
-                target.advance(PRECOMPOSE_SLICE)
-            } else {
-                // 允许提前落地的页：落地后下一帧在后台量好，那一帧较重，之后重新观察整段
-                target.finish()
+            val permit = budget?.request(PreparationBudget.Part.Tab)
+            if (budget != null && permit == null) {
                 settle = PRECOMPOSE_SETTLE
                 break
+            }
+            try {
+                if (!target.composed) {
+                    target.advance(PRECOMPOSE_SLICE)
+                } else {
+                    // 允许提前落地的页：落地后下一帧在后台量好，那一帧较重，之后重新观察整段
+                    target.finish()
+                    settle = PRECOMPOSE_SETTLE
+                    break
+                }
+            } finally {
+                permit?.release()
             }
         }
     }

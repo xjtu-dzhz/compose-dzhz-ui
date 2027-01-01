@@ -76,7 +76,9 @@ import io.github.dzhz.ui.nav.RecedingContent
 import io.github.dzhz.ui.nav.recede
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.page.LocalPageTransitionRunning
 import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.LocalTabPreparation
 import io.github.dzhz.ui.glass.base.LocalBoardPreparation
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.surface.CardLight
@@ -212,12 +214,24 @@ fun BoardScaffold(
     val editing = board.editing
     val motion = board.motion
     val preparation = LocalBoardPreparation.current
-    if (preparation != null) {
+    val tabs = LocalTabPreparation.current
+    val touching = if (preparation != null || tabs != null) remember { mutableStateOf(false) } else null
+    if (touching != null) {
         val visible = LocalPageVisible.current
-        LaunchedEffect(board, visible, preparation) {
-            preparation {
-                visible.value && !board.scroll.isScrollInProgress && !board.session.draggingTile && !board.ghostSettling
+        val transition = LocalPageTransitionRunning.current
+        val canInteract = rememberUpdatedState(enabled)
+        val busy = remember(board, touching) {
+            {
+                touching.value || board.scroll.isScrollInProgress || board.session.draggingTile ||
+                    board.ghostSettling || board.editing.on
             }
+        }
+        if (tabs != null) DisposableEffect(tabs, visible, busy) {
+            val remove = tabs.observe { visible.value && busy() }
+            onDispose { remove() }
+        }
+        if (preparation != null) LaunchedEffect(visible, transition, preparation, busy) {
+            preparation { visible.value && !transition.value && canInteract.value && !busy() }
         }
     }
     val session = board.session
@@ -250,7 +264,10 @@ fun BoardScaffold(
     }
     LaunchedEffect(Unit) { board.holdReorder(haptic) }
 
-    val gestures = board.gestureModifier(searching = !enabled, collapsible = topInset > 0.dp, barBottomPx = with(density) { topInset.toPx() }, haptic)
+    val gestures = board.gestureModifier(
+        searching = !enabled, collapsible = topInset > 0.dp, barBottomPx = with(density) { topInset.toPx() },
+        haptic = haptic, touching = touching,
+    )
     if (page != null) BoardBarSampling(page, board)
     Box(Modifier.pageRoot(board, gestures).then(head?.rootModifier ?: Modifier)) {
         Box(Modifier.matchParentSize().then(page?.recordInto(Modifier) ?: Modifier)) {

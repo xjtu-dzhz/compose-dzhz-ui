@@ -5,6 +5,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -1007,6 +1008,7 @@ internal fun BoardState.gestureModifier(
     collapsible: Boolean,
     barBottomPx: Float,
     haptic: HapticFeedback,
+    touching: MutableState<Boolean>?,
 ): Modifier {
     return Modifier.boardDragLayer(
         session = session,
@@ -1029,6 +1031,7 @@ internal fun BoardState.gestureModifier(
     ).pinchToToggleEdit(
         enabled = !searching,
         editing = editShown,
+        touching = touching,
         currentProgress = motion.boardProgress,
         onArm = this::armEdit,
         onDisarm = this::disarmEdit,
