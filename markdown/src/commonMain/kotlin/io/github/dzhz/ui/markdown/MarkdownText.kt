@@ -48,6 +48,7 @@ import androidx.compose.ui.text.withAnnotation
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -178,6 +179,7 @@ fun MarkdownText(
                 is MdBlock.Table -> Column(
                     whole.fillMaxWidth()
                         .background(DzhzTheme.colors.ink.copy(alpha = 0.04f), ContinuousRoundedShape(Corners.Block))
+                        .then(if (block.headers.size > SQUEEZED_COLUMNS) Modifier.wideTable(block.headers.size) else Modifier)
                         .padding(vertical = 4.dp)
                 ) {
                     val cols = block.headers.size.coerceAtLeast(1)
@@ -512,7 +514,21 @@ private fun parseParaWithMath(lines: List<String>, start: Int, out: MutableList<
 
 private fun String.isMathStop(): Boolean = trimStart().let { it.isBlank() || it.openingFence() != null || headingRe.matches(it) }
 
-// 顺序即优先级：图片 | ***粗斜*** | **粗** | ~~删除~~ | `码` | *斜* | _斜_ | [文字](链接) | 行内公式
+/** 这么多列以内平分宽度，再多每列至少 [COLUMN_WIDTH]，放不下就横着滑。 */
+private const val SQUEEZED_COLUMNS = 4
+private val COLUMN_WIDTH = 72.dp
+
+@Composable
+private fun Modifier.wideTable(columns: Int): Modifier = clip(ContinuousRoundedShape(Corners.Block))
+    .ownsHorizontalDrag().horizontalScroll(rememberScrollState())
+    // 横滑的容器不限宽，最小宽度仍是外面给的那么宽
+    .layout { measurable, constraints ->
+        val width = maxOf(constraints.minWidth, (COLUMN_WIDTH * columns).roundToPx())
+        val table = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(width, table.height) { table.place(0, 0) }
+    }
+
+// 顺序即优先级：图片 | ***粗斜*** | **粗** | ~~删除~~ | `码` | *斜* | _斜_ | [文字](链接) | 网址 | 行内公式
 private const val INLINE_BASE =
     """!\[([^\]]*)]\(([^)]+)\)""" +          // 1 img-alt, 2 img-url
         """|\*\*\*(.+?)\*\*\*""" +           // 3 bold-italic
@@ -522,13 +538,15 @@ private const val INLINE_BASE =
         """|\*(?!\s)(.+?)(?<!\s)\*""" +     // 7 italic：两头是空格的是乘号
         // 8 italic：挨着字母、数字的是文件名和网址里的下划线
         """|(?<![\p{L}\p{N}_])_(?!\s)(.+?)(?<!\s)_(?![\p{L}\p{N}_])""" +
-        """|\[([^\]]+)]\(([^)]+)\)"""       // 9 link-text, 10 link-url
+        """|\[([^\]]+)]\(([^)]+)\)""" +     // 9 link-text, 10 link-url
+        // 11 直接写出来的网址：只认 ASCII，后面紧跟的中文不算；* 留给强调
+        """|(?<![A-Za-z0-9])(https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()+,;=%]+)"""
 private val inlineNoMathRe = Regex(INLINE_BASE)
 private val inlineRe = Regex(
     INLINE_BASE +
-        // 11 行内公式 $…$：紧挨 $ 的不能是空格，免得把「$5 和 $10」这种美元金额当公式
+        // 12 行内公式 $…$：紧挨 $ 的不能是空格，免得把「$5 和 $10」这种美元金额当公式
         """|\$(?! )([^$\n]+?)(?<! )\$""" +
-        """|\\\((.+?)\\\)"""                 // 12 行内公式 \(…\)
+        """|\\\((.+?)\\\)"""                 // 13 行内公式 \(…\)
 )
 
 /**
@@ -573,8 +591,13 @@ internal fun inlineMarkdown(
     parseMath: Boolean = true,
     words: MarkdownWords = MarkdownWords(),
 ): AnnotatedString = buildAnnotatedString {
-    if (depth >= 16 || s.none { it in "*_~[`$\\" }) { append(s); return@buildAnnotatedString }
+    if (depth >= 16 || (s.none { it in "*_~[`$\\" } && "://" !in s)) { append(s); return@buildAnnotatedString }
     fun nested(text: String) = inlineMarkdown(text, linkColor, codeBg, errorColor, onLink, depth + 1, parseMath, words)
+    fun link(url: String, label: String) = withLink(LinkAnnotation.Clickable(
+        tag = url,
+        styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+        linkInteractionListener = { onLink(url) }
+    )) { append(label) }
     var last = 0
     for (m in (if (!parseMath || s.length > MAX_MATH_LINE) inlineNoMathRe else inlineRe).findAll(s)) {
         if (m.range.first > last) append(s.substring(last, m.range.first))
@@ -590,8 +613,8 @@ internal fun inlineMarkdown(
             } else {
                 withStyle(SpanStyle(color = linkColor)) { append("🖼 ${g[1].ifBlank { words.picture }}") }
             }
-            g.size > 11 && (g[11].isNotEmpty() || g[12].isNotEmpty()) -> {
-                val tex = g[11].ifEmpty { g[12] }.trim()
+            g.size > 12 && (g[12].isNotEmpty() || g[13].isNotEmpty()) -> {
+                val tex = g[12].ifEmpty { g[13] }.trim()
                 withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) {
                     withAnnotation(TEX_TAG, tex) { appendInlineContent(TEX_ID_PREFIX + tex, m.value) }
                 }
@@ -610,17 +633,32 @@ internal fun inlineMarkdown(
                         append("[${g[9]}（${words.linkBlocked}）]")
                     }
                 } else {
-                    withLink(LinkAnnotation.Clickable(
-                        tag = url,
-                        styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
-                        linkInteractionListener = { onLink(url) }
-                    )) { append(g[9]) }
+                    link(url, g[9])
                 }
+            }
+            g[11].isNotEmpty() -> {
+                val url = g[11].withoutTrailingMarks()
+                if (url.endsWith("://")) append(url) else link(url, url)
+                last = m.range.first + url.length
+                continue
             }
         }
         last = m.range.last + 1
     }
     if (last < s.length) append(s.substring(last))
+}
+
+/** 网址末尾的标点是句子的；右括号只有在网址里有左括号和它配对时才算网址的。 */
+private fun String.withoutTrailingMarks(): String {
+    var end = length
+    while (end > 0) {
+        val c = this[end - 1]
+        val open = when (c) { ')' -> '('; ']' -> '['; else -> null }
+        val extra = if (open == null) c in ".,;:!?'" else (0 until end).count { this[it] == c } > (0 until end).count { this[it] == open }
+        if (!extra) break
+        end--
+    }
+    return substring(0, end)
 }
 
 private const val TEX_TAG = "agent-tex"

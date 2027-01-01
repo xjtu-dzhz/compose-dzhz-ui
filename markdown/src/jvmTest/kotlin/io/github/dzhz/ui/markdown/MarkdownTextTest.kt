@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.markdown
 
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -134,4 +135,28 @@ class MarkdownTextTest {
         listOf(MdBlock.Quote("第一行\n\n第三行"), MdBlock.Para("正文"), MdBlock.Quote("另一段")),
         parseBlocks("> 第一行\n>\n> 第三行\n正文\n> 另一段"),
     )
+
+    private fun links(text: String) = render(text).let { it.getLinkAnnotations(0, it.length) }.map { (it.item as LinkAnnotation.Clickable).tag }
+
+    /** 直接写出来的网址能点，紧跟着的标点和中文不算进去，文字一个不少。 */
+    @Test fun bareUrlsAreLinks() {
+        for ((text, urls) in listOf(
+            "见https://x.cn/a_b_c?q=1。" to listOf("https://x.cn/a_b_c?q=1"),
+            "（https://x.cn/a）和 https://x.cn/b." to listOf("https://x.cn/a", "https://x.cn/b"),
+            "(https://x.cn/a)" to listOf("https://x.cn/a"),
+            "https://x.cn/wiki/A_(b)" to listOf("https://x.cn/wiki/A_(b)"),
+            "https:// 后面没有地址" to emptyList(),
+        )) {
+            assertEquals(urls, links(text), text)
+            assertEquals(text, render(text).text)
+        }
+        assertEquals(listOf("https://x.cn/a"), links("**https://x.cn/a**"))
+        assertEquals(listOf("https://x.cn/a"), links("[https://x.cn/b](https://x.cn/a)"), "写成链接的只有一个")
+        assertTrue(links("`https://x.cn/a`").isEmpty())
+    }
+
+    @Test fun mathStillWorksNextToAUrl() {
+        val result = render("https://x.cn/a 里的 ${d}x^2${d} 和 \\(y\\)")
+        assertEquals(listOf("x^2", "y"), inlineTexOf(result))
+    }
 }
