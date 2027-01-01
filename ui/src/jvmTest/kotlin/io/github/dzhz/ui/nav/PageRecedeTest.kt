@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
+import io.github.dzhz.ui.overlay.OverlayHost
+import io.github.dzhz.ui.overlay.OverlayLayer
 import io.github.dzhz.ui.page.AppPageScaffold
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -99,6 +101,25 @@ class PageRecedeTest {
                     }
                 }
             }, seen) { rest, back -> assertReceded(rest.getValue("整页"), back.getValue("整页")) }
+        }
+    }
+
+    /** 弹层从页面里打开，却不在那一页里：自己不退，里面用了骨架也不改变那一页怎么退。 */
+    @Test fun overlaysDoNotRecedeWithThePageThatOpenedThem() {
+        val seen = mutableMapOf<String, LayoutCoordinates>()
+        val mark: @Composable (String) -> Unit = { name -> Box(Modifier.size(48.dp).onGloballyPositioned { seen[name] = it }) }
+        recedes({ depth ->
+            OverlayHost {
+                RecedePage(depth) {
+                    RecedingPage(Modifier.fillMaxSize()) {
+                        mark("整页")
+                        OverlayLayer(interactive = true) { AppPageScaffold { mark("弹层") } }
+                    }
+                }
+            }
+        }, seen) { rest, back ->
+            assertEquals(rest["弹层"], back["弹层"])
+            assertReceded(rest.getValue("整页"), back.getValue("整页"))
         }
     }
 

@@ -39,9 +39,9 @@ import io.github.dzhz.ui.nav.TakeOverReceding
 /**
  * 一页的骨架：正文铺满，顶栏、底栏、悬浮按钮、提示条盖在上面。正文从参数里拿到要让开多少：
  * 有顶栏让顶栏，没有就让状态栏，底下同理。外层已经让过的不再让一遍。
- * 上面打开下一页时只有正文往后退，顶栏、底栏、悬浮按钮留在原处。
+ * 上面打开下一页时只有正文往后退，顶栏、底栏、悬浮按钮留在原处。正文里再套一层骨架时，里层的栏算外层的正文，会跟着退；外层只当容器的传 `recedeBody = false`。
  *
- * @param recedeBody 正文由骨架来退；正文里自己用 `RecedingBody` 包了的给 `false`
+ * @param recedeBody 正文由骨架来退；正文里自己用 `RecedingBody` 包了的、外层只当容器的给 `false`
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

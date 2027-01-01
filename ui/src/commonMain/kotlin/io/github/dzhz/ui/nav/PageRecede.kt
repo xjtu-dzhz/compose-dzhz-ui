@@ -171,6 +171,11 @@ fun RecedingBody(content: @Composable () -> Unit) {
     if (LocalRecedingScope.current == null) content() else RecedingContent { content() }
 }
 
+/** 弹层、提示、独立窗口从页面里打开，却不在那一页里：不跟着它往后退，里面用了骨架也不算那一页的。 */
+@Composable
+internal fun OutsidePages(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalPageRecede provides null, LocalRecedingScope provides null, content = content)
+
 /** @param whole 此刻是不是由这一层来缩 */
 @Composable
 private fun Receding(recede: PageRecede?, whole: () -> Boolean, modifier: Modifier, behind: Color, content: @Composable BoxScope.() -> Unit) {
