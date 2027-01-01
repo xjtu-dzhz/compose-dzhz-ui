@@ -48,5 +48,5 @@ Row(Modifier.toggleable(done, role = Role.Checkbox) { done = it }) {
 | `checked` | 是否勾选 | 必填 |
 | `onCheckedChange` | 点了以后的新值；`null` 时只显示 | 必填 |
 | `modifier` | 图形固定 24dp，内边距加在这里可以扩大点按范围 | `Modifier` |
-| `label` | 勾选框后面的一句话，不给就只有勾选框 | 无 |
+| `label` | 勾选框后面的一句话，不给就只有勾选框；给了以后 `onCheckedChange` 不能是 `null` | 无 |
 | `enabled` | 能不能点；不能点时变淡 | `true` |

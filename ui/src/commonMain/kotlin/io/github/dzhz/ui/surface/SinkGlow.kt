@@ -144,8 +144,10 @@ internal fun CardBody(
 ) {
     val shape = remember(corner) { ContinuousRoundedShape(corner) }
     val origin = rememberTapOrigin(corner, onClick != null)
+    // 底色和页面一样的那种只是圈出一块地方，里面仍按放在页面上挑颜色
+    val inCard = color != DzhzTheme.colors.page
     if (onClick == null && onLongPress == null) {
-        Column(modifier.then(origin.modifier).clip(shape).then(behind).background(color).padding(padding)) { CompositionLocalProvider(LocalInCard provides true) { content() } }
+        Column(modifier.then(origin.modifier).clip(shape).then(behind).background(color).padding(padding)) { CompositionLocalProvider(LocalInCard provides inCard) { content() } }
         return
     }
     val source = remember { MutableInteractionSource() }
@@ -160,7 +162,7 @@ internal fun CardBody(
         modifier.then(origin.modifier).pressScale(source, 0.975f).then(own.watch).touchable(touch).clip(shape).then(behind)
             .softRim(shape, color, false, touch.dark, touch.rim, own::mine).drawBehind { if (own.mine()) touch.light?.invoke(this) }
             .then(press).padding(padding),
-    ) { CompositionLocalProvider(LocalInCard provides true) { content() } }
+    ) { CompositionLocalProvider(LocalInCard provides inCard) { content() } }
 }
 
 /** 这一下是不是按在自己身上：按着里面的小按钮时，外面这张卡收不到按下，也就不该跟着亮。 */

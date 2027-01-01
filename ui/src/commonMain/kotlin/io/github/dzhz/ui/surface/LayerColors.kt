@@ -22,9 +22,13 @@ object LayerColors {
     val card: Color
         @Composable get() = DzhzTheme.colors.card
 
-    /** 可以点、可以填的一格的底：直接放在页面、面板上就是 [card]；放在卡片里换成浅灰，不然和卡片融成一片。 */
+    /** 可以点、可以填的一格的底：直接放在页面、面板上就是 [card]；放在卡片里换一档，不然和卡片融成一片。深色下两级本来就近，换足一级。 */
     val cell: Color
-        @Composable get() = if (LocalInCard.current) button.copy(alpha = 0.62f).compositeOver(card) else card
+        @Composable get() = when {
+            !LocalInCard.current -> card
+            LocalIsDarkTheme.current -> button
+            else -> button.copy(alpha = 0.62f).compositeOver(card)
+        }
 
     /**
      * 淡淡染上 [hue] 的底：选中的一格、次一级的主操作。全库只用这一个算法。

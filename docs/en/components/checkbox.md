@@ -48,5 +48,5 @@ If only one item can be selected, use a [radio](/en/components/radio). For a set
 | `checked` | Whether it is checked | required |
 | `onCheckedChange` | Receives the new value; display only when `null` | required |
 | `modifier` | The mark is always 24dp. Padding added here enlarges the touch area | `Modifier` |
-| `label` | The statement after the checkbox; leave it out for the checkbox alone | none |
+| `label` | The statement after the checkbox; leave it out for the checkbox alone. With a label, `onCheckedChange` cannot be `null` | none |
 | `enabled` | Whether it responds; faded when it does not | `true` |
