@@ -463,7 +463,7 @@ private fun GlassPageTitle(
             if (providedStyle.color.isSpecified) style.copy(color = providedStyle.color) else style
         }
     }
-    // 长标题先按固定可用宽度缩字号塞进一行，缩到一半（且不低于 18sp）还放不下才省略。
+    // 大标题可缩至一半，紧凑标题沿用原来六成的下限，避免默认 18sp 的小标题完全不能缩小。
     // 这里直接用 TextMeasurer 在顶栏给定的固定宽度内逐档测量，避免部分平台上 BasicText.autoSize
     // 在大字号单行省略场景下不收缩（如「用户协议与免责声明」「WebDAV 云端备份」）。
     // 宽度上限是顶栏给的固定值（展开、收起两端都放得下），折叠过程中不变，字号不会逐帧跳。
@@ -478,7 +478,7 @@ private fun GlassPageTitle(
                     titleStyle
                 } else {
                     val maxSp = maxSize.value
-                    val minSp = minOf(maxSp, maxOf(18f, maxSp * 0.5f))
+                    val minSp = minOf(maxSp * 0.6f, maxOf(18f, maxSp * 0.5f))
                     var chosen = maxSp
                     val fitConstraints = Constraints(maxWidth = maxWidthPx)
                     while (chosen > minSp) {
