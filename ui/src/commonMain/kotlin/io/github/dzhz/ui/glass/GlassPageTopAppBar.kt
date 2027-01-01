@@ -6,13 +6,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -29,8 +29,12 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
@@ -459,20 +463,54 @@ private fun GlassPageTitle(
             if (providedStyle.color.isSpecified) style.copy(color = providedStyle.color) else style
         }
     }
-    // 长标题先缩字号塞进一行，缩到六成还放不下才省略。
+    // 大标题可缩至一半，紧凑标题沿用原来六成的下限，避免默认 18sp 的小标题完全不能缩小。
+    // 这里直接用 TextMeasurer 在顶栏给定的固定宽度内逐档测量，避免部分平台上 BasicText.autoSize
+    // 在大字号单行省略场景下不收缩（如「用户协议与免责声明」「WebDAV 云端备份」）。
     // 宽度上限是顶栏给的固定值（展开、收起两端都放得下），折叠过程中不变，字号不会逐帧跳。
-    val maxSize = titleStyle.fontSize
-    val autoSize = if (maxSize.isSp) {
-        TextAutoSize.StepBased(minFontSize = (maxSize.value * 0.6f).sp, maxFontSize = maxSize, stepSize = 1.sp)
-    } else null
     val titleText: @Composable () -> Unit = {
-        BasicText(
-            text = title,
-            style = titleStyle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            autoSize = autoSize,
-        )
+        val textMeasurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        BoxWithConstraints {
+            val maxWidthPx = constraints.maxWidth
+            val fittedStyle = remember(title, titleStyle, maxWidthPx, density.density, density.fontScale, textMeasurer) {
+                val maxSize = titleStyle.fontSize
+                if (!maxSize.isSp || !constraints.hasBoundedWidth || maxWidthPx <= 0) {
+                    titleStyle
+                } else {
+                    val maxSp = maxSize.value
+                    val minSp = minOf(maxSp * 0.6f, maxOf(18f, maxSp * 0.5f))
+                    var chosen = maxSp
+                    val fitConstraints = Constraints(maxWidth = maxWidthPx)
+                    while (chosen > minSp) {
+                        val candidate = titleStyle.copy(fontSize = chosen.sp)
+                        val result = textMeasurer.measure(
+                            text = title,
+                            style = candidate,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            constraints = fitConstraints,
+                        )
+                        if (!result.didOverflowWidth && result.size.width <= maxWidthPx) break
+                        chosen = (chosen - 1f).coerceAtLeast(minSp)
+                    }
+                    if (chosen == maxSp) titleStyle else {
+                        val scaledLineHeight = if (titleStyle.lineHeight.isSp) {
+                            (titleStyle.lineHeight.value * chosen / maxSp).sp
+                        } else titleStyle.lineHeight
+                        titleStyle.copy(fontSize = chosen.sp, lineHeight = scaledLineHeight)
+                    }
+                }
+            }
+            BasicText(
+                text = title,
+                style = fittedStyle,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { contentDescription = title },
+            )
+        }
     }
     if (subtitle == null) {
         // 手势挂在这一层、并且铺满顶栏分给标题的那一条：划的落点和看得见的标题对得上，
