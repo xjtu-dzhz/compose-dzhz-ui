@@ -18,6 +18,8 @@ TextLink("See all", onClick = { openAll() }, chevron = true)
 
 `chevron` adds a small arrow after the text, meaning that it leads to another page.
 
+Inside a coloured notice, set `color` to the text colour of the notice instead of the accent.
+
 ## Touch area
 
 The default padding fits in a heading row without making it taller. When the link stands on its own, such as for "Retry" or "Show more", use the larger one:

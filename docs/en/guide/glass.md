@@ -65,6 +65,8 @@ Box(Modifier.fillMaxSize()) {
 - Attach a source to one node only.
 - Put `recordInto` before `background` so the background is recorded. If the background is drawn further out, supply it with `source.setBase(color)`.
 
+Page and bottom bar sources are separate layers by default, so call `setBase` on each when both need a background. `asPageBackdrop()` on the bar source shares its layer, and one call is enough.
+
 ## Glass must not record itself
 
 Place a glass control **outside** the recorded layer, next to it. Inside, it would be sampling itself; nothing can be sampled in that case and the glass comes out empty.
@@ -92,6 +94,8 @@ ProvideGlassHostTransform(scale = { 0.6f + 0.4f * shown }, alpha = { shown }) {
 ```
 
 Both values are read while drawing, so the animation does not recompose. It applies to glass controls such as round buttons and panels, not to ordinary content beside them. Moving glass is fine; use `Modifier.offset`. Page transitions are fine too, because the shadows stay within the screen.
+
+The same applies to ordinary controls that draw their own shadow. Set alpha, scale and `shadowElevation` in one `graphicsLayer`; split across two layers, the shadow is clipped.
 
 ## When glass is not available
 

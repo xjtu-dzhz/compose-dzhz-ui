@@ -30,6 +30,8 @@ PillButton("提交", { phase = ButtonPhase.Busy; send() }, primary = true, phase
 
 知道进度时再给 `progress`，按钮会从左往右填满。
 
+一排有几个按钮时，只给点的那一个 `Busy`，其余的给 `enabled = false`。
+
 ## 按住确认
 
 无法撤销的操作用它：按住从左填满才执行，提前松手退回。文字要写明「按住」。

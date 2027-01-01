@@ -29,6 +29,8 @@ Row(Modifier.previewMenuAnchor(menu).appCombinedClickable(onLongClick = menu::op
 
 菜单项的写法和[按钮变菜单](/components/icon-menu)相同，内容也不是 `@Composable`。这里点任何一项都会收起菜单，多选的 `check` 不适合放进来。
 
+长按已经用来多选或排序的列表，不要再加这个菜单。
+
 ## 底色
 
 列表里的行本身没有底色，浮起来时要有一块底，`containerColor` 给所在卡片的颜色。

@@ -65,6 +65,8 @@ Box(Modifier.fillMaxSize()) {
 - 一个采样源只挂在一个节点上。
 - `recordInto` 写在 `background` 前面，底色才会录进去。底色画在外层时，用 `source.setBase(颜色)` 补上。
 
+页面和底栏的采样源默认是两层，都要补底色时分别调用 `setBase`。底栏的 `asPageBackdrop()` 与底栏共用一层，只需调用一次。
+
 ## 自己不能录进自己
 
 玻璃控件要放在录下的那一层**外面**，和它并排。放在里面就成了自己取自己，这时会取不到内容，玻璃里是空的。
@@ -92,6 +94,8 @@ ProvideGlassHostTransform(scale = { 0.6f + 0.4f * shown }, alpha = { shown }) {
 ```
 
 两个值在绘制时读，动画每一帧都不会重组。它作用于圆钮、面板这类玻璃控件，不影响里面的普通内容。位移没有问题，用 `Modifier.offset`。整页一起转场也没有问题，投影不会超出屏幕。
+
+自己画投影的普通控件也一样：透明度、缩放和 `shadowElevation` 写在同一个 `graphicsLayer` 里，拆成内外两层时投影会被裁掉。
 
 ## 画不出玻璃时
 
