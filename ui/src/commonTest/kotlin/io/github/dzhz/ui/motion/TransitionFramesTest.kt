@@ -6,6 +6,32 @@ import kotlin.test.assertSame
 
 class TransitionFramesTest {
     @Test
+    fun cancellationBeforeFirstFrameReleasesTheInitialVoteOnce() {
+        val rates = mutableListOf<Int>()
+        val vote = TransitionFrames { _, rate -> rates += rate }
+        vote.start()
+        vote.start()
+        vote.clear()
+        vote.clear()
+        assertEquals(listOf(120, 0), rates)
+    }
+
+    @Test
+    fun firstFrameRefreshesAnEarlyVoteOnTheSameToken() {
+        val rates = mutableListOf<Int>()
+        val owners = mutableListOf<Any>()
+        val vote = TransitionFrames { owner, rate -> owners += owner; rates += rate }
+        vote.start()
+        vote.frame(120_000_000L, true)
+        vote.frame(128_000_000L, true)
+        vote.frame(160_000_000L, true)
+        vote.frame(168_000_000L, false)
+        vote.clear()
+        assertEquals(listOf(120, 120, 120, 0), rates)
+        owners.forEach { assertSame(vote, it) }
+    }
+
+    @Test
     fun reverseKeepsVoteAndRestReleasesItOnce() {
         val rates = mutableListOf<Int>()
         val owners = mutableListOf<Any>()

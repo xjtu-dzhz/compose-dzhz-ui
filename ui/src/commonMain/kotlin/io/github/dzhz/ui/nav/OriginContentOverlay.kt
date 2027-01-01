@@ -53,6 +53,13 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
         var tail = 0
         val frames = report?.let { TransitionFrames(it) }
         try {
+            // 按键返回没有触摸提频。叠加层开始组合时就为下一帧申请，不能等那一帧到了才报。
+            if (frames != null && scale.value > 0f) {
+                val active = ExpandOrigins.contentTransition.value
+                if (active != null && active.motion === transition.motion && !active.overlayReady &&
+                    !active.held && !active.ending && !active.endRequested
+                ) frames.start()
+            }
             while (true) {
                 // 在帧回调里推进。只取时间戳再等协程恢复，绘制可能已经用上一帧的窗口画完了。
                 live = androidx.compose.runtime.withFrameNanos { now ->

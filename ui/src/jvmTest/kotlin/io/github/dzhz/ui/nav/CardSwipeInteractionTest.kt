@@ -30,6 +30,7 @@ import io.github.dzhz.ui.board.rememberBoard
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
+import io.github.dzhz.ui.motion.LocalTransitionFrameRate
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,6 +51,7 @@ class CardSwipeInteractionTest {
     private fun scene(
         predictiveBack: DirectNavigationEventInput? = null,
         corner: Float = 0f,
+        report: ((Any, Int) -> Unit)? = null,
         detail: @Composable () -> Unit = {},
         test: InputScene.() -> Unit,
     ) {
@@ -66,7 +68,7 @@ class CardSwipeInteractionTest {
         })
         try {
             InputScene.run(InputProfile.Touch, {
-                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner, LocalTransitionFrameRate provides report) {
                     PageHost(stack, onBack = {
                         backs++
                         if (stack.size > 1) stack.removeAt(stack.lastIndex)
@@ -99,6 +101,22 @@ class CardSwipeInteractionTest {
         assertEquals(2, stack.size)
         assertEquals(TestPage.Library, stack.last())
         assertNull(ExpandOrigins.contentTransition.value)
+    }
+
+    @Test
+    fun backWithoutTouchRequestsFramesBeforeOverlayHandoff() {
+        val votes = mutableListOf<Pair<Boolean, Int>>()
+        scene(report = { _, fps -> votes += (ExpandOrigins.contentTransition.value?.overlayReady == true) to fps }) {
+            openCard()
+            advance(3000)
+            votes.clear()
+            stack.removeAt(stack.lastIndex)
+            repeat(26) { frame(33) }
+            assertEquals(false to 120, votes.first())
+            assertEquals(0, votes.last().second)
+            assertEquals(1, votes.count { it.second == 0 })
+            assertNull(ExpandOrigins.contentTransition.value)
+        }
     }
 
     /** 返回抬手后第一帧的高度变化。每轮都从该轮最后的跟手位置开始算。 */
