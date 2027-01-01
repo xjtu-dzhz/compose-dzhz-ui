@@ -69,6 +69,31 @@ class BoardScrollTimingTest {
         }
     }
 
+    @Test fun aContinuousSlowDragScrollsBeforeTheTileCanTakeItAsALongPress() {
+        for (step in listOf(0.5f, 1f)) {
+            val scroll = ScrollState(0)
+            lateinit var board: BoardState
+            InputScene.run(InputProfile.Touch, {
+                board = rememberBoard(layout, {}, scroll = scroll)
+                BoardScaffold(board, faces, BoardLook())
+            }) {
+                advance(900)
+                val from = assertNotNull(find("page1"))
+                touchDown(from)
+                val count = (40f / step).toInt()
+                for (i in 1..count) {
+                    touchMove(from - Offset(0f, i * step))
+                    assertTrue(!board.session.active && !board.editing.on, "第 ${i} 次移动误拿起卡片")
+                    if (i * step >= 12f) {
+                        assertEquals((i * step - 10.8f).roundToInt(), scroll.value, "第 ${i} 次移动")
+                    }
+                }
+                touchUp(from - Offset(0f, 40f))
+                assertEquals(0, clicks)
+            }
+        }
+    }
+
     @Test fun aTapMayWobbleMoveDiagonallyOrPullAgainstTheTop() {
         val scroll = ScrollState(0)
         InputScene.run(InputProfile.Touch, {
@@ -90,7 +115,17 @@ class BoardScrollTimingTest {
             tap(-4, -2, -12)
             tap(-4, -8, -12, dx = 8)
             tap(-4, -8, -12, cadence = 100)
+            tap(-2, -4, -6, -8, -10, -12, cadence = 48)
             tap(4, 8, 12)
+
+            // 先停住再稳定挪动，不能套用连续慢拖的规则。
+            val before = clicks
+            touchDown(from)
+            advance(96)
+            for (i in 1..12) touchMove(from - Offset(0f, i.toFloat()))
+            touchUp(from - Offset(0f, 12f))
+            assertEquals(0, scroll.value)
+            assertEquals(before + 1, clicks)
         }
     }
 

@@ -50,6 +50,8 @@ private fun Modifier.watchBoardScroll(board: BoardState, config: ScrollConfig): 
             var largest = 0f
             var samples = 0
             var dy = 0f
+            var lastTime = down.uptimeMillis
+            var continuous = true
             while (true) {
                 val move = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
                 if (move.id != down.id || !move.pressed || move.isConsumed) break
@@ -58,8 +60,15 @@ private fun Modifier.watchBoardScroll(board: BoardState, config: ScrollConfig): 
                 dy += delta.y
                 largest = maxOf(largest, abs(delta.y))
                 val elapsed = move.uptimeMillis - down.uptimeMillis
-                if (abs(dy) >= config.base.touchSlop || elapsed > 150) break
+                if (abs(dy) >= config.base.touchSlop) break
                 samples++
+                // 慢拖可能要超过 150 ms 才够起步距离。只接纳从按下就一直在动的轨迹，
+                // 按住后再挪、零散的抖动和接近长按的手势继续交给系统判断。
+                if (move.uptimeMillis - lastTime > 40L) continuous = false
+                lastTime = move.uptimeMillis
+                if (elapsed > 150L &&
+                    (!continuous || samples < 6 || elapsed > config.base.longPressTimeoutMillis * 3 / 4)
+                ) break
                 // 一次大挪动加几下抖动不算稳定的纵向意图。到边缘后仍沿用下拉刷新等原有手感。
                 if (samples < 3 || elapsed < 24 || largest * 2f > abs(dy) || abs(dy) <= config.directedSlop) {
                     if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) break
