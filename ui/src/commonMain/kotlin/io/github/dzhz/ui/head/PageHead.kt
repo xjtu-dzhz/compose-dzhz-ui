@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.LocalUiWords
@@ -211,27 +213,29 @@ private val RecordHead: ContentDrawScope.() -> Unit = { drawContent() }
 fun HeadPicture(head: HeadState, animated: Boolean = true, alpha: () -> Float = { 1f }) {
     val covered by remember(head) { derivedStateOf { head.scroll.value > head.height / 3 } }
     LightStatusBarIcons(head.lightInk && !covered && LocalPageVisible.current.value && LocalBottomBarHidden.current?.value != true)
-    if (head.height == 0) return
+    val initial = head.height == 0
+    // 只提前画现成的底色，不把图片解码和自绘动画移到启动首帧。
+    if (initial && !head.image.hasStaticFill) return
     val density = LocalDensity.current
     val height = with(density) { head.height.toDp() } + Reach
     val frame = with(density) {
         HeroFrame.of(Size(head.width.toFloat(), height.toPx()), head.card, fade = (Reach - SolidPart).toPx(), width = head.width.toDp())
     }
     // 没有图时也照样报：从「无」改选图片，裁剪框要用
-    LaunchedEffect(frame) { head.frame = frame }
+    if (!initial) LaunchedEffect(frame) { head.frame = frame }
     val still = head.still
     val live = head.frost
     val none = head.image == HeadImage.None
     SideEffect { head.pictureAlpha = alpha }
     val front = remember(head, none, still, live, height, density) {
-        if (none) null else with(density) { GlassFront(still, live, (height - (Reach - SolidPart)).toPx(), height.toPx()) { head.pictureAlpha() } }
+        if (none || initial) null else with(density) { GlassFront(still, live, (height - (Reach - SolidPart)).toPx(), height.toPx()) { head.pictureAlpha() } }
     }
     SideEffect { head.front = front }
     if (none) return
     Box(
         Modifier
             .fillMaxWidth()
-            .height(height)
+            .then(if (initial) Modifier.initialHeadSize(head) else Modifier.height(height))
             .graphicsLayer {
                 this.alpha = alpha()
                 transformOrigin = TransformOrigin(0.5f, 0f)
@@ -250,6 +254,19 @@ fun HeadPicture(head: HeadState, animated: Boolean = true, alpha: () -> Float = 
                 }
             },
     ) { HeadPainting(head.image, Modifier.matchParentSize().then(head.capture), animated) }
+}
+
+private val HeadImage.hasStaticFill: Boolean
+    get() = this is HeadImage.Solid || this is HeadImage.Skin && hero.image == null && hero.imageDark == null
+
+/** 首次组合还不知道头部高度。等同一帧的滚动内容都量完，再按实测尺寸放入头图。 */
+private fun Modifier.initialHeadSize(head: HeadState) = layout { measurable, constraints ->
+    layout(constraints.minWidth, constraints.minHeight) {
+        if (head.height > 0) {
+            val height = constraints.constrainHeight(head.height + Reach.roundToPx())
+            measurable.measure(constraints.copy(minHeight = height, maxHeight = height)).place(0, 0)
+        }
+    }
 }
 
 /** 滚动内容最上面那一段；它有多高，后面的图就铺多远。 */

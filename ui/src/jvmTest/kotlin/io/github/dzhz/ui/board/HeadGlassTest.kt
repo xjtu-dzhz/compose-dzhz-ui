@@ -24,10 +24,13 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.head.HeadContent
 import io.github.dzhz.ui.head.HeadImage
 import io.github.dzhz.ui.head.rememberHead
+import io.github.dzhz.ui.skin.SkinHero
 import io.github.dzhz.ui.theme.DzhzTheme
 import javax.swing.SwingUtilities
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +43,44 @@ import org.jetbrains.skia.Bitmap
  */
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class HeadGlassTest {
+    @Test fun skinBehindLightTextIsVisibleOnTheFirstFrame() {
+        val sky = listOf(Color(0xff2b3a67), Color(0xffb5577a), Color(0xfff2a65a))
+        checkFirstFrame(HeadImage.Skin(SkinHero(sky, lightText = true)))
+    }
+
+    @Test fun solidBehindLightTextIsVisibleOnTheFirstFrame() = checkFirstFrame(HeadImage.Solid(Color.Blue))
+
+    private fun checkFirstFrame(image: HeadImage) = SwingUtilities.invokeAndWait {
+        val clock = StandardTestDispatcher()
+        val scroll = ScrollState(0)
+        val scene = ImageComposeScene(360, 720, Density(1f), coroutineContext = clock) {
+            DzhzTheme(dark = false) {
+                val head = rememberHead(scroll, image)
+                BoardScaffold(
+                    rememberBoard(BoardLayout(emptyList()), {}, scroll = scroll), emptyMap(), BoardLook(),
+                    background = { Box(Modifier.matchParentSize().background(Color.White)) },
+                    head = head,
+                    headContent = { width -> HeadContent(head, width) { Spacer(Modifier.height(160.dp)) } },
+                )
+            }
+        }
+        try {
+            val frames = List(2) { index ->
+                clock.scheduler.advanceTimeBy(16)
+                scene.render((index + 1L) * 16_000_000L).use { frame ->
+                    Bitmap.makeFromImage(frame).use { bitmap ->
+                        // 问候、大卡、第一组标题、渐隐段和头图之外。
+                        listOf(48, 130, 204, 320, 390).map { bitmap.getColor(40, it) }
+                    }
+                }.also { clock.scheduler.runCurrent() }
+            }
+            assertNotEquals(frames.first().last(), frames.first().first())
+            assertEquals(frames.last(), frames.first())
+        } finally {
+            scene.close()
+        }
+    }
+
     @Test fun frostedCardsShowTheHeadBehindThem() = check(refraction = false)
     @Test fun refractingCardsShowTheHeadBehindThem() = check(refraction = true)
 
