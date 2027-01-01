@@ -95,6 +95,32 @@ class PrivacyVeilTest {
         }
     }
 
+    /** 这次运行里一个开关都没改过，画面只从存储读过：改了存储再重读，同样马上遮住。 */
+    @Test fun reloadCoversAnOpenPageWhenNoSwitchWasTouched() {
+        val previous = UiStore.open
+        val saved = mutableMapOf<String, Boolean>()
+        UiStore.open = {
+            object : UiStore {
+                override fun getBoolean(key: String, default: Boolean) = saved[key] ?: default
+                override fun putBoolean(key: String, value: Boolean) { saved[key] = value }
+            }
+        }
+        // 丢掉别的用例在内存里留下的开关
+        PrivacyVeilPrefs.reload()
+        try {
+            InputScene.run(InputProfile.Touch, { PrivateContent(Amounts, "余额") { Text("12.34") } }) {
+                assertNotNull(find("12.34"))
+                saved["amounts"] = true
+                PrivacyVeilPrefs.reload()
+                advance(100)
+                assertNotNull(find("余额，已隐藏")); assertNull(find("12.34"))
+            }
+        } finally {
+            UiStore.open = previous
+            PrivacyVeilPrefs.reload()
+        }
+    }
+
     /** 成绩行：按在遮住的分数上，长按归那一行（多选），轻点只揭开、不打开那一行。 */
     @Test fun longPressStillReachesTheRow() {
         val events = mutableListOf<String>()

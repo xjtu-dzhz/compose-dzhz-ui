@@ -48,8 +48,6 @@ data class CardFace(
 ) {
     /** 卡片上那行小字。 */
     val labelText: String get() = if (heroIsTitle) subtitle else title
-
-    internal val veiled: Boolean get() = statVeil != null || detailVeil != null || lines.any { it.veil != null }
 }
 
 /** 卡片上要遮的内容属于哪一类、读屏念什么，同 `PrivateContent` 的两个参数。 */

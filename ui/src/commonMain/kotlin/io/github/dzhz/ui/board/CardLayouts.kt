@@ -110,6 +110,8 @@ internal class TileFaceInput(
     val ink: Color,
     val muted: Color,
     val iconColor: Color,
+    /** [stat] 要不要遮，和它成对：淡出的旧层用的也是这里的新 [stat]，不能去看那一层自己的 [CardFace.statVeil]。 */
+    val statVeil: CardVeil? = null,
 )
 
 // 宽卡数字先按常规字号试排，主题卡不够宽时才用小号。只复用样式，宽度仍按当前字体和屏幕测量。
@@ -240,7 +242,7 @@ private fun TileFaceInput.TallFace(face: CardFace) {
             )
             if (stat != null) {
                 Spacer(Modifier.height(7.dp))
-                Veiled(face.statVeil, statColor) {
+                Veiled(statVeil, statColor) {
                     Text(
                         stat,
                         style = if (figure) {
@@ -277,7 +279,7 @@ private fun TileFaceInput.LargeFace(face: CardFace) {
                 TileHeader(face, iconColor, ink)
                 if (stat != null) {
                     Spacer(Modifier.height(7.dp))
-                    Veiled(face.statVeil, statColor) {
+                    Veiled(statVeil, statColor) {
                         Text(
                             stat,
                             style = if (figure) {
@@ -355,7 +357,7 @@ private fun TileFaceInput.WideXLFace(face: CardFace) {
                     )
                     Spacer(Modifier.height(2.dp))
                 }
-                TileHero(face, stat ?: face.heroText.takeIf { it.isNotBlank() }, figure, statColor, muted, figureSize = 20, bodySize = 12.5f, bodyLines = 2, detailLines = 1)
+                TileHero(face, stat ?: face.heroText.takeIf { it.isNotBlank() }, figure, statColor, muted, figureSize = 20, bodySize = 12.5f, bodyLines = 2, detailLines = 1, statVeil)
             }
             if (lines.isNotEmpty()) {
                 Spacer(Modifier.width(20.dp))
@@ -375,7 +377,7 @@ private fun TileFaceInput.PanoramaFace(face: CardFace) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 TileHeader(face, iconColor, ink)
                 Spacer(Modifier.weight(1f))
-                TileHero(face, stat, figure, statColor, muted, figureSize = 30, bodySize = 14f, bodyLines = 3, detailLines = 2)
+                TileHero(face, stat, figure, statColor, muted, figureSize = 30, bodySize = 14f, bodyLines = 3, detailLines = 2, statVeil)
             }
             if (lines.isNotEmpty()) {
                 Spacer(Modifier.width(20.dp))
@@ -394,7 +396,7 @@ private fun TileFaceInput.TowerFace(face: CardFace) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             TileHeader(face, iconColor, ink)
             Spacer(Modifier.height(12.dp))
-            TileHero(face, stat, figure, statColor, muted, figureSize = 32, bodySize = 14f, bodyLines = 3, detailLines = 2)
+            TileHero(face, stat, figure, statColor, muted, figureSize = 32, bodySize = 14f, bodyLines = 3, detailLines = 2, statVeil)
             if (lines.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
                 TileLinesRich(lines, ink, muted, onLine, columns = 1, modifier = Modifier.weight(1f))
@@ -414,7 +416,7 @@ private fun TileFaceInput.BoardFace(face: CardFace, w: Float) {
         Column(Modifier.fillMaxSize().padding(18.dp)) {
             TileHeader(face, iconColor, ink)
             Spacer(Modifier.height(14.dp))
-            TileHero(face, stat, figure, statColor, muted, figureSize = 40, bodySize = 15f, bodyLines = 3, detailLines = 2)
+            TileHero(face, stat, figure, statColor, muted, figureSize = 40, bodySize = 15f, bodyLines = 3, detailLines = 2, statVeil)
             if (lines.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
                 TileLinesRich(
@@ -586,11 +588,12 @@ private fun TileHero(
     bodySize: Float,
     bodyLines: Int,
     detailLines: Int,
+    statVeil: CardVeil?,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
         if (stat != null) {
-            Veiled(face.statVeil, statColor) {
+            Veiled(statVeil, statColor) {
                 Text(
                     stat,
                     style = if (figure) {

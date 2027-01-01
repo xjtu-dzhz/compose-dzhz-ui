@@ -130,7 +130,7 @@ internal fun BoardCard(
     val statColor = remember(statInk, ink, ground) {
         if (ground == null || statInk == ink) statInk else readableCardText(statInk, ground)
     }
-    val input = TileFaceInput(stat, lines, onLine, figure, statColor, ink, muted, iconColor)
+    val input = TileFaceInput(stat, lines, onLine, figure, statColor, ink, muted, iconColor, statVeil = face.statVeil.takeIf { stat != null })
 
     Box(modifier.then(glassFrame.material)) {
         // 玻璃单独一层：位置一变它要重画，卡面的文字图标不跟着重录
@@ -177,9 +177,10 @@ internal fun BoardCard(
             )
             layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
         }
-        // 形态或内容变了都淡入淡出：旧层画的是当时的内容，数字刷新不会瞬间跳变。
-        // 遮住的内容整张卡一起揭开；揭开与否记在淡入淡出外面，数字刷新后不会又盖上
-        VeilGroup(face.veiled) { androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
+        // 形态或内容变了都淡入淡出。淡出的旧层留着自己的说明，大字和明细用的是 [input] 里的新内容。
+        // 要遮的内容整张卡一起揭开；揭开与否记在淡入淡出外面，数字刷新后不会又盖上。没有要遮的也包着：
+        // 内容换成要遮的时组合位置不变，淡入淡出才接得上
+        PrivacyGroup { androidx.compose.animation.core.updateTransition(shape to face, label = "tileFace").Crossfade(
             modifier = (if (contentSize == null) Modifier else Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(Constraints.fixed(contentSize.width, contentSize.height))
                 layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
@@ -191,9 +192,6 @@ internal fun BoardCard(
         } }
     }
 }
-
-@Composable
-private fun VeilGroup(veiled: Boolean, content: @Composable () -> Unit) = if (veiled) PrivacyGroup(content) else content()
 
 /** 卡面材质：[material] 是外层修饰，[backing] 是画在卡面背后单独一层的玻璃（null = 没有）。 */
 private class TileGlassFrame(val material: Modifier, val backing: Modifier?)

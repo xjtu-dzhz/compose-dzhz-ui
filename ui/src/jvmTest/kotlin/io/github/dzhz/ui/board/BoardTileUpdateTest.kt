@@ -107,6 +107,55 @@ class BoardTileUpdateTest {
         }
     }
 
+    /** 大字由普通文字换成金额：整段过渡里每一帧都找不到金额，六种用大字的形态都一样。卡片开头有没有要遮的明细都要成立。 */
+    @Test fun amountNeverShowsWhileTheCardFadesToIt() {
+        val kind = PrivacyKind("board-fading")
+        val veil = CardVeil(kind, "余额")
+        PrivacyVeilPrefs.setHides(kind, true)
+        try {
+            for ((w, h) in listOf(1f to 2f, 2f to 2f, 3f to 1f, 3f to 2f, 2f to 3f, 3f to 3f)) for (veiledLines in listOf(true, false)) {
+                val waiting = CardFace(
+                    "a", SoftIcons.Add.outline, "校园卡", colors = CardColors.of(Color.Blue), onClick = {}, stat = "查询中",
+                    lines = if (veiledLines) listOf(CardLine("超市", veil = veil)) else emptyList(),
+                )
+                val face = mutableStateOf(waiting)
+                InputScene.run(InputProfile.Touch, {
+                    BoardCard(face.value, w, h, BoardLook(), modifier = Modifier.size((w * 110).dp, (h * 110).dp))
+                }) {
+                    advance(600)
+                    assertNotNull(find("查询中"), "$w×$h")
+                    face.value = waiting.copy(stat = "¥32.10", statVeil = veil)
+                    repeat(30) {
+                        frame()
+                        assertNull(find("¥32.10"), "$w×$h 第 $it 帧")
+                    }
+                    assertNotNull(find("余额，已隐藏"), "$w×$h")
+                }
+            }
+        } finally {
+            PrivacyVeilPrefs.setHides(kind, false)
+        }
+    }
+
+    /** 没有数据的卡片拿到余额时仍是淡入淡出：过渡中途，新旧两层都在。 */
+    @Test fun gainingAVeiledStatStillCrossfades() {
+        val veil = CardVeil(PrivacyKind("board-gained"), "余额")
+        val empty = CardFace("a", SoftIcons.Add.outline, "校园卡", subtitle = "余额与账单", colors = CardColors.of(Color.Blue), onClick = {})
+        val face = mutableStateOf(empty)
+        InputScene.run(InputProfile.Touch, {
+            BoardCard(face.value, 2f, 1f, BoardLook(), modifier = Modifier.size(220.dp, 110.dp))
+        }) {
+            advance(600)
+            assertNotNull(find("余额与账单"))
+            face.value = empty.copy(stat = "¥32.10", statVeil = veil)
+            repeat(4) { frame() }
+            assertNotNull(find("余额与账单"), "旧内容应当还在淡出")
+            assertNotNull(find("¥32.10"))
+            advance(600)
+            assertNull(find("余额与账单"))
+        }
+    }
+
     @Test fun wideCardSwitchesBetweenBodyAndFigureAsStatsChange() {
         val look = BoardLook()
         val face = mutableStateOf(CardFace(
