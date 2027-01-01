@@ -32,6 +32,7 @@ import io.github.dzhz.ui.surface.LayerColors
 import kotlin.reflect.KClass
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.runtime.NavChange
 import top.yukonga.miuix.kmp.nav.transition.NavRole
 import top.yukonga.miuix.kmp.nav.transition.NavSettlePhase
@@ -40,6 +41,10 @@ import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 
 // 锚点在根布局坐标系里。嵌套导航共用最外层的画面和时钟，不能各自推进同一次转场。
 private val LocalHasExpandOverlay = staticCompositionLocalOf { false }
+
+// 宿主的静态圆角半径为 0，跳过这层空裁剪，避免首次进场加载 Squircle。
+// 卡片和圆钮的动态圆角仍由 expandFromOrigin 按窗口大小和屏幕圆角绘制。
+private val PageHostEffects = NavDisplayEffects(enableCornerClip = false)
 
 /**
  * 整个应用的页面：栈底一页用 [rootPage] 登记，其余用 [page]。从卡片、圆钮打开的页从那一块长大，返回收回去；
@@ -64,7 +69,7 @@ fun PageHost(
     Box(modifier.fillMaxSize().swipeBack { backStack.size > 1 && canSwipeBack() }) {
         val nested = LocalHasExpandOverlay.current
         CompositionLocalProvider(LocalHasExpandOverlay provides true) {
-            NavDisplay(backStack = backStack, onBack = onBack) { pages(expand) }
+            NavDisplay(backStack = backStack, onBack = onBack, effects = PageHostEffects) { pages(expand) }
         }
         if (!nested) ExpandOverlay(screenCornerPx)
         OpeningTouchGuard(backStack)

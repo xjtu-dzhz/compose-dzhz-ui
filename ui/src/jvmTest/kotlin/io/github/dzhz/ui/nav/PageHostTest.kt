@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
+import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 
 /** 页面外壳：转场途中的页不接触摸，被盖住的页算看不见。 */
 class PageHostTest {
@@ -59,6 +61,49 @@ class PageHostTest {
     }, { advance(200); test() })
 
     private fun InputScene.tap() { touchDown(Offset(200f, 400f)); touchUp(Offset(200f, 400f)) }
+
+    @Test fun cardUsesAnimatedCornersWithoutHostClip() {
+        lateinit var origin: ZoomOrigin
+        var clipChecks = 0
+        var sample: Rect? = null
+        val transition = object : PageTransition by expandFromOrigin(TestPage.Library::class, 40f) {
+            override fun handlesCornerClip(scope: NavTransitionScope): Boolean {
+                clipChecks++
+                return false
+            }
+        }
+        InputScene.run(InputProfile.Touch, {
+            PageHost(stack, { stack.removeAt(stack.lastIndex) }, Modifier.drawBehind {
+                sample = ExpandOrigins.contentTransition.value?.takeIf { it.grown in 0.45f..0.8f }?.window
+            }, screenCornerPx = 40f) {
+                rootPage<TestPage.Main>(stack) {
+                    origin = rememberZoomOrigin(24.dp)
+                    Box(Modifier.fillMaxSize().background(Color.Red)) {
+                        Box(Modifier.offset(64.dp, 160.dp).size(160.dp).then(origin.modifier))
+                    }
+                }
+                page<TestPage.Library>(transition) { Box(Modifier.fillMaxSize().background(Color.Green)) }
+            }
+        }) {
+            advance(100)
+            origin.open(TestPage.Library) { open(TestPage.Library) }
+            var sampled = false
+            repeat(35) {
+                val pixels = framePixels()
+                val window = sample ?: return@repeat
+                val center = (window.center.y.toInt() * 400 + window.center.x.toInt()) * 4
+                val corner = ((window.top.toInt() + 2) * 400 + window.left.toInt() + 2) * 4
+                assertTrue((pixels[center + 1].toInt() and 255) > 240, "详情页中间应为绿色")
+                assertTrue((pixels[corner + 1].toInt() and 255) < 32, "窗口圆角外应透出底页")
+                sampled = true
+            }
+            assertTrue(sampled)
+            advance(600)
+            stack.removeAt(stack.lastIndex)
+            advance(1000)
+            assertEquals(0, clipChecks, "卡片自带动画圆角，无需宿主再次检查静态裁剪")
+        }
+    }
 
     @Test fun transparentHeaderStopsLayoutAndComesBackOnReversal() {
         lateinit var origin: ZoomOrigin
