@@ -96,7 +96,9 @@ import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -119,7 +121,10 @@ internal fun TilePressDepth(
         // 还没按过的卡片没有按压要复原。按下、松开、编辑态变化都会重新进这里。
         val down = pressed && !editing
         if (!down && depth.settledAt(0f)) return@LaunchedEffect
-        snapshotFlow { pageVisible.value }.collectLatest { visible ->
+        // 只有动画需要被下一次可见性变化打断。直接收集，松开时不用另拆一条通道。
+        var motion: Job? = null
+        snapshotFlow { pageVisible.value }.collect { visible ->
+            motion?.cancelAndJoin()
             if (visible) {
                 // 进编辑态（长按拿起）不晃，免得和拿起动效叠在一起
                 val spec = when {
@@ -127,8 +132,11 @@ internal fun TilePressDepth(
                     editing -> BoardTileMotion
                     else -> TileJellyOut
                 }
-                depth.animateIfNeeded(if (down) 1f else 0f, spec)
+                motion = launch(start = CoroutineStart.UNDISPATCHED) {
+                    depth.animateIfNeeded(if (down) 1f else 0f, spec)
+                }
             } else {
+                motion = null
                 depth.snapTo(0f)
             }
         }

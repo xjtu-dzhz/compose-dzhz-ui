@@ -37,6 +37,40 @@ class BoardRestMotionTest {
         }
     }
 
+    @Test fun releasingBehindThePageDoesNotRestartThePressOnReturn() {
+        val source = MutableInteractionSource()
+        val visible = mutableStateOf(true)
+        val signal = PageSignal { visible.value }
+        val depth = Animatable(0f)
+        InputScene.run(InputProfile.Touch, {
+            CompositionLocalProvider(LocalPageVisible provides signal) {
+                TilePressDepth(source, editing = false, depth = depth)
+            }
+        }) {
+            val hold = PressInteraction.Press(Offset.Zero)
+            source.tryEmit(hold)
+            advance(64)
+            assertTrue(depth.value > 0f)
+            visible.value = false
+            advance(300)
+            assertTrue(depth.settledAt(0f))
+            source.tryEmit(PressInteraction.Release(hold))
+            advance(32)
+            visible.value = true
+            repeat(8) {
+                frame()
+                assertTrue(depth.settledAt(0f))
+            }
+            val next = PressInteraction.Press(Offset.Zero)
+            source.tryEmit(next)
+            advance(80)
+            assertTrue(depth.value > 0f)
+            source.tryEmit(PressInteraction.Release(next))
+            advance(1200)
+            assertTrue(depth.settledAt(0f))
+        }
+    }
+
     @Test fun idleTileDoesNotWatchVisibilityAndFirstPressStillResetsOnCoverAndCancel() {
         val source = MutableInteractionSource()
         val visible = mutableStateOf(true)
