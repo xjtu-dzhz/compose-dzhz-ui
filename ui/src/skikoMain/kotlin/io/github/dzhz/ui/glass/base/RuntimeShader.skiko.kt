@@ -10,13 +10,15 @@ import androidx.compose.ui.graphics.asComposeShader
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.skiaShader
+import org.jetbrains.skia.impl.use
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
 
-actual fun RuntimeShader(shaderString: String): RuntimeShader {
-    val shader = RuntimeShaderBuilder(RuntimeEffect.makeForShader(shaderString))
-    return SkikoRuntimeShader(shader)
-}
+actual fun RuntimeShader(shaderString: String): RuntimeShader =
+    RuntimeEffect.makeForShader(shaderString).use { SkikoRuntimeShader(RuntimeShaderBuilder(it)) }
+
+internal actual fun sharedShader(source: String): RuntimeShader =
+    idlePrograms.take(source)?.use { SkikoRuntimeShader(RuntimeShaderBuilder(it)) } ?: RuntimeShader(source)
 
 actual fun RuntimeShader.asComposeShader(): Shader {
     return this.asSkikoRuntimeShader().makeShader().asComposeShader()

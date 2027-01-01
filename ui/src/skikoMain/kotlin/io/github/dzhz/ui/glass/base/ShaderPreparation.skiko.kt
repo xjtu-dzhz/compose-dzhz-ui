@@ -1,0 +1,89 @@
+package io.github.dzhz.ui.glass.base
+
+import io.github.dzhz.ui.glass.live.GlassCausticShader
+import io.github.dzhz.ui.glass.live.topBarGradientSources
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.RuntimeEffect
+
+/**
+ * 只在宿主 UI 线程持有待领取的 SkSL 程序。交给实际创建者后立即移出，由它决定生命周期。
+ * 不缓存可变 builder，不持有页面、截图、图层或 GL 上下文。驱动生成的 GPU 程序仍归 Skia 管理。
+ */
+internal class ShaderPreparation(private val capacity: Int = 2) {
+    private val prepared = mutableMapOf<String, RuntimeEffect>()
+    private val pending = mutableSetOf<String>()
+    private var generation = 0
+    private var owners = 0
+
+    suspend fun withOwner(block: suspend () -> Unit) {
+        owners++
+        try {
+            block()
+        } finally {
+            if (--owners == 0) clear()
+        }
+    }
+
+    fun take(source: String): RuntimeEffect? = prepared.remove(source)
+
+    fun clear() {
+        generation++
+        prepared.values.forEach { it.close() }
+        prepared.clear()
+    }
+
+    suspend fun prepare(
+        source: String,
+        needed: () -> Boolean,
+        compile: suspend (String) -> RuntimeEffect = { text ->
+            // 切回 UI 线程途中可能取消。关闭未能交接的原生程序。
+            var compiled: RuntimeEffect? = null
+            try {
+                withContext(Dispatchers.Default) { compiled = RuntimeEffect.makeForShader(text) }
+                checkNotNull(compiled)
+            } catch (failure: Throwable) {
+                compiled?.close()
+                throw failure
+            }
+        },
+    ) {
+        if (prepared.size + pending.size >= capacity || source in prepared || !needed() || !pending.add(source)) return
+        val expected = generation
+        try {
+            val effect = compile(source)
+            try {
+                if (expected == generation && needed()) prepared[source] = effect
+            } finally {
+                if (prepared[source] !== effect) effect.close()
+            }
+        } finally {
+            pending.remove(source)
+        }
+    }
+}
+
+internal val idlePrograms = ShaderPreparation()
+
+// 已经绘制过悬浮导航的看板才预备顶栏。只准备 SkSL，不涉及 EGL 或后端程序。
+internal fun glassPreparationOrder(density: Float, has: (String) -> Boolean): List<String> =
+    if (has(GlassCausticShader)) topBarGradientSources(density).filterNot(has) else emptyList()
+
+internal suspend fun prepareGlassPrograms(density: Float, ready: () -> Boolean) {
+    // 让首帧、首次布局及转场先退出。期间页面变化或宿主暂停会取消本轮。
+    delay(1000)
+    val cache = SharedRuntimeShaders
+    for (source in glassPreparationOrder(density, cache::containsProgram)) {
+        delay(80)
+        // 预备失败不改变原来的按需编译和各材质原有回退逻辑。
+        try {
+            idlePrograms.prepare(source, { ready() && !cache.containsProgram(source) })
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Error) {
+            if (failure::class != Error::class) throw failure
+            // Skiko 在 SkSL 编译失败时抛出 Error；保留按需初始化的原始处理。
+        }
+    }
+}

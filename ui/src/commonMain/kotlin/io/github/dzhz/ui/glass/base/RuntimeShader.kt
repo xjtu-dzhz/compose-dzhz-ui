@@ -1,6 +1,7 @@
 // 改自 kyant backdrop 2.0.1（https://github.com/Kyant0/AndroidLiquidGlass ，Apache-2.0，Copyright 2025 Kyant），见 THIRD_PARTY_NOTICES.md。
 package io.github.dzhz.ui.glass.base
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shader
@@ -46,5 +47,13 @@ expect fun isRuntimeShaderSupported(): Boolean
 object SharedRuntimeShaders {
     private val shaders = mutableMapOf<String, RuntimeShader>()
 
-    fun obtainRuntimeShader(key: String, string: String): RuntimeShader = shaders.getOrPut(key) { RuntimeShader(string) }
+    internal fun containsProgram(source: String): Boolean = source in shaders
+
+    fun obtainRuntimeShader(key: String, string: String): RuntimeShader = shaders.getOrPut(key) { sharedShader(string) }
 }
+
+// 只有 UI 线程的共享入口可领取预备程序。独立调用 RuntimeShader 仍可在任意线程执行。
+internal expect fun sharedShader(source: String): RuntimeShader
+
+internal typealias BoardPreparation = suspend (isIdle: () -> Boolean) -> Unit
+internal val LocalBoardPreparation = staticCompositionLocalOf<BoardPreparation?> { null }

@@ -35,11 +35,22 @@ private const val GlassMenuBlurRadius = 160
 @Composable
 internal fun rememberGlassKawaseBlur(backdrop: GlassBackdrop, background: Color, radius: Int): GlassMenuBlur {
     backdrop.RetainWhileComposed()
-    val layers = List(10) { rememberGraphicsLayer() }
+    val layers = List(menuBlurLayerCount(radius, glassEffectsSupported)) { rememberGraphicsLayer() }
     return remember(backdrop, background, radius, layers) {
         GlassMenuBlur(backdrop, background, radius, layers)
     }
 }
+
+internal fun menuBlurLayerCount(radius: Int, shaders: Boolean): Int = when {
+    radius == 0 -> 0
+    shaders -> 10 // 降采样输入和九遍 Kawase
+    else -> 2 // 降采样输入和一遍普通模糊
+}
+
+// 只有真正执行 4:1 降采样的那条路径才录制四倍网格。没有降采样着色器时，
+// 下一级按原点直接画上一级，录得过大会把菜单裁成左上角四分之一宽高。
+internal fun menuCaptureSize(blurSize: IntSize, downsample: Boolean): IntSize =
+    if (downsample) IntSize(blurSize.width * 4, blurSize.height * 4) else blurSize
 
 /** 移植 PJZ110 type2 的 Fast Kawase, radius 使用原厂引擎等级; 每轮保留独立像素网格。 */
 class GlassMenuBlur internal constructor(
@@ -51,6 +62,7 @@ class GlassMenuBlur internal constructor(
     // 每次建 effect 前重设全部 uniform，全进程共用一份程序（见 GlassShaderCache）
     private val downsampleShader by lazy { GlassShaderCache.get(MenuDownsampleShader) }
     private val blurShader by lazy { GlassShaderCache.get(MenuKawaseShader) }
+    private val downsample = glassLayersAreRasterized && layers.size > 2
     private var firstSize = IntSize.Zero
     private var recordedBlurSize = IntSize.Zero
     private var recordedDensity: Density? = null
@@ -92,7 +104,7 @@ class GlassMenuBlur internal constructor(
         val blocksY = ceil(deviceHeight / 16f).toInt().coerceAtLeast(1)
         val blurSize = IntSize(blocksX * 2, blocksY * 2)
         // 图层不先画成图的端，缩小用的着色器会取到输入外面去：直接按小图录，后面九轮已经足够糊
-        val captureSize = if (glassLayersAreRasterized) IntSize(blocksX * 8, blocksY * 8) else blurSize
+        val captureSize = menuCaptureSize(blurSize, downsample)
         updateEffects(captureSize, blurSize)
 
         layers[0].clipTo(captureSize)
@@ -110,7 +122,7 @@ class GlassMenuBlur internal constructor(
             // native 使用输入区域与实际中间图尺寸的比值, 不是固定乘八。
             scale(menuSize.width / blurSize.width, menuSize.height / blurSize.height, Offset.Zero)
         }) {
-            drawLayer(layers[9])
+            drawLayer(layers.last())
         }
     }
 
@@ -122,7 +134,7 @@ class GlassMenuBlur internal constructor(
         // 固定指令只引用前驱层; RenderNode 继续跟踪动态内容, GraphicsLayer 负责恢复被回收的指令。
         // 保存 Density 值, 不让恢复回调持有不断重定向的 DrawScope。
         val recordingDensity = Density(scope.density, scope.fontScale)
-        for (index in 1..9) {
+        for (index in 1..layers.lastIndex) {
             val previous = layers[index - 1]
             layers[index].clipTo(size)
             layers[index].record(recordingDensity, scope.layoutDirection, size) {
@@ -137,13 +149,14 @@ class GlassMenuBlur internal constructor(
     private fun updateEffects(captureSize: IntSize, blurSize: IntSize) {
         if (firstSize == captureSize) return
         firstSize = captureSize
-        if (!glassEffectsSupported) {
-            // 低版本：缩小图上做一次普通高斯模糊，后面几层原样传递。
+        if (layers.size == 2) {
+            // 低版本：缩小图上只做一次普通高斯模糊，不再穿过八个无效果的离屏图层。
             val sigma = (radius / 160f) * 4f
+            layers[0].renderEffect = null
             layers[1].renderEffect = BlurEffect(sigma, sigma, TileMode.Clamp)
             return
         }
-        if (glassLayersAreRasterized) {
+        if (downsample) {
             downsampleShader.setFloatUniform("inputSize", captureSize.width.toFloat(), captureSize.height.toFloat())
             layers[0].renderEffect = RuntimeShaderEffect(downsampleShader, "child")
         }

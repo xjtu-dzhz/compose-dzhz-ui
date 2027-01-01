@@ -59,6 +59,16 @@ actual fun OverlayEffect(background: RenderEffect, foreground: RenderEffect): Re
         android.graphics.BlendMode.SRC_OVER,
     ).asComposeRenderEffect()
 
+// Android 的 createBlendModeEffect 要求两路输入均非空。透传效果没有可变参数，所有浮层复用。
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object SourceInput {
+    val effect = RuntimeShaderEffect(RuntimeShader("uniform shader image; half4 main(float2 p) { return image.eval(p); }"), "image")
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal actual fun overlayOnSource(foreground: RenderEffect): RenderEffect =
+    OverlayEffect(SourceInput.effect, foreground)
+
 actual fun Paint.blur(radius: Float) {
     this.nativePaint.maskFilter =
         if (radius > 0f) BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)

@@ -21,5 +21,8 @@ expect fun ColorFilterEffect(
 /** 把 [foreground] 的结果盖在 [background] 的结果上（SrcOver），两边的输入都是这一层的内容。 */
 expect fun OverlayEffect(background: RenderEffect, foreground: RenderEffect): RenderEffect
 
+/** 把 [foreground] 盖在原始输入上；支持直接引用输入的平台不用再跑一遍透传着色器。 */
+internal expect fun overlayOnSource(foreground: RenderEffect): RenderEffect
+
 /** 高斯模糊画出来的边，[radius] 是标准差（像素）；0 为不模糊。 */
 expect fun Paint.blur(radius: Float)

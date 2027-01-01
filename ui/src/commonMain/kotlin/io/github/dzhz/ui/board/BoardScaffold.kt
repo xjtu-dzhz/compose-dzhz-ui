@@ -77,6 +77,7 @@ import io.github.dzhz.ui.nav.recede
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
 import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.glass.base.LocalBoardPreparation
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.surface.CardLight
 import io.github.dzhz.ui.surface.GlowField
@@ -210,6 +211,15 @@ fun BoardScaffold(
     val haptic = LocalHapticFeedback.current
     val editing = board.editing
     val motion = board.motion
+    val preparation = LocalBoardPreparation.current
+    if (preparation != null) {
+        val visible = LocalPageVisible.current
+        LaunchedEffect(board, visible, preparation) {
+            preparation {
+                visible.value && !board.scroll.isScrollInProgress && !board.session.draggingTile && !board.ghostSettling
+            }
+        }
+    }
     val session = board.session
     val editShown = board.editShown
     val direction = LocalLayoutDirection.current
