@@ -159,15 +159,17 @@ private fun NavTransitionScope.canUseOpeningPage(type: KClass<out PageRoute>): B
 @Composable
 fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @Composable () -> Unit) = StableNavScope {
     val scope = LocalNavTransitionScope.current
-    // 上面的页缩回去时还算盖着，落定才恢复
-    val covered by remember(scope) { derivedStateOf { scope.relativeDepth > 0.001f } }
+    // 压栈时先看栈顶，深度随后才开始变化。出栈后仍等上层页面退完再恢复可见性。
+    val covered by remember(scope, backStack) {
+        derivedStateOf { backStack.size > 1 || scope.relativeDepth > 0.001f }
+    }
     val outerVisible = LocalPageVisible.current
-    val visible = remember(scope, backStack, outerVisible) { PageSignal { outerVisible.value && backStack.size <= 1 && !covered } }
+    val visible = remember(scope, backStack, outerVisible) { PageSignal { outerVisible.value && !covered } }
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer { if (seeThrough) alpha = 1f - scope.relativeDepth.coerceIn(0f, 1f) }
-            .excludeFromPageText(covered || backStack.size > 1),
+            .excludeFromPageText(covered),
     ) {
         CompositionLocalProvider(LocalPageVisible provides visible) { RecedePage({ Recede.ofRoot(scope.relativeDepth) }) { content() } }
         // 由此刻的深度现算：页面落定时深度必为 0，不会残留

@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -299,6 +300,32 @@ class PageHostTest {
         frame(); frame()
         tap()
         assertEquals(1, pressed, "正在退出还点得中")
+    }
+
+    @Test fun coveredRootIgnoresChangesHigherInTheStack() = scene {
+        open(TestPage.Library)
+        advance(1500)
+        val observer = SnapshotStateObserver { it() }
+        observer.start()
+        try {
+            var invalidations = 0
+            observer.observeReads(Unit, { invalidations++ }) {
+                assertEquals(false, rootVisible.value)
+            }
+            open(TestPage.Settings)
+            advance(1500)
+            assertEquals(0, invalidations)
+        } finally {
+            observer.stop()
+            observer.clear()
+        }
+        stack.removeAt(stack.lastIndex)
+        advance(1500)
+        stack.removeAt(stack.lastIndex)
+        frame()
+        assertEquals(false, rootVisible.value)
+        advance(1500)
+        assertEquals(true, rootVisible.value)
     }
 
     @Test fun coveredPagesAreNotVisible() = scene {
