@@ -5,20 +5,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import io.github.dzhz.ui.glass.GlassFront
 import io.github.dzhz.ui.glass.GlassPreview
 import io.github.dzhz.ui.glass.WallpaperGlass
 import io.github.dzhz.ui.glass.base.GlassLayer
@@ -27,6 +25,7 @@ import io.github.dzhz.ui.glass.base.rememberGlassLayer
 import io.github.dzhz.ui.glass.cardFrostRadius
 import io.github.dzhz.ui.glass.rememberWallpaperGlass
 import io.github.dzhz.ui.glass.wallpaperGlassSupported
+import io.github.dzhz.ui.head.HeadState
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.theme.Corners
 
@@ -96,7 +95,8 @@ fun rememberBoardLook(wallpaper: Boolean, detail: Boolean, refraction: Boolean, 
 /** 采样副本的录制方式：与默认那份不是同一个对象，`recordGlass` 才会照常把清晰的背景画上屏，只把副本拿去糊。 */
 private val FrostOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
 
-/** 压在头图上的那一组（每列第一组）：标题用 [ink]。玻璃卡片从 [front] 透出头图；实色卡片铺成不透明的，头图不从里面透出来。 */
-internal class HeadOverlap(val ink: Color, val front: GlassFront?)
-
-internal val LocalHeadOverlap = staticCompositionLocalOf<HeadOverlap?> { null }
+/**
+ * 每列首组压在头图上。标题读 [HeadState.ink]，采样玻璃读 [HeadState.front]，
+ * 实色卡片只关心有无头图。直接传状态，避免取样层就绪时让整组跟着重组。
+ */
+internal val LocalHeadOverlap = compositionLocalOf<HeadState?> { null }

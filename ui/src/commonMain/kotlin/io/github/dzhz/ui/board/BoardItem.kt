@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -89,12 +90,15 @@ import io.github.dzhz.ui.nav.rememberZoomOrigin
 import io.github.dzhz.ui.nav.zoomOrigin
 import io.github.dzhz.ui.page.LocalEnterAnimations
 import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.platform.BitmapLruCache
 import io.github.dzhz.ui.surface.fingertipGlow
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -106,7 +110,7 @@ import io.github.dzhz.ui.motion.springOver
  * 缩回来落在原尺寸上，不会落定后再弹一下。按压与可见性只在这里读，变化时不重组整张卡。
  */
 @Composable
-private fun TilePressDepth(
+internal fun TilePressDepth(
     press: MutableInteractionSource,
     editing: Boolean,
     depth: Animatable<Float, AnimationVector1D>,
@@ -114,17 +118,25 @@ private fun TilePressDepth(
     val pressed by press.collectIsPressedAsState()
     val pageVisible = LocalPageVisible.current
     LaunchedEffect(pressed, editing, pageVisible) {
-        snapshotFlow { pageVisible.value }.collectLatest { visible ->
+        // 还没按过的卡片没有按压要复原。按下、松开、编辑态变化都会重新进这里。
+        val down = pressed && !editing
+        if (!down && depth.settledAt(0f)) return@LaunchedEffect
+        // 只有动画需要被下一次可见性变化打断。直接收集，松开时不用另拆一条通道。
+        var motion: Job? = null
+        snapshotFlow { pageVisible.value }.collect { visible ->
+            motion?.cancelAndJoin()
             if (visible) {
-                val down = pressed && !editing
                 // 进编辑态（长按拿起）不晃，免得和拿起动效叠在一起
                 val spec = when {
                     down -> TilePressIn
                     editing -> BoardTileMotion
                     else -> TileJellyOut
                 }
-                depth.animateTo(if (down) 1f else 0f, spec)
+                motion = launch(start = CoroutineStart.UNDISPATCHED) {
+                    depth.animateIfNeeded(if (down) 1f else 0f, spec)
+                }
             } else {
+                motion = null
                 depth.snapTo(0f)
             }
         }
@@ -471,7 +483,7 @@ private fun BoxScope.TileRemoveBadge(
     // 样子同 CornerClose：白底、灰叉、一圈软影；影子要占地方，四周多留 [REMOVE_HALO]
     val badgeFill = LayerColors.card
     val cross = DzhzTheme.colors.muted
-    val badge = rememberMark(REMOVE_SIZE, REMOVE_SIZE, REMOVE_HALO, badgeFill, cross) {
+    val badge = rememberMark(REMOVE_SIZE, REMOVE_SIZE, REMOVE_HALO, removeMarkKey(badgeFill, cross)) {
         val far = size.width / 2f + REMOVE_HALO.toPx()
         drawCircle(Brush.radialGradient(0.55f to Color.Black.copy(alpha = 0.2f), 1f to Color.Transparent, center = center, radius = far), far)
         drawCircle(badgeFill)
@@ -527,7 +539,7 @@ private fun BoxScope.TileResizeGrip(face: CardFace, radius: Dp, chromeProgress: 
     // 括线画在卡片外面、探进卡片间的缝里（这一层不裁剪）
     val gripColor = face.colors.label(LocalIsDarkTheme.current)
     // 进场演完后的样子存成小图：弧线探到这块画布外面半条线宽，四周多留一圈
-    val gripRest = rememberMark(RESIZE_HANDLE_TOUCH, RESIZE_HANDLE_TOUCH, RESIZE_GRIP_STROKE, gripColor, radius) {
+    val gripRest = rememberMark(RESIZE_HANDLE_TOUCH, RESIZE_HANDLE_TOUCH, RESIZE_GRIP_STROKE, gripMarkKey(gripColor, radius)) {
         val arc = radius.toPx().coerceAtLeast(RESIZE_GRIP_MIN_ARC.toPx())
         drawArc(
             color = gripColor,
@@ -691,12 +703,27 @@ private fun rememberTileSpan(tile: BoardTile, resizeSpan: () -> Offset?): () -> 
     LaunchedEffect(spanAnimation) {
         snapshotFlow { resizeSpanState.value() to targetSpan.value }.collectLatest { (finger, target) ->
             if (finger != null) spanAnimation.snapTo(finger)
-            else spanAnimation.animateTo(target, springOver(0.86f, 0.32f, Offset(0.002f, 0.002f)))
+            else if (!spanAnimation.settledAt(target)) {
+                spanAnimation.animateTo(target, springOver(0.86f, 0.32f, Offset(0.002f, 0.002f)))
+            }
         }
     }
     // 连续尺寸只在测量、绘制和形态阈值判断里读取，不让指针每动一像素就重组整张卡面。
     return remember { { resizeSpanState.value() ?: spanAnimation.value } }
 }
+
+// 同一块看板、同一密度下，移除叉和同色同圆角的把手都能共用。每张卡仍记住正在贴的图，
+// 缓存只为后来加入的卡片留一小份，限制换主题、调圆角后旧图占的空间。
+internal val LocalBoardMarks = compositionLocalOf<BitmapLruCache?> { null }
+
+// 3 倍密度下一个把手约 95 KiB，3 MiB 能留住约 32 种。按需放入，空看板不创建位图。
+private const val BOARD_MARK_BYTES = 3L * 1024 * 1024
+
+@Composable
+internal fun rememberBoardMarks() = remember(LocalDensity.current.density) { BitmapLruCache(budgetBytes = BOARD_MARK_BYTES) }
+
+internal fun removeMarkKey(fill: Color, cross: Color) = "remove/${fill.value}/${cross.value}"
+internal fun gripMarkKey(color: Color, radius: Dp) = "grip/${color.value}/${radius.value.toBits()}"
 
 /**
  * 把一小块固定的记号（删除叉、缩放把手）画成小图，之后每帧只贴图。
@@ -705,9 +732,11 @@ private fun rememberTileSpan(tile: BoardTile, resizeSpan: () -> Offset?): () -> 
  * 图比 [width]×[height] 四周各大出 [pad]，画的时候坐标原点在留白以内。
  */
 @Composable
-private fun rememberMark(width: Dp, height: Dp, pad: Dp, vararg keys: Any?, draw: DrawScope.() -> Unit): ImageBitmap {
+private fun rememberMark(width: Dp, height: Dp, pad: Dp, key: String, draw: DrawScope.() -> Unit): ImageBitmap {
     val density = LocalDensity.current
-    return remember(density, width, height, pad, *keys) {
+    val marks = LocalBoardMarks.current
+    return remember(marks, density, width, height, pad, key) {
+        marks?.get(key)?.let { return@remember it }
         with(density) {
             val p = pad.toPx()
             val size = Size(width.toPx(), height.toPx())
@@ -716,6 +745,7 @@ private fun rememberMark(width: Dp, height: Dp, pad: Dp, vararg keys: Any?, draw
                 drawContext.transform.translate(p, p)
                 draw()
             }
+            marks?.set(key, image)
             image
         }
     }

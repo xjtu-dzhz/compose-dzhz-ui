@@ -161,7 +161,7 @@ private class BoardEnv(
     val look: BoardLook,
     val staging: GroupStaging,
     val light: CardLight,
-    val headOverlap: HeadOverlap?,
+    val headOverlap: HeadState?,
     val overlay: @Composable (CardFace, Dp, Boolean, () -> Float) -> Unit,
     val addMenu: @Composable (BoardGroup) -> Unit,
     val onLastTile: (CardFace) -> Unit,
@@ -235,8 +235,8 @@ fun BoardScaffold(
     DisposableEffect(Unit) { onDispose { board.saveDraftOnDispose() } }
 
     val estimated = with(density) { (minOf(room, contentWidth) - 32.dp).coerceAtLeast(0.dp).toPx() }
-    val staging = rememberGroupStaging(board.visibleGroups, editShown, board.scroll, density, estimated, metrics)
-    val overlap = head?.takeIf { it.image != HeadImage.None }?.let { remember(it.ink, it.front) { HeadOverlap(it.ink, it.front) } }
+    val staging = rememberGroupStaging(board, editShown, density, estimated, metrics)
+    val overlap = head?.takeIf { it.image != HeadImage.None }
     val env = BoardEnv(board, faces, look, staging, rememberCardLight(), overlap, overlay, addMenu, onLastTile)
 
     LaunchedEffect(editShown) { motion.animateSwitch(editShown) }
@@ -251,8 +251,7 @@ fun BoardScaffold(
     LaunchedEffect(Unit) { board.holdReorder(haptic) }
 
     val gestures = board.gestureModifier(searching = !enabled, collapsible = topInset > 0.dp, barBottomPx = with(density) { topInset.toPx() }, haptic)
-    // 底栏只采正文层。拖着的卡片画在正文层外面、又会经过底栏：这段时间退回整层，卡片才能透过底栏看到
-    SampleForGlassBar(page, LocalPageVisible.current.value && !session.draggingTile && !board.ghostSettling)
+    if (page != null) BoardBarSampling(page, board)
     Box(Modifier.pageRoot(board, gestures).then(head?.rootModifier ?: Modifier)) {
         Box(Modifier.matchParentSize().then(page?.recordInto(Modifier) ?: Modifier)) {
             // 自带一层图层：滚动内容每帧重录时不连带重录背景，糊好的那张纹理才能一直复用
@@ -281,6 +280,13 @@ fun BoardScaffold(
     }
 }
 
+// 在底栏采样处读取可见性，避免进出卡片时连带重组看板外层。
+@Composable
+private fun BoardBarSampling(page: GlassPageBackdrop, board: BoardState) {
+    // 拖着的卡片画在正文层外面，落位前让底栏采整层，才能透过底栏看到它。
+    SampleForGlassBar(page, LocalPageVisible.current.value && !board.session.draggingTile && !board.ghostSettling)
+}
+
 /** 滚动内容：头部、卡片组、新建分组与页尾。编辑态整页收拢，捏合时跟手。 */
 @Composable
 private fun BoardScroll(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, scrollModifier: Modifier, head: @Composable (Dp) -> Unit, tail: @Composable () -> Unit) {
@@ -299,7 +305,7 @@ private fun BoardScroll(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, s
         // 编辑态把头部压暗，视线落到卡片组上
         Box(Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }) { CompositionLocalProvider(LocalHeadSides provides sides) { head(contentWidth) } }
         Column(Modifier.padding(sides).widthIn(max = contentWidth).fillMaxWidth()) {
-            BoardGroups(env)
+            CompositionLocalProvider(LocalBoardMarks provides rememberBoardMarks()) { BoardGroups(env) }
             // 「新建分组」和角标、标题区走同一根装饰进度，高度连续展开
             Box(
                 Modifier
@@ -341,9 +347,12 @@ private fun BoardGroups(env: BoardEnv) {
                     // 活坐标对象留好（拖拽期间靠它现读原点），顺带回填一份数值当兜底：滚动时这个回调不保证每帧都到。
                     // 位置一律用 positionInRoot()：boundsInRoot() 会被滚动容器的裁剪边界夹住，网格区顶滚出视口后原点就冻住了
                     session.boardCoords = coords
-                    session.boardOrigin = coords.positionInRoot() - session.pageOrigin
-                    session.refreshBoardFromCoordinates()
-                    if (coords.size.width > 0) session.boardWidth = coords.size.width.toFloat()
+                    if (session.rootCoords?.isAttached == true) {
+                        session.refreshBoardFromCoordinates()
+                    } else {
+                        session.boardOrigin = coords.positionInRoot() - session.pageOrigin
+                        if (coords.size.width > 0) session.boardWidth = coords.size.width.toFloat()
+                    }
                 },
         ) {
             // 拖动中起手时的组一个都不藏：命中和几何按起手的组算，预览把某组搬空就藏掉它的话，下面的组会顶上来，画出来的和命中的不是同一组
@@ -367,15 +376,33 @@ private fun BoardGroups(env: BoardEnv) {
     }
 }
 
+/** 整块看板共用一个滚动观察器。分组移出组合时一并撤下它的坐标补查。 */
+internal class BoardScrollBands {
+    private val checks = mutableSetOf<() -> Unit>()
+
+    @Composable
+    fun Register(recheck: () -> Unit) {
+        val current by rememberUpdatedState(recheck)
+        DisposableEffect(this) {
+            val check = { current() }
+            checks.add(check)
+            onDispose { checks.remove(check) }
+        }
+    }
+
+    fun recheck() = checks.forEach { it() }
+}
+
 /** 位置回调偶尔缺帧时补查。按绝对位置分档，跳滚、反向跨档都立即检查，不等定时器。 */
 @Composable
-internal fun ObserveBoardScrollBands(scroll: ScrollState, windowHeight: Int, recheck: () -> Unit) {
-    val currentRecheck by rememberUpdatedState(recheck)
+internal fun rememberBoardScrollBands(scroll: ScrollState, windowHeight: Int): BoardScrollBands {
+    val bands = remember { BoardScrollBands() }
     LaunchedEffect(scroll, windowHeight) {
         // 一档重画距离 1/4 屏，加上补查间距 1/16 屏，仍小于绘制时两端各 35% 的余量。
         val step = (windowHeight / 16).coerceAtLeast(1)
-        snapshotFlow { scroll.value / step }.collect { currentRecheck() }
+        snapshotFlow { scroll.value / step }.collect { bands.recheck() }
     }
+    return bands
 }
 
 /** 一组的外框：量出自己的顶边、离屏太远就不画，真内容由 [StagedGroup] 分帧组合。 */
@@ -393,7 +420,7 @@ private fun GroupItem(env: BoardEnv, index: Int, group: BoardGroup, first: Boole
         val now = floor(c.positionInRoot().y / (window * 0.25f).coerceAtLeast(1f)).toInt()
         if (now != band.intValue) band.intValue = now
     }
-    ObserveBoardScrollBands(board.scroll, window) { noteBand() }
+    staging.bands.Register { noteBand() }
     val gap = if (first) FIRST_GROUP_GAP else GROUP_GAP
     Column(
         board.place.block(group.id, with(LocalDensity.current) { gap.roundToPx() })
@@ -433,6 +460,8 @@ private fun GroupContent(env: BoardEnv, index: Int, group: BoardGroup) {
     val board = env.board
     val session = board.session
     val editing = board.editing
+    // 头图取色等变化会重建 env。移除操作只在点击时读最新卡面与回调，别让每张卡跟着换闭包。
+    val latest by rememberUpdatedState(env)
     BoardSection(
         group = group,
         faces = env.faces,
@@ -459,37 +488,47 @@ private fun GroupContent(env: BoardEnv, index: Int, group: BoardGroup) {
         onAddTile = { editing.addTo = group },
         addTileMenu = { env.addMenu(group) },
         onDeleteGroup = { editing.confirmDelete = group },
-        onRemoveTile = { id -> if (!board.removeTile(id)) board.layout.tile(id)?.let { env.faces[it.faceKey] }?.let(env.onLastTile) },
+        onRemoveTile = { id -> if (!board.removeTile(id)) board.layout.tile(id)?.let { latest.faces[it.faceKey] }?.let(latest.onLastTile) },
         enterIndex = index,
-        boardWidthPx = {
-            val total = session.boardWidth.takeIf { it > 0f } ?: env.staging.estimatedBoardWidth
-            boardColumnWidth(total, board.metrics.columns, board.metrics.colGapPx)
-        },
+        boardWidthPx = env.staging.columnWidth,
     )
 }
 
 /** 首帧只组合视口里看得到的组，其余先用同高空位占住，之后每帧接一组（见 [StagedGroup]）。 */
 @Stable
 private class GroupStaging(
+    val bands: BoardScrollBands,
     val firstGroups: Int,
     val composed: MutableIntState,
     /** 进过视口附近（下方一屏以内）的组；首屏以外的组只在这里面才组合真内容。 */
     val nearGroups: SnapshotStateSet<String>,
     val nearLimitPx: Float,
     val windowHeight: Int,
-    /** 卡片区宽度：量到之前按窗口宽减两侧边距估，量到之后以实测为准。 */
-    val estimatedBoardWidth: Float,
+    val columnWidth: () -> Float,
 )
+
+/** 各组共用实测列宽。量到之前用估值，两者相等时不用在首帧之后重新组合每一组。 */
+@Composable
+internal fun rememberBoardColumnWidth(session: BoardDragSession, estimated: Float, metrics: BoardMetrics): () -> Float {
+    val width by remember(session, estimated, metrics) {
+        derivedStateOf {
+            val total = session.boardWidth.takeIf { it > 0f } ?: estimated
+            boardColumnWidth(total, metrics.columns, metrics.colGapPx)
+        }
+    }
+    return { width }
+}
 
 @Composable
 private fun rememberGroupStaging(
-    groups: List<BoardGroup>,
+    board: BoardState,
     editShown: Boolean,
-    scroll: ScrollState,
     density: Density,
     estimatedBoardWidth: Float,
     metrics: BoardMetrics,
 ): GroupStaging {
+    val groups = board.visibleGroups
+    val scroll = board.scroll
     // 估算把卡片区当作从屏幕顶开始（实际更靠下），宁可多组合、不会让看得见的组空着
     val window = LocalWindowInfo.current.containerSize
     val firstGroups = remember(metrics.columns) {
@@ -515,7 +554,9 @@ private fun rememberGroupStaging(
         }
         composed.intValue = Int.MAX_VALUE
     }
-    return GroupStaging(firstGroups, composed, near, window.height * 2f, window.height, estimatedBoardWidth)
+    val bands = rememberBoardScrollBands(scroll, window.height)
+    val columnWidth = rememberBoardColumnWidth(board.session, estimatedBoardWidth, metrics)
+    return GroupStaging(bands, firstGroups, composed, near, window.height * 2f, window.height, columnWidth)
 }
 
 /**

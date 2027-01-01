@@ -218,7 +218,7 @@ private fun rememberTileGlassFrame(
     val liquid = look.liquid
     val sample = look.backdrop
     val glass = LocalWallpaperGlass.current
-    val front = LocalHeadOverlap.current?.front?.takeIf { it.ready && sample != null }
+    val front = if (sample != null) LocalHeadOverlap.current?.front?.takeIf { it.ready } else null
     // 会动的头图没有快照，折射读不到，这几张改用柔光
     val refract = look.refraction && front?.live == null && sample != null && glass != null && wallpaperGlassSupported
     val material = when {
