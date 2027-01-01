@@ -2,7 +2,6 @@
 package io.github.dzhz.ui.glass.live
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import io.github.dzhz.ui.controls.DecoratedBasicText
 
 @Composable
 internal fun GlassText(
@@ -36,7 +36,7 @@ internal fun GlassText(
     style: TextStyle = LocalGlassTextStyle.current,
 ) {
     val contentColor = if (color.isSpecified) color else if (style.color.isSpecified) style.color else GlassTheme.contentColor
-    BasicText(text, modifier, style.merge(TextStyle(color = contentColor, fontSize = fontSize,
+    DecoratedBasicText(text, modifier, style.merge(TextStyle(color = contentColor, fontSize = fontSize,
         fontWeight = fontWeight, textAlign = textAlign ?: TextAlign.Unspecified, lineHeight = lineHeight)),
         overflow = overflow, softWrap = softWrap, maxLines = maxLines)
 }

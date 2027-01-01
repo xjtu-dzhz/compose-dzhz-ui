@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.LocalUiWords
+import io.github.dzhz.ui.controls.measureLine
+import io.github.dzhz.ui.controls.rememberDecoratedText
 import io.github.dzhz.ui.glass.menu.GlassMenuItem
 import io.github.dzhz.ui.glass.menu.Menu
 import io.github.dzhz.ui.glass.menu.glassMenuAnchor
@@ -143,13 +145,14 @@ fun <T : Any> GlassFloatingToolbar(
     val window = with(density) { LocalWindowInfo.current.containerSize.let { it.width.toDp() to it.height.toDp() } }
     val contentColor = GlassTheme.colorSchemeFor(dark).onSurface
     val measurer = rememberTextMeasurer()
+    val decoratedStatus = status?.let { rememberDecoratedText(it) }
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val spacing = with(density) { GlassFloatingToolbarDefaults.itemSpacing.roundToPx() }
         val direct = with(density) {
             val margin = toolbarMarginDp(window.first.value, window.second.value).dp.roundToPx()
             val inset = if (items.size > 1 || status != null) GlassFloatingToolbarDefaults.edgeInset.roundToPx() else 0
             val text = if (status == null) 0
-                else measurer.measure(status, StatusStyle, maxLines = 1).size.width + StatusPadding.roundToPx() * 2 + spacing
+                else measurer.measureLine(status, decoratedStatus, StatusStyle).size.width + StatusPadding.roundToPx() * 2 + spacing
             val available = constraints.maxWidth - 2 * (margin + inset) - text
             toolbarDirectCount(items.size, available, GlassFloatingToolbarDefaults.itemSize.roundToPx(), spacing)
         }

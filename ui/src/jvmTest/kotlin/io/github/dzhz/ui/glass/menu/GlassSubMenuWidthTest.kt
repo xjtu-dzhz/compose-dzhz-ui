@@ -11,6 +11,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.window.PopupProperties
+import io.github.dzhz.ui.controls.LocalTextDecorator
+import io.github.dzhz.ui.controls.PendingDecorator
+import io.github.dzhz.ui.controls.TextDecorator
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import io.github.dzhz.ui.overlay.OverlayHost
@@ -67,6 +70,32 @@ class GlassSubMenuWidthTest {
             fontScale = 1.5f
             advance(200)
             assertTrue(width > wide, "放大字号后宽度 $wide → $width")
+        }
+    }
+
+    @Test fun widthIncludesTextDecoration() {
+        var decorator by mutableStateOf<TextDecorator?>(null)
+        var width = 0
+        InputScene.run(InputProfile.Touch, {
+            CompositionLocalProvider(LocalTextDecorator provides decorator) {
+                OverlayHost {
+                    CompositionLocalProvider(LocalGlassMenuStyle provides GlassMenuDefaults.style()) {
+                        GlassMenuWithSubMenu(
+                            expanded = true, onDismissRequest = {},
+                            items = listOf(GlassMenuItem(0, "More", children = listOf(GlassMenuItem(1, "Sort(?)")))), onItemClick = {},
+                            modifier = Modifier.onSizeChanged { width = it.width }, offset = DpOffset.Zero,
+                            properties = PopupProperties(), anchor = null, headerText = null,
+                            headerTextAlign = TextAlign.Center, themeTintEnabled = false,
+                        )
+                    }
+                }
+            }
+        }) {
+            advance(800)
+            val plain = width
+            decorator = PendingDecorator()
+            advance(800)
+            assertTrue(width > plain, "加上装饰后宽度 $plain → $width")
         }
     }
 }

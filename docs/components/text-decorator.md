@@ -42,7 +42,7 @@ CompositionLocalProvider(LocalTextDecorator provides decorator) {
 
 ## 作用范围
 
-普通文字和富文本分别调用 `decorate(String)` 和 `decorate(AnnotatedString)`。富文本重载默认返回 `null`。需要同时处理两种输入时，实现两个重载。调用方的内联内容与装饰器同名时，保留调用方的内容。
+普通文字和富文本分别调用 `decorate(String)` 和 `decorate(AnnotatedString)`。富文本重载默认返回 `null`。需要同时处理两种输入时，实现两个重载。分段标签、菜单、页面标题和搜索占位文字也会装饰，并按装饰后的文字计算宽度。调用方的内联内容与装饰器同名时，保留调用方的内容。
 
 `drawOverlay` 接收实际排版结果和字色。使用 `ColorProducer` 时，在绘制阶段读取字色。装饰器不接管点击，原有的 `onTextLayout` 仍会收到排版结果。只需要一个可点的文字操作时，用[文字按钮](/components/text-link)。
 

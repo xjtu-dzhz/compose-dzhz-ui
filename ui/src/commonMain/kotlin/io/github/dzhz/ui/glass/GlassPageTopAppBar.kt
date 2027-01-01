@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -40,6 +39,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.dzhz.ui.controls.DecoratedBasicText
+import io.github.dzhz.ui.controls.measureLine
+import io.github.dzhz.ui.controls.rememberDecoratedText
 import io.github.dzhz.ui.glass.live.GlassBackdrop
 import io.github.dzhz.ui.glass.live.GlassCollapsingAppBarState
 import io.github.dzhz.ui.glass.live.GlassTextKind
@@ -469,10 +471,11 @@ private fun GlassPageTitle(
     // 宽度上限是顶栏给的固定值（展开、收起两端都放得下），折叠过程中不变，字号不会逐帧跳。
     val titleText: @Composable () -> Unit = {
         val textMeasurer = rememberTextMeasurer()
+        val decorated = rememberDecoratedText(title)
         val density = LocalDensity.current
         BoxWithConstraints {
             val maxWidthPx = constraints.maxWidth
-            val fittedStyle = remember(title, titleStyle, maxWidthPx, density.density, density.fontScale, textMeasurer) {
+            val fittedStyle = remember(title, decorated, titleStyle, maxWidthPx, density.density, density.fontScale, textMeasurer) {
                 val maxSize = titleStyle.fontSize
                 if (!maxSize.isSp || !constraints.hasBoundedWidth || maxWidthPx <= 0) {
                     titleStyle
@@ -483,14 +486,7 @@ private fun GlassPageTitle(
                     val fitConstraints = Constraints(maxWidth = maxWidthPx)
                     while (chosen > minSp) {
                         val candidate = titleStyle.copy(fontSize = chosen.sp)
-                        val result = textMeasurer.measure(
-                            text = title,
-                            style = candidate,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            constraints = fitConstraints,
-                        )
+                        val result = textMeasurer.measureLine(title, decorated, candidate, softWrap = false, constraints = fitConstraints)
                         if (!result.didOverflowWidth && result.size.width <= maxWidthPx) break
                         chosen = (chosen - 1f).coerceAtLeast(minSp)
                     }
@@ -502,13 +498,14 @@ private fun GlassPageTitle(
                     }
                 }
             }
-            BasicText(
+            DecoratedBasicText(
                 text = title,
+                decorated = decorated,
                 style = fittedStyle,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { contentDescription = title },
+                modifier = Modifier.semantics { contentDescription = decorated?.text?.text ?: title },
             )
         }
     }
