@@ -212,14 +212,14 @@ fun ProvideOhosWindow(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val density = LocalDensity.current.density
-    val preparation = remember<BoardPreparation>(window, lifecycle, privacy, density) {
+    val preparation = remember<BoardPreparation>(window, lifecycle, privacy, density, refreshRate) {
         { idle ->
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 val ready = {
                     !memoryPressure && privacy.canShowWindow && ExpandOrigins.contentTransition.value == null && idle()
                 }
                 idlePrograms.withOwner {
-                    snapshotFlow(ready).collectLatest { if (it) prepareGlassPrograms(density, ready) }
+                    snapshotFlow(ready).collectLatest { if (it) prepareGlassPrograms(density, refreshRate, ready) }
                 }
             }
         }
