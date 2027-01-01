@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.lists
 
+import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.input.appSinkFeedback
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Text
@@ -30,6 +31,10 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -57,7 +62,7 @@ fun <T> LazyListScope.rowGroup(
     if (rows.isEmpty()) return
     item(key = "group-${key(rows.first())}", contentType = "groupTitle") {
         Text(
-            title, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
+            title, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
             color = DzhzTheme.colors.muted, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium,
         )
     }
@@ -82,7 +87,7 @@ data class GroupRowShape(val first: Boolean, val last: Boolean, val corner: Dp =
     }
 }
 
-/** 一条消息：标题最多两行，下面一行小字写来源、时间。没读过的字重一点、左边一个小圆点；读过了圆点缩掉，字退一档。 */
+/** 一条消息：标题最多两行，下面一行小字写来源、时间，[note] 留空就没有这一行。没读过的字重一点、左边一个小圆点；读过了圆点缩掉，字退一档。 */
 @Composable
 fun NewsRow(
     title: String,
@@ -93,21 +98,26 @@ fun NewsRow(
     onLongClick: (() -> Unit)? = null,
 ) {
     val colors = DzhzTheme.colors
+    val words = LocalUiWords.current
+    val firstLine = with(LocalDensity.current) { TitleLine.toDp() }
     val dot = animateFloatAsState(if (unread) 1f else 0f, spring(0.8f, 420f))
     Row(
         modifier.fillMaxWidth().background(LayerColors.card)
             .appCombinedClickable(remember { MutableInteractionSource() }, appSinkFeedback(sink = false), onClick = onClick, onLongClick = onLongClick)
+            .semantics { if (unread) stateDescription = words.unreadOne }
             .padding(end = RowEdge, top = 15.dp, bottom = 15.dp),
     ) {
-        Box(Modifier.size(RowEdge, 22.dp).drawBehind { drawCircle(colors.accent, 3.5.dp.toPx() * dot.value) })
+        Box(Modifier.size(RowEdge, firstLine).drawBehind { drawCircle(colors.accent, 3.5.dp.toPx() * dot.value) })
         Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
             Text(
-                title, color = if (unread) colors.ink else colors.ink.copy(alpha = 0.72f), fontSize = TextSizes.Body, lineHeight = 22.sp,
+                title, color = if (unread) colors.ink else colors.ink.copy(alpha = 0.72f), fontSize = TextSizes.Body, lineHeight = TitleLine,
                 fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Text(note, color = colors.muted, fontSize = TextSizes.Note, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (note.isNotBlank()) Text(note, color = colors.muted, fontSize = TextSizes.Note, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 private val RowEdge = 20.dp
+/** 标题一行的高。圆点按它居中，系统字号调大后仍对着第一行。 */
+private val TitleLine = 22.sp

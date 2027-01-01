@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.lists.GroupRowShape
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.overlay.ElementAnchor
 import io.github.dzhz.ui.overlay.ElementAppearance
@@ -326,10 +327,13 @@ fun Modifier.zoomOrigin(origin: ZoomOrigin): Modifier {
     return if (!origin.zoomFallback) located else located.drawWithContent { with(origin) { drawOrigin() } }
 }
 
-/** [shape] 在 [size] 上的圆角半径（px，取左上角）：矩形与不规则形状按 0。 */
+/** [shape] 在 [size] 上的圆角半径（px，取左上角）：矩形与不规则形状按 0。一组的首行、末行只圆一头，按圆的那头算。 */
 internal fun cornerRadiusOf(shape: Shape, size: Size, layoutDirection: LayoutDirection, density: Density): Float {
     if (size.width <= 0f || size.height <= 0f) return 0f
     if (shape is ContinuousRoundedShape) return with(density) { shape.radius.toPx() }.coerceAtMost(size.minDimension / 2f)
+    if (shape is GroupRowShape) {
+        return if (shape.first || shape.last) with(density) { shape.corner.toPx() }.coerceAtMost(size.minDimension / 2f) else 0f
+    }
     return when (val outline = shape.createOutline(size, layoutDirection, density)) {
         is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
         else -> 0f

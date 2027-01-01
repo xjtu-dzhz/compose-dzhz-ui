@@ -27,11 +27,11 @@ An empty group shows nothing, not even its title. Titles and keys both identify 
 
 ## Unread
 
-With `unread`, the title is heavier and a small dot appears on the left. Once read, the dot shrinks away and the text gets lighter. Titles take up to two lines and `note` takes one.
+With `unread`, the title is heavier and a small dot appears on the left. Once read, the dot shrinks away and the text gets lighter. Titles take up to two lines and `note` takes one; an empty `note` leaves no blank line. Screen readers announce unread rows, and group titles are headings, so users can jump from group to group.
 
 ## Shape
 
-The second argument of `row` is the shape of that row: rounded at the top for the first, rounded at the bottom for the last, straight in between. Background and clipping are already applied. You only need the shape when the row turns into something else.
+The second argument of `row` is the shape of that row: rounded at the top for the first, rounded at the bottom for the last, straight in between. Background and clipping are already applied. You only need the shape when the row turns into something else: pass it to `rememberZoomOrigin`, and the first, last and only rows grow from rounded corners while the middle ones grow from square corners.
 
 Rows are separated by space, not lines. For short lists with one line per row, use a [divider](/en/components/section-divider).
 
@@ -50,7 +50,7 @@ Rows are separated by space, not lines. For short lists with one line per row, u
 
 | Parameter | Description | Default |
 | --- | --- | --- |
-| `title` / `note` | The title / source or time below it | required |
+| `title` / `note` | The title / source or time below it, may be empty | required |
 | `onClick` | Runs on tap | required |
 | `unread` | Not read yet | `false` |
 | `onLongClick` | Runs on long press | `null` |
