@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.preferredFrameRate
 import io.github.dzhz.ui.page.LocalEnterAnimations
 import io.github.dzhz.ui.page.LocalPageSettling
@@ -74,16 +75,28 @@ fun PageHost(
 /** 展开中让触点命中这一层，避免点到页面按钮。这里不消费移动，外层的 swipeBack 仍可接管右滑。 */
 @Composable
 private fun BoxScope.OpeningTouchGuard(backStack: PageStack) {
-    val live = ExpandOrigins.contentTransition.value ?: return
-    if (live.popping || live.ending) return
-    // 嵌套宿主共用叠加层，只有真正打开这张卡的宿主需要挡触摸。
-    val top = backStack.lastOrNull() as? PageRoute ?: return
-    if (ExpandOrigins.originOf(top::class) !== live.origin) return
-    val atRest by remember(live) { derivedStateOf { live.openingAtRest } }
-    if (atRest) return
-    Spacer(Modifier.matchParentSize().pointerInput(Unit) {
-        awaitPointerEventScope { while (true) awaitPointerEvent() }
-    })
+    val blocking by remember(backStack) {
+        derivedStateOf {
+            val live = ExpandOrigins.contentTransition.value ?: return@derivedStateOf false
+            val top = backStack.lastOrNull() as? PageRoute ?: return@derivedStateOf false
+            // 嵌套宿主共用叠加层，只有真正打开这张卡的宿主需要挡触摸。
+            !live.popping && !live.ending && ExpandOrigins.originOf(top::class) === live.origin && !live.openingAtRest
+        }
+    }
+    // 在放置阶段更新命中区域，落定时无需移除节点。未放置的子节点不参与命中。
+    Layout(
+        modifier = Modifier.matchParentSize(),
+        content = {
+            Spacer(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent() }
+            })
+        },
+    ) { measurables, constraints ->
+        val guard = measurables.single().measure(constraints)
+        layout(guard.width, guard.height) {
+            if (blocking) guard.place(0, 0)
+        }
+    }
 }
 
 /** 登记栈底的主界面。[seeThrough] 是背景透出系统壁纸时用：被盖住时整页淡掉，不然会透过上面那页看见它。 */

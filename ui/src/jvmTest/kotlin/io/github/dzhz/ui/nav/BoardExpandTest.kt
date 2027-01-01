@@ -180,6 +180,28 @@ class BoardExpandTest {
         assertTrue(abs(open - close) <= 32, "打开 $open ms，返回 $close ms")
     }
 
+    @Test fun aPressAcrossLandingNeverReachesThePageButTheNextTapDoes() = board(2f, 2f) {
+        val center = Offset(200f, 400f)
+        repeat(2) { round ->
+            touchDown(LeftTile)
+            advance(96)
+            touchUp(LeftTile)
+            advance(240)
+            val live = assertNotNull(ExpandOrigins.contentTransition.value)
+            assertTrue(!live.openingAtRest)
+            touchDown(center)
+            advance(160)
+            assertTrue(live.openingAtRest)
+            touchUp(center)
+            assertEquals(round, detailClicks, "跨过落定时刻的按压不能落到详情页")
+            touchDown(center)
+            touchUp(center)
+            assertEquals(round + 1, detailClicks, "落定后的新点击应当生效")
+            stack.removeAt(stack.lastIndex)
+            advance(900)
+        }
+    }
+
     @Test fun visibleArrivalInputAndOverlayReleaseAreSeparateMilestones() = board(2f, 2f) {
         val source = Offset(100f, 90f)
         val center = Offset(200f, 400f)
