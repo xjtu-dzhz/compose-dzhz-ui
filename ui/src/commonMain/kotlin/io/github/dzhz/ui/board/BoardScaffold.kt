@@ -279,13 +279,14 @@ private fun BoardScroll(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, s
         board,
         Modifier
             .fillMaxSize()
+            // 外部顶栏仍是回弹连接的父级，保留先前的预滚动和余量分发顺序。
+            .then(scrollModifier)
             // 在回弹层内、编辑缩放层外量位移：下拉刷新和越界回弹都要拉伸头图。
             .overScrollVertical()
             .then(pulledModifier)
             // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
             .graphicsLayer { recede(1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress(), TransformOrigin(0.5f, 0.62f)) }
-            .onGloballyPositioned { board.viewportCoords[0] = it }
-            .then(scrollModifier),
+            .onGloballyPositioned { board.viewportCoords[0] = it },
     ) {
         // 编辑态把头部压暗，视线落到卡片组上
         Box(Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }) { CompositionLocalProvider(LocalHeadSides provides sides) { head(contentWidth) } }
