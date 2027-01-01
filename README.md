@@ -157,6 +157,22 @@ cd docs && npm install && npm run demo && npm run dev
 
 发版：改根目录 `build.gradle.kts` 里的版本号，在 `CHANGELOG.md` 写上同名的一节，再推标签 `v版本号`，安装包会自动打好放到发布页。
 
+## 致谢
+
+这个库是从[岱宗盒子](https://github.com/xjtu-dzhz/dzhz)里长出来的，很多控件在成为独立的库以前，已经由盒子的开发者做过一遍又一遍：
+
+- **小心超人**（[@Ckarefulon](https://github.com/Ckarefulon)）：最早提出并做出首页卡片组，网格吸附、跨组拖动、拖动时实时预览落点，以及卡片上的液态玻璃，都从那时开始，后来成为这里的卡片板。取色器「色相条加方块」的形式也出自小心超人（[#312](https://github.com/xjtu-dzhz/dzhz/pull/312)、[#342](https://github.com/xjtu-dzhz/dzhz/pull/342)、[#362](https://github.com/xjtu-dzhz/dzhz/pull/362)、[#381](https://github.com/xjtu-dzhz/dzhz/pull/381)）。
+- **Xu Guochao**（[@Guochaoo](https://github.com/Guochaoo)）：把 COUI 的玻璃材质带进盒子，顶栏、底栏、搜索、分段标签和菜单陆续换了过去。
+- **qiang guo**（[@guoqiang-sourse](https://github.com/guoqiang-sourse)）：平板和折叠屏上的竖向玻璃导航，以及避开折痕的规则（[#1318](https://github.com/xjtu-dzhz/dzhz/pull/1318)）。
+- **Jimmy Wang**（[@JimmyWang0417](https://github.com/JimmyWang0417)）：鸿蒙移植、Rive 播放模块，以及卡片转场和手势的大量打磨。
+- **Hz6826**（[@Hz6826](https://github.com/Hz6826)）：搭起盒子的整套多语言，并让控件跟着应用切换语言（[#1286](https://github.com/xjtu-dzhz/dzhz/pull/1286)、[#1347](https://github.com/xjtu-dzhz/dzhz/pull/1347)、[#1432](https://github.com/xjtu-dzhz/dzhz/pull/1432)）；为此设计了文字装饰接口（[#7](https://github.com/xjtu-dzhz/compose-dzhz-ui/pull/7)），还提出了可翻译的内容控件（[#4](https://github.com/xjtu-dzhz/compose-dzhz-ui/issues/4)）。代码块上色、块级公式和背景图的模糊与亮度调节，在盒子里也出自 Hz6826（[#800](https://github.com/xjtu-dzhz/dzhz/pull/800)、[#303](https://github.com/xjtu-dzhz/dzhz/pull/303)）。
+
+也感谢每一位提过问题和建议的人。来自其他开源项目的部分见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
 ## 许可证
 
-GPL-3.0，其中 `ui/glass/live`、`ui/glass/menu` 两个目录是 MPL 2.0。各部分的来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Copyright © 2026–2027 compose-dzhz-ui 贡献者
+
+以 [MPL 2.0](LICENSE) 发布，闭源应用也可以使用。分发应用时，需要告知用户本库的源码从哪里取得；改动了本库的文件，改动后的这些文件也要以 MPL 2.0 公开。应用自己的代码不受影响。
+
+移植自其他项目的部分仍保留原来的许可证，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

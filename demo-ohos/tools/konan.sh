@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 装 CPF 的 Kotlin/Native。直接运行只安装，source 则另外设好 CPF_KOTLIN_NATIVE_HOME。
-# 改自 https://github.com/JimmyWang0417/dzhz 的 harmony/tools/build.sh（9b0c019，GPL-3.0）。
+# 改自 https://github.com/JimmyWang0417/dzhz 的 harmony/tools/build.sh（9b0c019）。
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
     CPF_KOTLIN_NATIVE_HOME="$(bash "${BASH_SOURCE[0]}")" || return 1
     export CPF_KOTLIN_NATIVE_HOME

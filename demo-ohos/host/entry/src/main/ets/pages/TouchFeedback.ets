@@ -1,4 +1,4 @@
-// 触感映射参考 JimmyWang0417/dzhz 的 Device.ets（GPL-3.0）。
+// 触感映射参考 JimmyWang0417/dzhz 的 Device.ets。
 import { audio } from '@kit.AudioKit'
 import { vibrator } from '@kit.SensorServiceKit'
 

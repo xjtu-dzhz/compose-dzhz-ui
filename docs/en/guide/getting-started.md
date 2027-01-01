@@ -183,7 +183,7 @@ Replace `settings` with the key-value storage of your app. `UiStore` is in `io.g
 
 ## License
 
-The library is released under GPL-3.0, and the directories `ui/glass/live` and `ui/glass/menu` under MPL 2.0. Check that this suits your app before using it.
+The library is released under MPL 2.0 and can be used in closed-source apps. When you distribute an app, tell its users where to get the source of this library. If you change files of the library, publish those changed files under MPL 2.0 as well. The rest of your app is not affected.
 
 ## HarmonyOS
 

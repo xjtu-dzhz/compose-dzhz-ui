@@ -1,4 +1,4 @@
-// 做法参考 xjtu-dzhz/dzhz 的鸿蒙移植（JimmyWang0417，GPL-3.0）。
+// 做法参考 xjtu-dzhz/dzhz 的鸿蒙移植（JimmyWang0417）。
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 
 plugins {
