@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.DrawModifierNode
@@ -286,7 +285,7 @@ fun rememberWallpaperGlass(
         // 上一次发布的画面的指纹：抓到的和它一样就不再发布
         var published = 0
         /** 抓一次；画面和上次发布的不一样才发布，返回有没有变。 */
-        suspend fun capture(): Boolean {
+        suspend fun capture(readback: WallpaperReadback): Boolean {
             val clear = runCatching { backgroundLayer.toImageBitmap() }.getOrNull() ?: return false
             if (clear.width <= 0 || clear.height <= 0 || glass.sourceSize != sourceSize) return false
             if (sourceSize != IntSize.Zero && sourceSize != IntSize(clear.width, clear.height)) return false
@@ -302,12 +301,11 @@ fun rememberWallpaperGlass(
             val frost = runCatching { frostLayer.toImageBitmap() }.getOrNull() ?: return false
             // 导出图层时可能挂起，回来时窗口已经换了尺寸。
             if (glass.sourceSize != sourceSize) return false
-            // 缩小后的那张读回来算指纹（很小，读一次不贵）：背景层被重录不等于画面变了，
+            // 缩小后的那张读回来算指纹。背景层被重录不等于画面变了，
             // 一样的画面再发布一遍只会让所有读它的地方白重画，重画又可能再触发重录
-            val pixels = runCatching { frost.toPixelMap() }.getOrNull()
-            val print = pixels?.buffer?.contentHashCode() ?: 0
-            if (pixels != null && glass.ready && print == published) return false
-            published = print
+            val print = runCatching { readback.fingerprint(frost) }.getOrNull()
+            if (print != null && glass.ready && print == published) return false
+            published = print ?: 0
             trace("compose-dzhz-ui:glass:publish") { glass.publish(frost) }
             return true
         }
@@ -316,13 +314,27 @@ fun rememberWallpaperGlass(
     return glass
 }
 
+/** 同一来源的连续抓取复用像素数组。补抓结束就放手，静止的壁纸只保留已发布的图片。 */
+internal class WallpaperReadback {
+    private var buffer: IntArray? = null
+
+    fun fingerprint(image: ImageBitmap): Int {
+        val count = image.width * image.height
+        val pixels = buffer?.takeIf { it.size == count } ?: IntArray(count).also { buffer = it }
+        image.readPixels(pixels)
+        return pixels.contentHashCode()
+    }
+
+    fun release() { buffer = null }
+}
+
 /** 只推迟已有快照时的整层读回。首次采样和尺寸变化后的重建仍按原时间执行。 */
 @OptIn(FlowPreview::class)
 internal suspend fun runWallpaperCaptures(
     dirty: Channel<Unit>,
     transition: PageSignal,
     ready: () -> Boolean,
-    capture: suspend () -> Boolean,
+    capture: suspend (WallpaperReadback) -> Boolean,
 ) {
     // 把原定读回前的最后 120 ms 当作静默窗口。窗口内哪怕只动一下，也从停稳时重新计时。
     suspend fun waitForQuiet() {
@@ -345,13 +357,19 @@ internal suspend fun runWallpaperCaptures(
 
     // 连着几轮都没变：背景在被反复重录但画面没动，等稳的时间逐轮加倍（最多 16 倍）。
     var idle = 0
+    val readback = WallpaperReadback()
     for (signal in dirty) {
         delay((CAPTURE_SETTLE_MS shl idle.coerceAtMost(4)) - CAPTURE_SETTLE_MS)
         waitForQuiet()
         dirty.tryReceive() // CONFLATED 只保留一条，下一次采样已经包含这段时间的重画
-        var changed = capture()
+        var changed = capture(readback)
         // 子图层解码、淡入不会触发外层重录。即使没有新通知也要补抓最后的画面。
-        if (needsFreshCycle()) dirty.trySend(Unit) else changed = capture() || changed
+        if (needsFreshCycle()) {
+            dirty.trySend(Unit)
+        } else {
+            changed = capture(readback) || changed
+            readback.release()
+        }
         idle = if (changed) 0 else idle + 1
     }
 }
