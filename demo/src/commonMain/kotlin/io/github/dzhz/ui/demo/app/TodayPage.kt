@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,7 +49,9 @@ import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.demo.DuskHero
 import io.github.dzhz.ui.demo.HillsHero
+import io.github.dzhz.ui.demo.prepareDemoCatalog
 import io.github.dzhz.ui.demo.firstLayout
+import io.github.dzhz.ui.demo.lifeFace
 import io.github.dzhz.ui.demo.lifeFaces
 import io.github.dzhz.ui.demo.tr
 import io.github.dzhz.ui.feedback.DropRefresh
@@ -77,15 +80,41 @@ import io.github.dzhz.ui.overlay.BannerHost
 import io.github.dzhz.ui.overlay.BannerState
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.page.VisiblePageEffect
 import io.github.dzhz.ui.surface.SolidCard
 import io.github.dzhz.ui.theme.Brights
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.Editorial
 import io.github.dzhz.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
 /** 头图能选的几样，「我的」里换。 */
 internal val ShowHeads: List<HeadImage> = listOf(HeadImage.Skin(DuskHero), HeadImage.Skin(HillsHero), HeadImage.Solid(Color(0xFF2F6BFF)), HeadImage.None)
+
+// 先让首屏完成布局、绘制和最初的触摸分派，空闲后才订阅页面可见性。
+@Composable
+internal fun PrepareDemoCatalog(busy: () -> Boolean, prepare: suspend () -> Unit = { prepareDemoCatalog() }) {
+    var started by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    if (ready) return
+    if (!started) {
+        LaunchedEffect(Unit) {
+            repeat(3) { withFrameNanos {} }
+            delay(90)
+            started = true
+        }
+        return
+    }
+    if (busy()) return
+    VisiblePageEffect(pauseWhileSettling = true) {
+        delay(90)
+        withContext(Dispatchers.Default) { prepare() }
+        ready = true
+    }
+}
 
 /** 首页：头图上压着一张大卡，下面一片能挪、能改大小的卡片，点开从那张卡放大。 */
 @Composable
@@ -108,6 +137,7 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
     var cups by rememberSaveable { mutableIntStateOf(3) }
     var stop by rememberSaveable { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
+    PrepareDemoCatalog(busy = { scroll.isScrollInProgress || board.editing.on || refreshing })
     LaunchedEffect(refreshing) { if (refreshing) { delay(1200); refreshing = false } }
     val faces = lifeFaces(
         done, cups,
@@ -163,7 +193,7 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
 /** 从卡片放大出来的小页：上面是那一句，下面按内容各不相同。 */
 @Composable
 internal fun FacePage(key: String, onBack: () -> Unit) {
-    val face = lifeFaces(emptySet(), 3, {}, {}, {}).getValue(key)
+    val face = lifeFace(key)
     var showing by rememberSaveable(key) { mutableIntStateOf(-1) }
     val tint = face.colors.tint(LocalIsDarkTheme.current)
     val bar = rememberGlassTopAppBarScrollBehavior()
@@ -197,7 +227,7 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
             }
         }
     }
-    RoundDialog(face.lines.getOrNull(showing), { showing = -1 }, title = { it.text }, summary = { it.detail }) {
+    if (key == "movie") RoundDialog(face.lines.getOrNull(showing), { showing = -1 }, title = { it.text }, summary = { it.detail }) {
         DialogButtons(tr("好", "OK"), { showing = -1 })
     }
 }
