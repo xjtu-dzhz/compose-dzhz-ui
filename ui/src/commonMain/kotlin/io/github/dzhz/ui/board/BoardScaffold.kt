@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -277,17 +276,15 @@ fun BoardScaffold(
 private fun BoardScroll(env: BoardEnv, contentWidth: Dp, sides: PaddingValues, scrollModifier: Modifier, head: @Composable (Dp) -> Unit, tail: @Composable () -> Unit) {
     val board = env.board
     val motion = board.motion
-    Column(
+    BoardScrollColumn(
+        board,
         Modifier
             .fillMaxSize()
             // 轴心偏下：收拢的同时整体往下沉一点，上面给顶栏让出地方
             .graphicsLayer { recede(1f - (1f - EDIT_BOARD_SCALE) * motion.boardProgress(), TransformOrigin(0.5f, 0.62f)) }
             .onGloballyPositioned { board.viewportCoords[0] = it }
             .then(scrollModifier)
-            .overScrollVertical()
-            .verticalScroll(board.scroll)
-            .then(board.place.content),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .overScrollVertical(),
     ) {
         // 编辑态把头部压暗，视线落到卡片组上
         Box(Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }) { CompositionLocalProvider(LocalHeadSides provides sides) { head(contentWidth) } }
