@@ -15,6 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.HistoricalChange
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.scene.ComposeScenePointer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -35,6 +38,7 @@ import javax.swing.SwingUtilities
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -77,7 +81,8 @@ class BoardScaffoldTest {
             return scene.semanticsOwners.first().unmergedRootSemanticsNode.look()?.let { Rect(it.positionInRoot, it.size.toSize()) }
         }
 
-        fun send(type: PointerEventType, at: Offset) = scene.sendPointerEvent(type, at, timeMillis = now, type = PointerType.Touch)
+        fun send(type: PointerEventType, at: Offset, time: Long = now, pointer: PointerType = PointerType.Touch) =
+            scene.sendPointerEvent(type, at, timeMillis = time, type = pointer)
 
         fun longPress(at: Offset) {
             send(PointerEventType.Press, at)
@@ -165,6 +170,124 @@ class BoardScaffoldTest {
             frames(30)
         }
         assertNull(saved)
+    }
+
+    /** 同一段下拉有时会排到长按回调之后。只信事件时间，不拿主线程恢复时的时间来猜。 */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test fun delayedPullReturnsToTheTopWithoutSavingADrag() {
+        for (batched in listOf(false, true)) {
+            var saved = 0
+            val scroll = ScrollState(96)
+            page(scroll, saved = { saved++ }) {
+                val from = assertNotNull(find("g1-0")).center
+                val to = from + Offset(0f, 172f)
+                val start = now
+                fun sendTouch(type: PointerEventType, at: Offset, time: Long, samples: List<HistoricalChange> = emptyList()) =
+                    scene.sendPointerEvent(type, listOf(ComposeScenePointer(
+                        PointerId(0L), at, type != PointerEventType.Release, PointerType.Touch, historical = samples,
+                    )), timeMillis = time)
+
+                sendTouch(PointerEventType.Press, from, start)
+                clock.scheduler.advanceTimeBy(996)
+                now += 996
+                frame()
+                assertTrue(board().session.active, "长按应已拿起卡片")
+                if (batched) {
+                    sendTouch(PointerEventType.Move, to, now, listOf(HistoricalChange(start + 140, to)))
+                } else {
+                    sendTouch(PointerEventType.Move, from + Offset(0f, 2f), start + 16)
+                    sendTouch(PointerEventType.Move, to, start + 140)
+                }
+                frame()
+                assertFalse(board().session.active)
+                assertEquals(0, scroll.value)
+                sendTouch(PointerEventType.Release, to, now)
+                frames(35)
+                assertEquals(0, saved)
+            }
+        }
+    }
+
+    @Test fun aRealLongPressCanPauseBeforeAndDuringTheDrag() {
+        val scroll = ScrollState(96)
+        page(scroll) {
+            val from = assertNotNull(find("g1-0")).center
+            val to = assertNotNull(find("g1-3")).center
+            longPress(from)
+            frames(32)
+            send(PointerEventType.Move, from + Offset(0f, 4f))
+            frames(36)
+            send(PointerEventType.Move, to)
+            frame()
+            assertTrue(board().session.active)
+            assertEquals(96, scroll.value)
+            send(PointerEventType.Release, to)
+            frames(35)
+            assertFalse(board().session.active)
+        }
+    }
+
+    @Test fun delayedShortReleaseAbortsPickupWithoutDroppingTheTile() {
+        var saves = 0
+        page(saved = { saves++ }) {
+            val at = assertNotNull(find("g1-0")).center
+            val start = now
+            longPress(at)
+            assertTrue(board().session.active)
+            send(PointerEventType.Release, at, start + timeout() - 1)
+            assertFalse(board().session.active)
+            assertFalse(board().session.settling)
+            assertFalse(board().ghostSettling)
+            assertEquals(0, saves)
+
+            val next = now
+            longPress(at)
+            send(PointerEventType.Release, at, next + timeout())
+            assertTrue(board().session.settling, "达到长按时长的抬手仍应正常落下")
+        }
+    }
+
+    @Test fun delayedStylusMoveHandsBackToScroll() {
+        val scroll = ScrollState(96)
+        page(scroll) {
+            val from = assertNotNull(find("g1-0")).center
+            val to = from + Offset(0f, 64f)
+            val start = now
+            send(PointerEventType.Press, from, pointer = PointerType.Stylus)
+            frames((timeout() / 16 + 3).toInt())
+            assertTrue(board().session.active)
+            send(PointerEventType.Move, to, start + 120, PointerType.Stylus)
+            assertFalse(board().session.active)
+            frame()
+            assertTrue(scroll.value in 1..95)
+            send(PointerEventType.Release, to, pointer = PointerType.Stylus)
+        }
+    }
+
+    @Test fun delayedHeaderScrollAbortsReorderingBeforeTheNextFrame() {
+        val scroll = ScrollState(320)
+        page(scroll) {
+            val state = board()
+            state.startEditing()
+            frames(60)
+            val initial = scroll.value
+            val slot = state.dragGeometry.slots.first {
+                state.session.viewportNow(Offset(it.left, it.top)).y in 200f..500f
+            }
+            val from = state.session.viewportNow(Offset(slot.left + slot.width / 2, (slot.top + slot.gridTop) / 2))
+            val start = now
+            longPress(from)
+            assertEquals(BoardDragMode.GROUP, state.session.mode)
+            val to = from + Offset(0f, 64f)
+            send(PointerEventType.Move, to, start + 120)
+            assertFalse(state.session.active)
+            assertFalse(state.session.settling)
+            assertNull(state.reorderSettleId)
+            frame()
+            assertNull(state.reorderLift(slot.groupId))
+            assertTrue(scroll.value in 1 until initial)
+            send(PointerEventType.Release, to)
+        }
     }
 
     /** 常规态长按拿起一张挪到同组另一格：松手就存，别的组原样。 */
