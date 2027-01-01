@@ -45,7 +45,11 @@ fun App() {
 - 点卡片打开：用 `rememberZoomOrigin` 登记那张卡片，页面从它长大，返回时收回去。
 - 其他方式打开：从右侧滑入。
 
-主界面和被盖住的页面会往后退一点。要让内容跟着退、背景留在原处，把内容包进 `RecedingContent`；`page` 登记的页面已经包好，背景写在 `background` 参数里。
+打开下一页时，底下那页的正文往后退，其余留在原处：背景、顶栏、贴在页面底部的操作区和悬浮按钮。
+
+- `page` 登记的页面用了 `PageScaffold` 或 `AppPageScaffold`，不用再写什么。没用骨架的全屏页整页一起退。
+- 背景写在 `page` 的 `background` 参数里。
+- 主界面自己排：把会滚动的正文包进 `RecedingContent`，顶栏放在外面。里面装的是别的页面、不知道怎么排的，用 `RecedingPage`。
 
 一路退回主界面并切换了标签时，调用 `ExpandOrigins.clear()`，返回时就不会往已经不在的卡片上收。
 

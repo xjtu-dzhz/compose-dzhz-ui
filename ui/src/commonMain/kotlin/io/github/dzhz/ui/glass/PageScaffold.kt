@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import io.github.dzhz.ui.nav.LocalRecedingScope
+import io.github.dzhz.ui.nav.RecedingContent
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.feedback.LocalPageRefresh
 import io.github.dzhz.ui.feedback.PageRefresh
@@ -186,6 +188,7 @@ fun PageScaffold(
         },
         bottomBar = { bottomBar?.invoke() },
         floatingActionButton = { floatingActionButton?.invoke() },
+        recedeBody = false,
     ) { padding ->
         val top = padding.glassTop(glass)
         // 页面经 reportScrollToTopBar 登记「正文滚不滚得动」：骨架这一份在外层、先收到滚动，
@@ -221,13 +224,9 @@ fun PageScaffold(
                 LocalGlassScrollReporter provides reporter,
                 LocalPageRefresh provides refresh,
             ) {
-                content(
-                    PageContentPadding(
-                        top = top,
-                        glass = glass,
-                        scaffold = padding,
-                    )
-                )
+                val body = @Composable { content(PageContentPadding(top = top, glass = glass, scaffold = padding)) }
+                // 在采样层里面退：顶栏糊的就是缩着的正文，和栏下面露出来的对得上
+                if (LocalRecedingScope.current == null) body() else RecedingContent { body() }
             }
         }
     }

@@ -102,7 +102,7 @@ BoardScaffold(
 
 ## 顶栏和材质
 
-`BoardTopBar` 放在 `bar` 里，随滚动出现背景，编辑态自动换成标题、设置和保存。`topInset` 要给到顶栏的下沿，否则被顶栏盖住的卡片会接到按下。
+`BoardTopBar` 放在 `bar` 里，随滚动出现背景，编辑态自动换成标题、设置和保存。打开下一页时顶栏不动，不要包进 `RecedingContent`；停在顶部的问好会自己跟着正文退。`topInset` 要给到顶栏的下沿，否则被顶栏盖住的卡片会接到按下。
 
 背景是图片时用 `rememberBoardLook` 代替 `BoardLook()`，卡片会变成从背景取样的玻璃。页面顶上要放图，见 [页面头图](/components/page-head)。
 
