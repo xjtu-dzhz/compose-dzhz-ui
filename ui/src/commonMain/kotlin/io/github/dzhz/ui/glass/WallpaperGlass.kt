@@ -20,7 +20,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.DrawTransform
@@ -293,10 +291,9 @@ fun rememberWallpaperGlass(
         suspend fun capture(readback: WallpaperReadback): Boolean {
             if (glass.sourceSize != sourceSize || backgroundLayer.isReleased) return false
             val recordedSize = backgroundLayer.size
-            val frost = captureFrost(backgroundLayer, frostLayer, sourceSize, density, direction, frostRadius) ?: return false
-            // 图层的录制和导出留在 UI 线程。只把独立快照的像素读取及指纹计算交给后台。
+            val (frost, print) = captureFrost(backgroundLayer, frostLayer, sourceSize, density, direction, frostRadius, readback)
+                ?: return false
             // 重复发布相同画面可能令采样层自触发重绘，仍须对整张小图判重。
-            val print = readback.fingerprintOffMain(frost)
             if (glass.sourceSize != sourceSize || backgroundLayer.isReleased || backgroundLayer.size != recordedSize) return false
             if (print != null && glass.ready && print == published) return false
             published = print
@@ -308,6 +305,20 @@ fun rememberWallpaperGlass(
     return glass
 }
 
+internal data class FrostFrame(val image: ImageBitmap, val fingerprint: Int?)
+
+/** 传给后台的参数不持有可变图层或绘制节点。 */
+internal class FrostRequest(
+    val source: IntSize,
+    val small: IntSize,
+    val density: Density,
+    val direction: LayoutDirection,
+    val blur: Float,
+    val readback: WallpaperReadback,
+)
+
+internal expect suspend fun FrostRequest.render(background: GraphicsLayer, frost: GraphicsLayer): FrostFrame?
+
 /** 先按原尺寸栅格化，再双线性缩小。直接缩放录制命令会改变渐变、抗锯齿和纹理的采样。 */
 internal suspend fun captureFrost(
     background: GraphicsLayer,
@@ -316,41 +327,43 @@ internal suspend fun captureFrost(
     density: Density,
     direction: LayoutDirection,
     radius: Dp,
-): ImageBitmap? {
+    readback: WallpaperReadback,
+): FrostFrame? {
     if (background.isReleased || frost.isReleased) return null
     val sourcePixels = background.size
     if (sourcePixels.width <= 0 || sourcePixels.height <= 0 ||
         (sourceSize != IntSize.Zero && sourceSize != sourcePixels)
-    ) return null
-    val clear = background.snapshotOrNull() ?: return null
-    if (background.isReleased || frost.isReleased || background.size != sourcePixels ||
-        clear.width != sourcePixels.width || clear.height != sourcePixels.height
     ) return null
     val small = IntSize(
         max(1, (sourcePixels.width * FROST_SCALE).roundToInt()),
         max(1, (sourcePixels.height * FROST_SCALE).roundToInt()),
     )
     val blur = with(density) { radius.toPx() } * FROST_SCALE
-    frost.renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Clamp) else null
-    frost.record(density, direction, small) {
-        drawImage(clear, dstSize = small, filterQuality = FilterQuality.Low)
+    val request = FrostRequest(sourcePixels, small, Density(density.density, density.fontScale), direction, blur, readback)
+    val frame = try {
+        request.render(background, frost) ?: return null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        return null
     }
-    val image = frost.snapshotOrNull() ?: return null
     if (background.isReleased || frost.isReleased || background.size != sourcePixels) return null
-    return image.takeIf { it.width == small.width && it.height == small.height }
-}
-
-private suspend fun GraphicsLayer.snapshotOrNull(): ImageBitmap? = try {
-    toImageBitmap()
-} catch (e: CancellationException) {
-    throw e
-} catch (_: Exception) {
-    null
+    return frame.takeIf { it.image.width == small.width && it.image.height == small.height }
 }
 
 /** 同一来源的连续抓取复用像素数组。补抓结束就放手，静止的壁纸只保留已发布的图片。 */
 internal class WallpaperReadback {
     private var buffer: IntArray? = null
+    private var raster: ImageBitmap? = null
+
+    // 同一轮抓取串行使用一张未发布的 ARGB 工作图。最多保留 16 MiB，超大画面仍按原尺寸处理。
+    internal fun workingBitmap(size: IntSize): ImageBitmap {
+        raster?.takeIf { it.width == size.width && it.height == size.height }?.let { return it }
+        raster = null
+        return ImageBitmap(size.width, size.height).also {
+            if (size.width.toLong() * size.height <= 4L * 1024 * 1024) raster = it
+        }
+    }
 
     fun fingerprint(image: ImageBitmap): Int {
         val count = image.width * image.height
@@ -369,7 +382,10 @@ internal class WallpaperReadback {
         }
     }
 
-    fun release() { buffer = null }
+    fun release() {
+        raster = null
+        buffer = null
+    }
 }
 
 /** 只推迟已有快照时的整层读回。首次采样和尺寸变化后的重建仍按原时间执行。 */
@@ -402,19 +418,23 @@ internal suspend fun runWallpaperCaptures(
     // 连着几轮都没变：背景在被反复重录但画面没动，等稳的时间逐轮加倍（最多 16 倍）。
     var idle = 0
     val readback = WallpaperReadback()
-    for (signal in dirty) {
-        delay((CAPTURE_SETTLE_MS shl idle.coerceAtMost(4)) - CAPTURE_SETTLE_MS)
-        waitForQuiet()
-        dirty.tryReceive() // CONFLATED 只保留一条，下一次采样已经包含这段时间的重画
-        var changed = capture(readback)
-        // 子图层解码、淡入不会触发外层重录。即使没有新通知也要补抓最后的画面。
-        if (needsFreshCycle()) {
-            dirty.trySend(Unit)
-        } else {
-            changed = capture(readback) || changed
-            readback.release()
+    try {
+        for (signal in dirty) {
+            delay((CAPTURE_SETTLE_MS shl idle.coerceAtMost(4)) - CAPTURE_SETTLE_MS)
+            waitForQuiet()
+            dirty.tryReceive() // CONFLATED 只保留一条，下一次采样已经包含这段时间的重画
+            var changed = capture(readback)
+            // 子图层解码、淡入不会触发外层重录。即使没有新通知也要补抓最后的画面。
+            if (needsFreshCycle()) {
+                dirty.trySend(Unit)
+            } else {
+                changed = capture(readback) || changed
+                readback.release()
+            }
+            idle = if (changed) 0 else idle + 1
         }
-        idle = if (changed) 0 else idle + 1
+    } finally {
+        readback.release()
     }
 }
 

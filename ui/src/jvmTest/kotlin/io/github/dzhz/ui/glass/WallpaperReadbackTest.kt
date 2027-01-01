@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Density
@@ -102,8 +103,9 @@ class WallpaperReadbackTest {
                 drawRect(Color.Red)
                 drawRect(Color.Blue, Offset(51f, 0f), Size(50f, 77f))
             }
+            val readback = WallpaperReadback()
             suspend fun capture(expected: IntSize) =
-                captureFrost(source, frost, expected, density, LayoutDirection.Ltr, 10.dp)
+                captureFrost(source, frost, expected, density, LayoutDirection.Ltr, 10.dp, readback)?.image
             assertNull(capture(IntSize(77, 101)))
             val result = assertNotNull(capture(size))
             assertEquals(IntSize(25, 19), IntSize(result.width, result.height))
@@ -130,6 +132,59 @@ class WallpaperReadbackTest {
             val expected = reference.toImageBitmap().toPixelMap()
             val actual = assertNotNull(capture(next)).toPixelMap()
             assertContentEquals(expected.buffer, actual.buffer)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun scratchIsLocalToOneSizeAndCaptureCycle() {
+        val readback = WallpaperReadback()
+        val size = IntSize(22, 35)
+        val first = readback.workingBitmap(size)
+        assertSame(first, readback.workingBitmap(size))
+        assertNotSame(first, readback.workingBitmap(IntSize(35, 22)))
+        val second = readback.workingBitmap(size)
+        assertNotSame(first, second)
+        readback.release()
+        assertNotSame(second, readback.workingBitmap(size))
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test fun recordingSurvivesNestedRerecordingAndTransparentReuse() = runBlocking {
+        val density = Density(1f)
+        val direction = LayoutDirection.Ltr
+        val source = IntSize(80, 120)
+        val small = IntSize(20, 30)
+        val capture = FrostRequest(source, small, density, direction, 0f, WallpaperReadback())
+        lateinit var background: GraphicsLayer
+        lateinit var child: GraphicsLayer
+        val scene = ImageComposeScene(80, 120, density) {
+            background = rememberGraphicsLayer()
+            child = rememberGraphicsLayer()
+        }
+        try {
+            scene.render(0L).close()
+            child.record(density, direction, source) { drawRect(Color.Red) }
+            background.record(density, direction, source) { drawLayer(child) }
+            val original = capture.recordWallpaper(background)
+            val first = try {
+                child.record(density, direction, source) { drawRect(Color.Blue) }
+                background.record(density, direction, source) {}
+                capture.renderWallpaper(original)
+            } finally {
+                original.close()
+            }
+            val empty = capture.recordWallpaper(background)
+            val second = try {
+                capture.renderWallpaper(empty)
+            } finally {
+                empty.close()
+            }
+            assertEquals(Color.Red, first.image.toPixelMap()[0, 0])
+            assertEquals(0f, second.image.toPixelMap()[0, 0].alpha)
+            assertEquals(first.image.toPixelMap().buffer.contentHashCode(), first.fingerprint)
+            assertNotEquals(first.fingerprint, second.fingerprint)
         } finally {
             scene.close()
         }
