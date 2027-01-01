@@ -301,12 +301,10 @@ private fun Axis(bands: List<WeekBand>, heights: List<Dp>, open: List<Boolean>, 
         val from = clockText(band.main.first)
         val to = clockText(band.main.second)
         val other = if (shift != null && band.shifted != band.main) shift.mark + clockText(band.shifted.first) + "-" + clockText(band.shifted.second) else null
-        if (band.row == null && !open[i]) {
-            // 空着的带：有名字的留一条窄的，没名字的不占地方
-            Box(Modifier.fillMaxWidth().height(heights[i]), Alignment.Center) { if (band.label.isNotBlank()) Small(band.label, quiet) }
-            return@forEachIndexed
-        }
-        Column(Modifier.width(axis).height(heights[i]), Arrangement.Center, Alignment.CenterHorizontally) {
+        // 空着的带：有名字的留一条窄的，没名字的不占地方。
+        // 两种行要写成 if / else，不能在前一种里提前 return：Compose 1.13 换一周时会数错子节点而崩溃（b/569219194）
+        if (band.row == null && !open[i]) Box(Modifier.fillMaxWidth().height(heights[i]), Alignment.Center) { if (band.label.isNotBlank()) Small(band.label, quiet) }
+        else Column(Modifier.width(axis).height(heights[i]), Arrangement.Center, Alignment.CenterHorizontally) {
             if (band.row != null) Text(band.label, color = scheme.ink, fontSize = TextSizes.Body, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             else if (band.label.isNotBlank()) Small(band.label, quiet, weight = FontWeight.SemiBold)
             if (band.row != null && other == null) { Small(from, quiet); Small(to, quiet) } else Small("$from-$to", quiet)
