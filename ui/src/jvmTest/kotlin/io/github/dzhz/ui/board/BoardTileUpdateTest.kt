@@ -1,10 +1,13 @@
 package io.github.dzhz.ui.board
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.BoardWords
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.UiWords
@@ -16,9 +19,32 @@ import io.github.dzhz.ui.input.InputScene
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BoardTileUpdateTest {
+    @Test fun wideCardSwitchesBetweenBodyAndFigureAsStatsChange() {
+        val look = BoardLook()
+        val face = mutableStateOf(CardFace(
+            "key", SoftIcons.Add.outline, "提醒", colors = CardColors.of(Color.Blue), onClick = {},
+            stat = "今天没有安排", sentence = true, statDetail = "未读消息",
+        ))
+        InputScene.run(InputProfile.Touch, {
+            BoardCard(face.value, 2f, 1f, look, modifier = Modifier.size(192.dp, 96.dp))
+        }) {
+            assertNotNull(find("今天没有安排"))
+            assertNull(find("未读消息"))
+            face.value = face.value.copy(stat = "42", sentence = false)
+            advance(350)
+            assertNotNull(find("42"))
+            assertNotNull(find("未读消息"))
+            face.value = face.value.copy(stat = "这是一条很长的消息")
+            advance(350)
+            assertNotNull(find("这是一条很长的消息"))
+            assertNull(find("未读消息"))
+        }
+    }
+
     @Test fun headAndHandlerUpdatesSkipBadgesButKeepInkAndRemovalCurrent() {
         val layout = BoardLayout(List(2) { i ->
             BoardGroup("group$i", tiles = listOf(BoardTile("tile$i", "card$i", 0f, 0f, 2f, 2f)))

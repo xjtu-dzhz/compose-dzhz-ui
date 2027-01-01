@@ -160,14 +160,16 @@ private fun TileFaceInput.WideFace(face: CardFace) {
         val statText = face.stat?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text ?: face.heroText
         // 去掉左侧小图标后可用宽度更宽，长一点的数据也不容易过早退回正文；
         // 主题的画面占掉一截宽度时先缩一两号，还放不下才退回正文
-        val measurer = rememberTextMeasurer()
-        val widthLimit = with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
-        val fit = (if (face.scene != null) SCENE_FIGURE_SIZES else FIGURE_SIZES).firstOrNull { size ->
-            val style = Editorial.figure.copy(fontSize = size.sp, lineHeight = 23.sp)
-            measurer.measure(AnnotatedString(statText), style, maxLines = 1).size.width <= widthLimit
-        }
-        val figureStyle = Editorial.figure.copy(fontSize = (fit ?: 19).sp, lineHeight = 23.sp)
-        val useFigure = figure && fit != null
+        // 标题、长句和明细肯定按正文排，不必先按大字把同一句再排一遍。
+        val fit = if (figure) {
+            val measurer = rememberTextMeasurer()
+            val widthLimit = with(LocalDensity.current) { (maxWidth - 4.dp).toPx() }
+            (if (face.scene != null) SCENE_FIGURE_SIZES else FIGURE_SIZES).firstOrNull { size ->
+                val style = Editorial.figure.copy(fontSize = size.sp, lineHeight = 23.sp)
+                measurer.measure(AnnotatedString(statText), style, maxLines = 1).size.width <= widthLimit
+            }
+        } else null
+        val useFigure = fit != null
         val statHeight = CardType.line(if (useFigure) 23f else 16f, fontScale)
         val wideDetail = face.statDetail?.takeIf { it.isNotBlank() } ?: lines.firstOrNull()?.text
         val showDetail = (useFigure || face.isTitled) && wideDetail != null &&
@@ -193,8 +195,8 @@ private fun TileFaceInput.WideFace(face: CardFace) {
             }
             Text(
                 statText,
-                style = if (useFigure) {
-                    figureStyle
+                style = if (fit != null) {
+                    Editorial.figure.copy(fontSize = fit.sp, lineHeight = 23.sp)
                 } else {
                     DzhzTheme.type.small.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
                 },
