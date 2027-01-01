@@ -165,7 +165,7 @@ cd docs && npm install && npm run demo && npm run dev
 - **Xu Guochao**（[@Guochaoo](https://github.com/Guochaoo)）：把 COUI 的玻璃材质带进盒子，顶栏、底栏、搜索、分段标签和菜单陆续换了过去。
 - **qiang guo**（[@guoqiang-sourse](https://github.com/guoqiang-sourse)）：平板和折叠屏上的竖向玻璃导航，以及避开折痕的规则（[#1318](https://github.com/xjtu-dzhz/dzhz/pull/1318)）。
 - **Jimmy Wang**（[@JimmyWang0417](https://github.com/JimmyWang0417)）：鸿蒙移植、Rive 播放模块，以及卡片转场和手势的大量打磨。
-- **Hz6826**（[@Hz6826](https://github.com/Hz6826)）：文字装饰接口。
+- **Hz6826**（[@Hz6826](https://github.com/Hz6826)）：搭起盒子的整套多语言，并让控件跟着应用切换语言（[#1286](https://github.com/xjtu-dzhz/dzhz/pull/1286)、[#1347](https://github.com/xjtu-dzhz/dzhz/pull/1347)、[#1432](https://github.com/xjtu-dzhz/dzhz/pull/1432)）；为此设计了文字装饰接口（[#7](https://github.com/xjtu-dzhz/compose-dzhz-ui/pull/7)），还提出了可翻译的内容控件（[#4](https://github.com/xjtu-dzhz/compose-dzhz-ui/issues/4)）。代码块上色、块级公式和背景图的模糊与亮度调节，在盒子里也出自 Hz6826（[#800](https://github.com/xjtu-dzhz/dzhz/pull/800)、[#303](https://github.com/xjtu-dzhz/dzhz/pull/303)）。
 
 也感谢每一位提过问题和建议的人。来自其他开源项目的部分见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
