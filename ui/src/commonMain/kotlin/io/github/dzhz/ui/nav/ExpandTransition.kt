@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.LayoutDirection
@@ -189,7 +190,10 @@ object ExpandOrigins {
             val m = motion
             if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
             when {
-                !popping -> m.advance(frameNanos, Rect(Offset.Zero, full), CardMotion.Mode.Open, scale)
+                !popping -> m.advance(
+                    frameNanos, Rect(Offset.Zero, full), CardMotion.Mode.Open, scale,
+                    alignPage = !origin.round && !held,
+                )
                 // 返回手势按着（或反悔后正弹回去）：整页带着阻尼缩小一截，松手才收成卡片
                 held -> m.advance(frameNanos, heldWindow(full, progress, pull), CardMotion.Mode.Held, scale)
                 else -> {
@@ -762,6 +766,18 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         val blurred = blur > 0.5f && alpha > 0f
         renderEffect = if (blurred) BlurEffect(blur, blur, TileMode.Clamp) else null
         compositingStrategy = if (blurred) CompositingStrategy.Auto else modulateUnlessHidden(alpha)
+        // 普通卡片的页面清晰可见起就采样实时内容，临近全屏不再切换文字栅格化方式。缩放、平移只做一次，圆角改在屏幕坐标里裁。
+        if (!popping && !byHand && !blurred && alpha == 1f && live != null && !live.ending) {
+            cardPageTransform(s, window.topLeft)?.let { effect ->
+                scaleX = 1f
+                scaleY = 1f
+                translationX = 0f
+                translationY = 0f
+                shape = RoundRectIn(window, radius * s)
+                renderEffect = effect
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+        }
         // 缩回去的页看不见以后，还要等导航时钟走完才撤，点击仍按图层的位置命中。移出屏幕，不再压着原卡
         if (popping && !byHand && alpha <= 0f) translationX = -2f * full.width
     }
@@ -770,6 +786,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
             get() = (if (ExpandOrigins.originOf(type) == null) PageSlideMotion else ExpandMotion).also { clock = it }
     }
 }
+
+internal expect fun cardPageTransform(scale: Float, offset: Offset): RenderEffect?
 
 /** 底下那页整页糊掉，和上面那页拉开层次。[behind] 见 [Recede]。页面仍然铺满，糊到屏幕边也不露底。 */
 private fun GraphicsLayerScope.blurBehind(behind: Float) {
