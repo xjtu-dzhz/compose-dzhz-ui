@@ -368,14 +368,26 @@ object ExpandOrigins {
      * 别的页在动时，停着的、被盖住的、出了屏的页都不会登记转场，也顶不掉正在跑的那次。
      */
 
-    /** 这一页停稳在栈顶（d = 0）：它的转场到此结束。 */
-    internal fun atRest(origin: Origin): Frame {
+    /**
+     * 这一页确实在栈里（刚压进来，不是正在退场）：撤掉「已经退回去」的标记。
+     *
+     * 起点按页面类型记，压栈时就换成新的，导航库却要到下一次重组才知道压了栈。收起动画最后一帧里再点开同一类页面，
+     * 退场那一页剩下的上报会记在新起点上，把它标成已退回；不撤的话新页停在栈顶却整页不画，只剩空屏。
+     */
+    internal fun entered(origin: Origin) {
+        if (!origin.gone) return
+        origin.gone = false
+        origin.landing = null
+    }
+
+    /** 这一页停稳在栈顶（d = 0）：它的转场到此结束。[popped]：最近一次栈变化是出栈，只有这时才可能是退场多报的一帧。 */
+    internal fun atRest(origin: Origin, popped: Boolean = true): Frame {
         if (scope.pending === origin) scope.pending = null
         if (origin.gone) return Frame.Hide
         val current = contentState.value?.takeIf { it.origin === origin } ?: return Frame.Draw
         clearContent()
         // 返回演过半程却回到了「停稳」：是出栈收尾时导航库多报的一帧，这一页其实已经走了，不能整页画出来
-        if (current.returningToCard && current.lastRaw < 0.5f) {
+        if (popped && current.returningToCard && current.lastRaw < 0.5f) {
             origin.gone = true
             return Frame.Hide
         }
@@ -708,9 +720,11 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
             blurBehind(Recede.landing())
             return@navGraphicsTransition
         }
+        val popped = scope.change is NavChange.Pop || scope.change is NavChange.MultiPop
+        if (!popped && scope.role != NavRole.Outgoing) ExpandOrigins.entered(origin)
         // 停稳在栈顶：在动的是别的页（上面刚压进来或刚退走一页），这一页原样画
         if (d >= 0f) {
-            if (ExpandOrigins.atRest(origin) == ExpandOrigins.Frame.Hide) {
+            if (ExpandOrigins.atRest(origin, popped) == ExpandOrigins.Frame.Hide) {
                 alpha = 0f
                 return@navGraphicsTransition
             }
