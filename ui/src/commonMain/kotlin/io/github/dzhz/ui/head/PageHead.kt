@@ -397,6 +397,8 @@ fun HeadLine(
     urgent: Boolean = false,
     solo: Boolean = note != null,
     more: Int = 0,
+    /** 右边那几个字换个说法，比如「2 件逾期」；不给就是「还有 N 件」。 */
+    moreText: String? = null,
     onClick: (() -> Unit)? = null,
     onMore: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
@@ -435,7 +437,7 @@ fun HeadLine(
             .padding(start = 6.dp, end = CardEnd),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (more > 0) Text(LocalUiWords.current.andMore(more), fontSize = TextSizes.Note, lineHeight = 18.sp, color = head.muted, maxLines = 1, softWrap = false)
+        if (more > 0) Text(moreText ?: LocalUiWords.current.andMore(more), fontSize = TextSizes.Note, lineHeight = 18.sp, color = head.muted, maxLines = 1, softWrap = false)
         Icon(Glyphs.ArrowRight, null, Modifier.size(16.dp), tint = head.muted)
     }
 }

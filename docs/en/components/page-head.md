@@ -96,4 +96,5 @@ BoardScaffold(
 | `note` | A second line, which makes the row taller | `null` |
 | `urgent` | Draws a warm bar at the left | `false` |
 | `more` / `onMore` | Count of remaining items, and what tapping it does | `0` / empty |
+| `moreText` | Replaces the remaining-count text, e.g. "2 overdue"; shown only when `more` is above 0 | `null` |
 | `onClick` | Runs when the row is tapped | `null` |
