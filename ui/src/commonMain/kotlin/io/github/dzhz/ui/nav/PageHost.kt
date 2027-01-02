@@ -480,6 +480,17 @@ internal fun RootPageShade(depth: () -> Float) {
 @Composable
 fun ExpandOverlay(screenCornerPx: Float) {
     val active = ExpandOrigins.contentTransition.value
+    val faceLayer = rememberGraphicsLayer()
+    val faceCache = remember(faceLayer) { OriginFaceCache(faceLayer) }
+    val lowMemory = LocalMemoryPressure.current
+    val covered = ExpandOrigins.coveredFromOrigin.value
+    SideEffect {
+        if ((active == null && !covered) || (lowMemory && active == null)) {
+            faceCache.clear()
+        } else if (active != null && faceCache.origin != null && faceCache.origin !== active.origin) {
+            faceCache.clear()
+        }
+    }
     if (active != null) {
         // 自适应刷新率下没人声明就按低档出帧：转场在跑时每帧重画这一层，替整段转场要高帧率
         Box(
@@ -492,7 +503,7 @@ fun ExpandOverlay(screenCornerPx: Float) {
     } else {
         LayerColors.card
     }
-    OriginContentOverlay(screenCornerPx, overlayColor)
+    OriginContentOverlay(screenCornerPx, overlayColor, faceCache)
 }
 
 internal fun Modifier.swallowTouches(active: () -> Boolean): Modifier = pointerInput(Unit) {

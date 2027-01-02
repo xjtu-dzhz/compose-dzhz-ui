@@ -25,12 +25,19 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.draw
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import io.github.dzhz.ui.motion.smooth
 import io.github.dzhz.ui.overlay.ElementSurface
@@ -38,11 +45,39 @@ import io.github.dzhz.ui.overlay.ElementTransform
 import io.github.dzhz.ui.overlay.SurfaceFrame
 import kotlin.math.roundToInt
 
+/** 一次卡片展开/返回会话复用的固定 `origin.size` 静态替身图层，避免转场期逐帧重测与重绘玻璃。 */
+internal class OriginFaceCache(val layer: GraphicsLayer) {
+    var origin: ExpandOrigins.Origin? = null
+        private set
+    var size: IntSize = IntSize.Zero
+        private set
+
+    fun isReadyFor(target: ExpandOrigins.Origin, targetSize: IntSize): Boolean =
+        origin === target && size == targetSize && targetSize.width > 0 && targetSize.height > 0
+
+    fun markReady(target: ExpandOrigins.Origin, targetSize: IntSize) {
+        origin = target
+        size = targetSize
+    }
+
+    fun clear() {
+        origin = null
+        size = IntSize.Zero
+    }
+}
+
 /** 源卡片与目的页共用形变窗口；位置、裁剪、透明度只在绘制阶段更新。 */
 @Composable
 fun OriginContentOverlay(
     screenCornerPx: Float,
     windowColor: Color,
+) = OriginContentOverlay(screenCornerPx, windowColor, faceCache = null)
+
+@Composable
+internal fun OriginContentOverlay(
+    screenCornerPx: Float,
+    windowColor: Color,
+    faceCache: OriginFaceCache?,
 ) {
     val transition = ExpandOrigins.contentTransition.value ?: return
     // 换手放在帧开头（帧回调里，绘制之前）：导航库在绘制阶段报的结束只记了一笔，这里下一帧才切 ending，
@@ -109,8 +144,21 @@ fun OriginContentOverlay(
             cover > 0f && (!transition.returningToCard || origin.landing == null || transition.standIn > 0f)
         }
     }
+    val fastFace = headerHeight == null && !origin.recorded && ExpandOrigins.keepStaticUntilEnding(transition)
+    val boxSizeModifier = if (fastFace) {
+        Modifier.layout { measurable, _ ->
+            if (!faceVisible.value) return@layout layout(0, 0) {}
+            val window = transition.window
+            val w = window.width.roundToInt().coerceAtLeast(1)
+            val h = window.height.roundToInt().coerceAtLeast(1)
+            val placeable = measurable.measure(Constraints.fixed(w, h))
+            layout(w, h) { placeable.place(0, 0) }
+        }
+    } else {
+        Modifier.fillMaxSize()
+    }
     Box(
-        Modifier.fillMaxSize().graphicsLayer {
+        boxSizeModifier.graphicsLayer {
             // 刚点开就返回时，旧的展开图层可能比换向晚一帧重组。原卡已接手就不再盖上去。
             val active = ExpandOrigins.contentTransition.value
             val handedOff = active != null && active !== transition && active.motion === transition.motion &&
@@ -182,6 +230,52 @@ fun OriginContentOverlay(
         }
         if (origin.recorded) {
             RecordedPicture(transition, snapshot)
+            return@Box
+        }
+        if (fastFace) {
+            val fallbackLayer = rememberGraphicsLayer()
+            val cache = faceCache ?: remember(transition) { OriginFaceCache(fallbackLayer) }
+            val originW = origin.size.width.roundToInt().coerceAtLeast(1)
+            val originH = origin.size.height.roundToInt().coerceAtLeast(1)
+            val originIntSize = IntSize(originW, originH)
+            val reuseBaked = remember(transition, cache, originIntSize) { cache.isReadyFor(origin, originIntSize) }
+            if (reuseBaked) {
+                Box(
+                    Modifier.fillMaxSize().drawBehind {
+                        val sx = size.width / originW.toFloat()
+                        val sy = size.height / originH.toFloat()
+                        withTransform({ scale(sx, sy, Offset.Zero) }) { drawLayer(cache.layer) }
+                    },
+                )
+            } else {
+                Box(
+                    Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(Constraints.fixed(originW, originH))
+                        val sx = constraints.maxWidth.toFloat() / originW.toFloat()
+                        val sy = constraints.maxHeight.toFloat() / originH.toFloat()
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.placeWithLayer(0, 0) {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = sx
+                                scaleY = sy
+                            }
+                        }
+                    }.drawWithContent {
+                        if (!cache.isReadyFor(origin, originIntSize)) {
+                            cache.layer.setRectOutline(Offset.Zero, originIntSize.toSize())
+                            cache.layer.clip = false
+                            cache.layer.record(size = originIntSize) {
+                                val recording = drawContext.canvas
+                                this@drawWithContent.draw(this@drawWithContent, layoutDirection, recording, originIntSize.toSize()) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                            cache.markReady(origin, originIntSize)
+                        }
+                        drawLayer(cache.layer)
+                    },
+                ) { snapshot(Modifier.fillMaxSize()) }
+            }
             return@Box
         }
         // 卡面铺满窗口但不拉伸：内容等比放大一部分，其余由卡面自己按更大的尺寸排版，

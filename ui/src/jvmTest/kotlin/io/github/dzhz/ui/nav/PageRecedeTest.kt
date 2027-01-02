@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -21,6 +22,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -269,6 +271,79 @@ class PageRecedeTest {
             assertEquals(false, backdrop.isReady)
         } finally {
             backdropRef?.release()
+            scene.close()
+        }
+    }
+
+    @Test fun fastFaceOverlayBakesOnceAndReusesAcrossOpenAndPop() {
+        val prev = ExpandOrigins.preblurBehindEnabled
+        var draws = 0
+        var cacheRef: OriginFaceCache? = null
+        val full = androidx.compose.ui.geometry.Size(400f, 800f)
+        val route = object : PageRoute { override val id = "fast-face-card" }
+        val origin = ExpandOrigins.Origin(
+            armedBounds = Rect(20f, 100f, 180f, 260f),
+            cornerPx = 16f,
+            snapshot = { mod ->
+                Box(
+                    mod.drawWithContent {
+                        draws++
+                        drawRect(Color.Red)
+                        drawContent()
+                    },
+                )
+            },
+            round = false,
+        )
+        val scene = ImageComposeScene(400, 800, Density(1f)) {
+            val layer = rememberGraphicsLayer()
+            val cache = remember(layer) { OriginFaceCache(layer).also { cacheRef = it } }
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                OriginContentOverlay(screenCornerPx = 24f, windowColor = Color.White, faceCache = cache)
+            }
+        }
+        var now = 0L
+        fun pixelAt(x: Int, y: Int): Color {
+            val image = scene.render(now)
+            now += 16_000_000L
+            return org.jetbrains.skia.Bitmap.makeFromImage(image).asComposeImageBitmap().toPixelMap()[x, y]
+        }
+        try {
+            ExpandOrigins.clear()
+            ExpandOrigins.preblurBehindEnabled = true
+            ExpandOrigins.updateViewportSize(full)
+            ExpandOrigins.arm(route.id, origin)
+            ExpandOrigins.onPush(route, aboveRoot = true)
+            val openTx = assertNotNull(ExpandOrigins.contentTransition.value)
+            openTx.overlayReady = true
+
+            // Frame 1: bake once at origin.size during UP1
+            openTx.motion.advance(16_000_000L, Rect(0f, 0f, 400f, 800f), CardMotion.Mode.Open, scale = 1f)
+            val pOpen1 = pixelAt(openTx.window.center.x.roundToInt(), openTx.window.center.y.roundToInt())
+            assertEquals(1, draws)
+            assertTrue(pOpen1.red > 0.5f, "Expected visible face during open, got $pOpen1")
+            assertTrue(assertNotNull(cacheRef).isReadyFor(origin, IntSize(160, 160)))
+
+            // Frame 2: grow window during UP1 — must reuse baked layer (no redraw)
+            openTx.motion.advance(48_000_000L, Rect(0f, 0f, 400f, 800f), CardMotion.Mode.Open, scale = 1f)
+            val pOpen2 = pixelAt(openTx.window.center.x.roundToInt(), openTx.window.center.y.roundToInt())
+            assertEquals(1, draws)
+            assertTrue(pOpen2.red > 0.3f, "Expected visible face while growing, got $pOpen2")
+
+            // Transition to closing (BACK1) — must reuse same baked layer without invoking snapshot
+            ExpandOrigins.report(origin, 0.5f, full, popping = true, running = true, held = false)
+            val popTx = assertNotNull(ExpandOrigins.contentTransition.value)
+            popTx.overlayReady = true
+            popTx.motion.advance(64_000_000L, Rect(20f, 100f, 180f, 260f), CardMotion.Mode.Pop, scale = 1f)
+            val pPop = pixelAt(popTx.window.center.x.roundToInt(), popTx.window.center.y.roundToInt())
+            assertEquals(1, draws)
+            assertTrue(pPop.red > 0.3f, "Expected visible face during pop, got $pPop")
+
+            assertNotNull(cacheRef).clear()
+            assertEquals(false, assertNotNull(cacheRef).isReadyFor(origin, IntSize(160, 160)))
+        } finally {
+            ExpandOrigins.preblurBehindEnabled = prev
+            ExpandOrigins.clear()
             scene.close()
         }
     }
