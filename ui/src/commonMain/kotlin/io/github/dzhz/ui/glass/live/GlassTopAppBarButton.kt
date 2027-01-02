@@ -38,6 +38,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.controls.IconTip
+import io.github.dzhz.ui.controls.IconTipPopup
+import io.github.dzhz.ui.controls.LocalIconTip
 import io.github.dzhz.ui.glass.overlay.GlassAnchorSurface
 import io.github.dzhz.ui.overlay.ElementTransform
 import io.github.dzhz.ui.overlay.LocalElementAnchor
@@ -70,6 +73,8 @@ internal fun GlassTopAppBarButton(
     enabled: Boolean = true,
     /** 胶囊文字按钮（原版 `text` 参数）：宽 ≥ 60dp、高 40dp，内容水平留 12dp。 */
     text: Boolean = false,
+    /** 图标按钮的说明；文字按钮自己写着字，不用。 */
+    tip: IconTip = IconTip.Silent,
     size: Dp = 40.dp,
     renderer: GlassFloatingRenderer = remember { GlassFloatingRenderer.standalone() },
     style: GlassToolbarStyle = GlassTopAppBarButtonDefaults.style(),
@@ -214,8 +219,9 @@ internal fun GlassTopAppBarButton(
                 textStyle = style.textStyle,
             ) {
                 // 内容里不再有要交外观的元素
-                CompositionLocalProvider(LocalElementAnchor provides null) { content() }
+                CompositionLocalProvider(LocalElementAnchor provides null, LocalIconTip provides tip) { content() }
             }
         }
+        IconTipPopup(tip)
     }
 }

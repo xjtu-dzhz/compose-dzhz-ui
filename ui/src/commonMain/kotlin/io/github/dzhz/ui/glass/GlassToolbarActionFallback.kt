@@ -9,6 +9,9 @@ import io.github.dzhz.ui.surface.ContinuousCapsule
 import io.github.dzhz.ui.glass.live.SpotlightPreset
 import androidx.compose.runtime.getValue
 import io.github.dzhz.ui.theme.DzhzTheme
+import io.github.dzhz.ui.controls.IconTip
+import io.github.dzhz.ui.controls.IconTipPopup
+import io.github.dzhz.ui.controls.LocalIconTip
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.overlay.LocalElementAnchor
 import io.github.dzhz.ui.overlay.elementAnchorSurface
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +52,7 @@ internal fun GlassToolbarActionButtonFallback(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    tip: IconTip = IconTip.Silent,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -79,7 +84,8 @@ internal fun GlassToolbarActionButtonFallback(
                 .touchable(touch)
                 .solidSurface(touch, ContinuousCapsule, fill),
             contentAlignment = Alignment.Center,
-        ) { face() }
+        ) { CompositionLocalProvider(LocalIconTip provides tip) { face() } }
+        IconTipPopup(tip)
     }
 }
 

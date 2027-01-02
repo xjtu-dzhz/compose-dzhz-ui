@@ -1,5 +1,7 @@
 package io.github.dzhz.ui.glass
 
+import io.github.dzhz.ui.controls.rememberIconTip
+import io.github.dzhz.ui.controls.showsTip
 import io.github.dzhz.ui.theme.DzhzTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -65,6 +67,8 @@ fun FadingBarSurface(
  * 内光晕、跟手、按压，40dp 视觉 + 48dp 交互尺寸。不在顶栏表面里时退回同尺寸的
  * 实底圆钮（[GlassToolbarActionButtonFallback]）。
  *
+ * 鼠标停着、手指长按时写出图标的 `contentDescription`，见 [HoverTip]。
+ *
  * [content] 是按钮内容槽（一般是一颗 `Icon`），[enabled] 为 false 时点击不触发、内容变淡。
  */
 @Composable
@@ -74,11 +78,13 @@ fun GlassToolbarActionButton(
     enabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val tip = rememberIconTip()
     if (LocalGlassToolbarBackdrop.current == null) {
         GlassToolbarActionButtonFallback(
             onClick = onClick,
-            modifier = modifier,
+            modifier = modifier.showsTip(tip, enabled),
             enabled = enabled,
+            tip = tip,
             content = content,
         )
         return
@@ -86,8 +92,9 @@ fun GlassToolbarActionButton(
     CompositionLocalProvider(LocalGlassDarkTheme provides LocalIsDarkTheme.current) {
         GlassTopAppBarButton(
             onClick = onClick,
-            modifier = modifier,
+            modifier = modifier.showsTip(tip, enabled),
             enabled = enabled,
+            tip = tip,
         ) {
             // 原版内容槽是 RowScope；对外仍按 BoxScope 提供。
             Box(contentAlignment = Alignment.Center) { content() }

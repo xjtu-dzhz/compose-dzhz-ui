@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.AppIconButton
+import io.github.dzhz.ui.controls.IconTipLabel
 import io.github.dzhz.ui.motion.SoftAppear
 import io.github.dzhz.ui.theme.TextSizes
 import kotlin.math.PI
@@ -291,5 +292,8 @@ private fun FieldCount(count: Int, max: Int) = Text(
 private fun FieldEye(open: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val words = LocalUiWords.current
     val label = if (open) words.hidePassword else words.showPassword
-    AppIconButton(onClick, Modifier.semantics { contentDescription = label }, enabled) { EyeGlyph(open, DzhzTheme.colors.muted) }
+    AppIconButton(onClick, Modifier.semantics { contentDescription = label }, enabled) {
+        IconTipLabel(label)
+        EyeGlyph(open, DzhzTheme.colors.muted)
+    }
 }

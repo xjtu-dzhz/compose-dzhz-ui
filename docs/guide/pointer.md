@@ -81,6 +81,8 @@ Modifier.onWheelZoom { center, factor -> zoomAround(center, factor) }
 
 指针停留时，可以点的列表行和卡片会微微变色，自己的控件用 `clickable` 就有。`pressScale` 和 `pressHighlight` 也包含悬停的样子，但传入的 `MutableInteractionSource` 要接到 `clickable` 或 `hoverable` 上。
 
+[图标按钮](/components/icon-button)和顶栏圆钮在指针停留半秒后写出图标的说明，触屏上长按也会出现。只有图标的其他控件用 `HoverTip` 包一层。
+
 [SwipeActionRow](/components/swipe-action-row) 在指针停留时，直接在右侧显示滑动才能看到的操作。
 
 ## 拖动

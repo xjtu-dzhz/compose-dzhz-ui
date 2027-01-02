@@ -16,7 +16,7 @@ order: 2
 AppIconButton({ remove(photo) }) { Icon(SoftIcons.Trash.outline, "删除", Modifier.size(22.dp)) }
 ```
 
-点按区至少 40dp，图标再小也按得准。图标要写 `contentDescription`，读屏才念得出来。
+点按区至少 40dp，图标再小也按得准。图标要写 `contentDescription`：读屏念它，鼠标停半秒、手指长按时也会把它写在按钮旁边。长按看过说明，抬手不算点击。里面放的不是 `Icon` 时取不到说明，用 `HoverTip` 包一层。
 
 顶栏上的用 `GlassToolbarActionButton`，几个并在一起的用[浮动工具栏](/components/floating-tools)。点它当场打开的[对话框](/components/round-dialog)会从它这里长出来。
 

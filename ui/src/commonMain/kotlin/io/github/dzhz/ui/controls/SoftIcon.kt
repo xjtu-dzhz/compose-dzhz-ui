@@ -184,6 +184,7 @@ private val Overshoot = Easing { 1f - exp(-6f * it) * cos(7f * it) * (1f - it) }
 fun FillIcon(icon: SoftIcon, on: Boolean, contentDescription: String?, modifier: Modifier = Modifier, tint: Color = DzhzTheme.colors.accent, size: Dp = 24.dp) {
     val rest = DzhzTheme.colors.muted
     val calm = LocalReducedEffects.current
+    IconTipLabel(contentDescription)
     val drawn = remember(icon) { icon.parts.map(::DrawnPart) }
     val layerPaint = remember { Paint() }
     val target = if (on) 1f else 0f
