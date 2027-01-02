@@ -104,16 +104,18 @@ internal fun Modifier.boardDragLayer(
             if (!currentEditing()) {
                 // 常规态：长按卡片直接拿起来挪位置（不进编辑态，和系统桌面拿起图标一样）。
                 // 长按成立之前不消费，点按、滑动照旧归卡片和页面
-                // 指针档的鼠标不用等长按：按住挪开就拿起（右键进编辑态，见卡片与页面根的点击层）
+                // 指针档的鼠标按住挪开就拿起，不必等满长按（右键进编辑态，见卡片与页面根的点击层）
                 val press = awaitPickUp(down, currentPointer) ?: return@awaitEachGesture
-                val grab = currentIdleGrab(press.position)
+                // 按按下的位置认卡：鼠标拖得快时，够算拖动的那一下已经滑到缝里或别的卡上了
+                val grab = currentIdleGrab(down.position)
                 if (grab == null) return@awaitEachGesture
                 currentOnPickUp()
                 press.consume()
                 // 长按成立的这一刻就拿起，不等版面：进编辑态的版面变化是连续的（整页缩放按实测比例换算、
                 // 标题区按进度折算进几何表），起手用的又是卡片此刻在屏幕上的位置，所以不会跳
                 session.refreshBoardFromCoordinates()
-                currentOnDown(grab, press.position)
+                currentOnDown(grab, pickUpStart(down, press))
+                currentOnMove(press.position)
                 var finished = false
                 try {
                     finished = dragAfterPickup(down, session) { currentOnMove(it) }
@@ -158,8 +160,9 @@ internal fun Modifier.boardDragLayer(
                         if (!started) {
                             if ((change.position - down.position).getDistance() > slop) {
                                 started = true
-                                // 起手位置用**此刻**的手指位置：grab 按它算，幽灵块正好在手指下
-                                currentOnDown(hit, change.position)
+                                // 从按下的位置算起：拖得快时，越过 slop 的这一下已经走出很远，这一段也算进尺寸
+                                currentOnDown(hit, down.position)
+                                currentOnMove(change.position)
                             }
                         } else {
                             currentOnMove(change.position)
@@ -172,7 +175,8 @@ internal fun Modifier.boardDragLayer(
                     val press = awaitPickUp(down, currentPointer) ?: return@awaitEachGesture
                     currentOnPickUp()
                     started = true
-                    currentOnDown(hit, press.position)
+                    currentOnDown(hit, pickUpStart(down, press))
+                    currentOnMove(press.position)
                     press.consume()
                     finished = dragAfterPickup(down, session) { currentOnMove(it) }
                     if (finished) currentOnUp()
@@ -222,13 +226,23 @@ private suspend fun AwaitPointerEventScope.dragAfterPickup(
     }
 }
 
-/** 等「拿起」成立：手指是长按，指针档（[pointer]）的鼠标是按住挪开一小段。 */
-private suspend fun AwaitPointerEventScope.awaitPickUp(down: PointerInputChange, pointer: Boolean): PointerInputChange? =
-    if (pointer && down.type == PointerType.Mouse) {
-        awaitMouseDragStart(down, PointerEventPass.Initial)
-    } else {
-        awaitGrabOrCancellation(down.id)
+/**
+ * 从哪里算抓住：鼠标从按下的地方算，拿起之前滑出去的那一段也跟上；
+ * 手指从长按成立那一刻算，等长按时的轻微晃动不让卡片跳一下。
+ */
+private fun pickUpStart(down: PointerInputChange, press: PointerInputChange): Offset =
+    if (down.type == PointerType.Mouse) down.position else press.position
+
+/** 等「拿起」成立：手指是长按；指针档（[pointer]）的鼠标按住挪开一小段就算，不挪则同样等长按。 */
+private suspend fun AwaitPointerEventScope.awaitPickUp(down: PointerInputChange, pointer: Boolean): PointerInputChange? {
+    if (!pointer || down.type != PointerType.Mouse) return awaitGrabOrCancellation(down.id)
+    return try {
+        withTimeout(viewConfiguration.longPressTimeoutMillis) { awaitMouseDragStart(down, PointerEventPass.Initial) }
+    } catch (_: PointerEventTimeoutCancellationException) {
+        // 卡片自己的长按也在这一刻成立，之后它会占住这根指针的全部移动：不在这里接手，就再也等不到位移了
+        currentEvent.changes.firstOrNull { it.id == down.id && it.pressed }
     }
+}
 
 /**
  * 等「拿起」的长按：按住够久返回这根手指最近的一次变更，否则 null。
