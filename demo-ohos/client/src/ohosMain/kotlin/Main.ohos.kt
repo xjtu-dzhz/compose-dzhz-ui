@@ -25,12 +25,14 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import io.github.dzhz.ui.demo.app.ShowApp
+import io.github.dzhz.ui.demo.app.WithWeatherPress
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.platform.OhosGlassStartup
 import io.github.dzhz.ui.platform.OhosWindowEnvironment
 import io.github.dzhz.ui.platform.OhosWindowPrivacy
 import io.github.dzhz.ui.platform.ProvideOhosWindow
+import io.github.dzhz.ui.platform.WithOhosGlassPreDraw
 import io.github.dzhz.ui.platform.setOhosLowMemory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.initMainHandler
@@ -149,11 +151,15 @@ fun mainController(
                 windowId, motion?.refreshRate ?: 0f, motion?.shortSideDp ?: 0f, motion?.touchExploration ?: false,
                 environment = (environments[windowId] ?: OhosWindowEnvironment()).copy(privacy = owner),
             ) {
-                Box(Modifier.fillMaxSize().drawWithContent {
-                    drawContent()
-                    if (!drawn.isCompleted && size.width > 0f && size.height > 0f) drawn.complete(Unit)
-                }) {
-                    ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                WithOhosGlassPreDraw(mode = BOARD_PRE_DRAW_MODE) { preDrawModifier ->
+                    Box(Modifier.fillMaxSize().then(preDrawModifier).drawWithContent {
+                        drawContent()
+                        if (!drawn.isCompleted && size.width > 0f && size.height > 0f) drawn.complete(Unit)
+                    }) {
+                        WithWeatherPress(mode = WEATHER_PRESS_MODE) {
+                            ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                        }
+                    }
                 }
             }
         }

@@ -12,6 +12,36 @@ val cmp = "1.12.0-0.1.0"
 val latex = "1.4.7-0.1.0"
 val repo = rootDir.parentFile
 
+val weatherPressMode = providers.gradleProperty("weatherPress").orElse("off").get().also {
+    require(it in setOf("off", "now", "one", "two")) {
+        "Invalid -PweatherPress=$it. Expected one of: off, now, one, two"
+    }
+}
+val boardPreDrawMode = when (val raw = providers.gradleProperty("boardPreDraw").orElse("off").get()) {
+    "off", "false" -> "off"
+    "single", "true" -> "single"
+    "minimal4" -> "minimal4"
+    else -> error("Invalid -PboardPreDraw=$raw. Expected one of: off, false, true, single, minimal4")
+}
+val generatedTrialConfigDir = layout.buildDirectory.dir("generated/trialConfig/kotlin")
+val generateTrialConfig = tasks.register("generateTrialConfig") {
+    inputs.property("weatherPressMode", weatherPressMode)
+    inputs.property("boardPreDrawMode", boardPreDrawMode)
+    outputs.dir(generatedTrialConfigDir)
+    doLast {
+        val dir = generatedTrialConfigDir.get().asFile.resolve("io/github/dzhz/ui/demo")
+        dir.mkdirs()
+        dir.resolve("TrialConfig.kt").writeText(
+            """
+            |package io.github.dzhz.ui.demo
+            |
+            |internal const val WEATHER_PRESS_MODE: String = "$weatherPressMode"
+            |internal const val BOARD_PRE_DRAW_MODE: String = "$boardPreDrawMode"
+            |""".trimMargin() + "\n",
+        )
+    }
+}
+
 kotlin {
     val simulator = providers.gradleProperty("ohosSimulator").orNull == "true"
     val target = if (simulator) ohosX64() else ohosArm64()
@@ -63,6 +93,7 @@ kotlin {
             }
         }
         ohosMain {
+            kotlin.srcDir(generateTrialConfig)
             dependencies {
                 api("org.jetbrains.compose.export:export:$cmp")
             }

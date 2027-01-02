@@ -45,6 +45,7 @@ import io.github.dzhz.ui.board.BoardCodec
 import io.github.dzhz.ui.board.BoardLook
 import io.github.dzhz.ui.board.BoardScaffold
 import io.github.dzhz.ui.board.BoardTopBar
+import io.github.dzhz.ui.board.CardFace
 import io.github.dzhz.ui.board.rememberBoard
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.Icon
@@ -236,15 +237,8 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
             overscrollEffect = edge,
         ) {
             item {
-                SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(face.icon, tint, size = 56.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(face.stat ?: face.title, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
-                            face.statDetail?.let { Text(it, color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }
-                        }
-                    }
-                }
+                if (key == "weather") WeatherSummary(face, tint)
+                else FaceSummary(face, tint)
             }
             when (key) {
                 "bill" -> item { Spending() }
@@ -262,6 +256,19 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
     }
     if (key == "movie") RoundDialog(face.lines.getOrNull(showing), { showing = -1 }, title = { it.text }, summary = { it.detail }) {
         DialogButtons(tr("好", "OK"), { showing = -1 })
+    }
+}
+
+@Composable
+internal fun FaceSummary(face: CardFace, tint: Color) {
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(face.icon, tint, size = 56.dp)
+            Column(Modifier.weight(1f)) {
+                Text(face.stat ?: face.title, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
+                face.statDetail?.let { Text(it, color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }
+            }
+        }
     }
 }
 

@@ -101,6 +101,10 @@ class GlassBackdrop internal constructor(
         updateCompositingStrategy()
     }
 
+    /** 只读返回最近一次已录制的非仅采样层；不改变消费者计数或录制行为。 */
+    internal fun recordedLayer(): GraphicsLayer? =
+        layer.takeIf { recorded && !sampleOnly && !it.isReleased && it.size.width > 0 && it.size.height > 0 }
+
     /** 开启后即使仅 1 个消费者也通过 0.5x 离屏快照采样，避免转场/拖动时反复重放重型子树。 */
     fun setSharedSnapshot(enabled: Boolean) {
         sharedSnapshot = enabled

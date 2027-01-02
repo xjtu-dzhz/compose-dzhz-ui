@@ -106,7 +106,7 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColo
                 LocalReducedEffects provides (look.calm || LocalReducedEffects.current),
                 LocalGlassLightIntensity provides look.glassLight,
             ) {
-                GlassWindow(glassEffectsSupported) { ShowPages(look) }
+                GlassWindow(glassEffectsSupported) { WeatherPressHost { ShowPages(look) } }
             }
         }
     }
@@ -115,10 +115,13 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColo
 @Composable
 private fun ShowPages(look: ShowLook) {
     val stack = remember { pageStackOf(ShowRoute.Root) }
+    val preview = LocalWeatherPressStore.current
     fun back() {
+        preview?.drop("back")
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
     fun push(to: ShowRoute) {
+        preview?.commit((to as? ShowRoute.Face)?.key)
         ExpandOrigins.onPush(to, aboveRoot = stack.size == 1)
         stack.add(to)
     }

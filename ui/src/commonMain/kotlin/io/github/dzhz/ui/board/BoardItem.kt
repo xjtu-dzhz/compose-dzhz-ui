@@ -1,5 +1,7 @@
 package io.github.dzhz.ui.board
 
+import io.github.dzhz.ui.glass.base.LocalPreparationBudget
+import io.github.dzhz.ui.glass.base.PreparationBudget
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -58,10 +60,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
@@ -146,7 +154,7 @@ internal fun TilePressDepth(
 /**
  * 卡片的点击层：整块点开，并登记「从这一块出发」给转场；鼠标右键进编辑态。
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalBoardPressPreview::class)
 @Composable
 private fun Modifier.tileOpen(
     face: CardFace,
@@ -162,9 +170,11 @@ private fun Modifier.tileOpen(
     val openWhilePressed = rememberOpenWhilePressed(press)
     // 编辑态不挂点击：哪怕 enabled = false，点击节点仍在命中链上，编辑态拖拽层的长按拾起会被它搅掉
     if (!enabled) return this.zoomOrigin(origin)
+    val preview = LocalBoardPressPreview.current?.takeIf { it.accepts(face.key) }
+    val budget = if (preview != null) LocalPreparationBudget.current else null
     return this
         .zoomOrigin(origin)
-        .instantPress(press)
+        .instantPress(press, preview, if (preview != null) face.key else null, budget)
         .combinedClickable(
             interactionSource = press,
             indication = null,
@@ -190,26 +200,122 @@ private fun Modifier.tileOpen(
  * 手指一碰就算按下：滚动容器里系统要等约 100ms 才发按压，快速点一下根本看不到反馈。
  * 只旁听不消费，滚动开始（事件被消费）就松开。
  */
-internal fun Modifier.instantPress(source: MutableInteractionSource): Modifier = pointerInput(source) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        val press = PressInteraction.Press(down.position)
-        source.tryEmit(press)
-        var released = false
-        try {
-            while (true) {
-                val changes = awaitPointerEvent(PointerEventPass.Final).changes
-                val change = changes.firstOrNull { it.id == down.id } ?: break
-                // 点击层自己也会消费按下。只有实际位移被接走，才撤销按压。
-                if (change.isConsumed && change.positionChangedIgnoreConsumed()) break
-                if (change.isOutOfBounds(size, extendedTouchPadding)) break
-                if (!change.pressed) {
-                    released = true
-                    break
+@OptIn(ExperimentalBoardPressPreview::class)
+internal fun Modifier.instantPress(source: MutableInteractionSource): Modifier = instantPress(source, null, null, null)
+
+@OptIn(ExperimentalBoardPressPreview::class)
+internal fun Modifier.instantPress(
+    source: MutableInteractionSource,
+    preview: BoardPressPreview?,
+    key: String?,
+    budget: PreparationBudget? = null,
+): Modifier = this then InstantPressElement(source, preview, key, budget)
+
+@OptIn(ExperimentalBoardPressPreview::class)
+private data class InstantPressElement(
+    val source: MutableInteractionSource,
+    val preview: BoardPressPreview?,
+    val key: String?,
+    val budget: PreparationBudget?,
+) : ModifierNodeElement<InstantPressNode>() {
+    override fun create() = InstantPressNode(source, preview, key, budget)
+
+    override fun update(node: InstantPressNode) {
+        if (node.source !== source || node.preview !== preview || node.key != key || node.budget !== budget) {
+            node.end(released = false)
+            node.source = source
+            node.preview = preview
+            node.key = key
+            node.budget = budget
+        }
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "instantPress"
+        properties["key"] = key
+    }
+}
+
+@OptIn(ExperimentalBoardPressPreview::class)
+private class InstantPressNode(
+    var source: MutableInteractionSource,
+    var preview: BoardPressPreview?,
+    var key: String?,
+    var budget: PreparationBudget?,
+) : Modifier.Node(), PointerInputModifierNode {
+    private var activeId: PointerId? = null
+    private var press: PressInteraction.Press? = null
+    private var permit: PreparationBudget.Ticket? = null
+    private var finish: ((Boolean) -> Unit)? = null
+
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass != PointerEventPass.Final) return
+        val changes = pointerEvent.changes
+        val currentId = activeId
+        if (currentId == null) {
+            // 仅在没有其他已按下的手指时接管单指按压。
+            if (changes.any { it.pressed && it.previousPressed }) return
+            val down = changes.firstOrNull { it.pressed && !it.previousPressed } ?: return
+            activeId = down.id
+            val interaction = PressInteraction.Press(down.position)
+            press = interaction
+            source.tryEmit(interaction)
+            val targetKey = key
+            val targetPreview = preview
+            if (targetKey != null && targetPreview != null) {
+                val ticket = budget?.request(PreparationBudget.Part.Press)
+                permit = ticket
+                if (budget == null || ticket != null) {
+                    finish = targetPreview.start(targetKey)
                 }
             }
+            return
+        }
+        if (finish != null && changes.any { it.id != currentId && it.pressed }) {
+            val cancel = finish
+            finish = null
+            val ticket = permit
+            permit = null
+            ticket?.release()
+            cancel?.invoke(false)
+        }
+        val change = changes.firstOrNull { it.id == currentId } ?: run {
+            end(released = false)
+            return
+        }
+        // 点击层自己也会消费按下。只有实际位移被接走，才撤销按压。
+        if ((change.isConsumed && change.positionChangedIgnoreConsumed()) ||
+            change.isOutOfBounds(bounds, Size.Zero)
+        ) {
+            end(released = false)
+            return
+        }
+        if (!change.pressed) {
+            // 节点卸载走 onDetach/onCancelPointerInput，不会误判为正常抬手。
+            end(released = true)
+        }
+    }
+
+    override fun onCancelPointerInput() = end(released = false)
+
+    override fun onDetach() = end(released = false)
+
+    fun end(released: Boolean) {
+        if (activeId == null) return
+        activeId = null
+        val interaction = press
+        press = null
+        val callback = finish
+        finish = null
+        val ticket = permit
+        permit = null
+        if (interaction != null) {
+            source.tryEmit(if (released) PressInteraction.Release(interaction) else PressInteraction.Cancel(interaction))
+        }
+        try {
+            callback?.invoke(released && ticket?.valid() != false)
         } finally {
-            source.tryEmit(if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+            ticket?.release()
         }
     }
 }
