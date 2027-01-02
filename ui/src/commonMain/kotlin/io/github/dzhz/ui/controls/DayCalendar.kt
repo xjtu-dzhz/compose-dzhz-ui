@@ -246,12 +246,15 @@ private fun MonthDays(
             Row(Modifier.fillMaxWidth().height(row)) {
                 repeat(7) { col ->
                     val day = week * 7 + col - lead + 1
-                    if (day !in 1..month.numberOfDays) return@repeat Spacer(Modifier.weight(1f))
-                    val date = LocalDate(month.year, month.month, day)
-                    DayCell(
-                        date, Offset(col.toFloat(), week.toFloat()), mark.takeIf { it.date.yearMonth == month }, date == value, date == today,
-                        enabled && date in minDate..maxDate, date in minDate..maxDate, dot, Modifier.weight(1f).fillMaxHeight(),
-                    ) { pick(date) }
+                    // 写成 if / else，不提前 return：见 WeekGrid 的节次栏（b/569219194）
+                    if (day !in 1..month.numberOfDays) Spacer(Modifier.weight(1f))
+                    else {
+                        val date = LocalDate(month.year, month.month, day)
+                        DayCell(
+                            date, Offset(col.toFloat(), week.toFloat()), mark.takeIf { it.date.yearMonth == month }, date == value, date == today,
+                            enabled && date in minDate..maxDate, date in minDate..maxDate, dot, Modifier.weight(1f).fillMaxHeight(),
+                        ) { pick(date) }
+                    }
                 }
             }
         }
