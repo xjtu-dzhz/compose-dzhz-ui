@@ -98,7 +98,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
     val faceVisible = remember(transition, headerHeight) {
         derivedStateOf {
             val cover = if (headerHeight != null) CardZoom.headerAlpha(transition.grown)
-            else CardZoom.veilAlpha(transition.grown, transition.popping)
+            else transition.coverAlpha(CardZoom.veilAlpha(transition.grown, transition.popping))
             // 原卡已经完全接手后，弹簧还要走完回弹。只让真卡跟随，不再测量透明的替身。
             // 帧初还没拿到落点时先正常摆放，不在测量期间读取根坐标。
             cover > 0f && (!transition.returningToCard || origin.landing == null || transition.standIn > 0f)
@@ -106,7 +106,11 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
     }
     Box(
         Modifier.fillMaxSize().graphicsLayer {
-            if (!faceVisible.value) {
+            // 刚点开就返回时，旧的展开图层可能比换向晚一帧重组。原卡已接手就不再盖上去。
+            val active = ExpandOrigins.contentTransition.value
+            val handedOff = active != null && active !== transition && active.motion === transition.motion &&
+                active.landingFace && active.standIn <= 0f
+            if (!faceVisible.value || handedOff) {
                 alpha = 0f
                 return@graphicsLayer
             }
@@ -124,7 +128,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             val cover = when {
                 transition.ending || !transition.overlayReady -> 0f
                 headerHeight != null -> CardZoom.headerAlpha(grown)
-                else -> CardZoom.veilAlpha(grown, transition.popping)
+                else -> transition.coverAlpha(CardZoom.veilAlpha(grown, transition.popping))
             }
             // 卡面完全透明时不必把原卡的坐标换算到根布局。
             alpha = if (cover > 0f) cover * transition.standIn else 0f
@@ -190,17 +194,21 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
                 ).coerceAtLeast(0.01f)
                 // 放大和延边各担一部分：全靠放大，图标和字会放大好几倍叠在页面上
                 val scale = CardZoom.faceScale(tight)
+                // 原卡跟随时宽高分别缩放。交接前逐步对齐，避免两层文字、水印各在不同位置。
+                val align = transition.faceAlignment
+                val sx = lerp(scale, window.width / from.width.coerceAtLeast(1f), align)
+                val sy = lerp(scale, window.height / from.height.coerceAtLeast(1f), align)
                 // 卡面圆角随缩放变大，四边外扩到窗口圆角之外，角上由窗口来裁。
                 val windowCorner = lerp(origin.cornerPx, screenCornerPx, transition.grown)
-                val bleed = (origin.cornerPx * scale - windowCorner).coerceAtLeast(0f) * CORNER_BLEED
-                val width = ((window.width + bleed * 2f) / scale).roundToInt().coerceAtLeast(1)
-                val height = ((window.height + bleed * 2f) / scale).roundToInt().coerceAtLeast(1)
+                val bleed = (origin.cornerPx * scale - windowCorner).coerceAtLeast(0f) * CORNER_BLEED * (1f - align)
+                val width = ((window.width + bleed * 2f) / sx).roundToInt().coerceAtLeast(1)
+                val height = ((window.height + bleed * 2f) / sy).roundToInt().coerceAtLeast(1)
                 val placeable = measurable.measure(Constraints.fixed(width, height))
                 layout(width, height) {
                     placeable.placeWithLayer(0, 0) {
                         transformOrigin = TransformOrigin(0f, 0f)
-                        scaleX = scale
-                        scaleY = scale
+                        scaleX = sx
+                        scaleY = sy
                         translationX = -bleed
                         translationY = -bleed
                     }

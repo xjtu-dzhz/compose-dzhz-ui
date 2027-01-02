@@ -186,7 +186,7 @@ fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @C
             .excludeFromPageText(covered),
     ) {
         CompositionLocalProvider(LocalPageVisible provides visible) { RecedePage({ Recede.ofRoot(scope.relativeDepth) }) { content() } }
-        RootPageShade { Recede.ofRoot(scope.relativeDepth) }
+        RootPageShade { Recede.shadeOfRoot(scope.relativeDepth) }
     }
 }
 

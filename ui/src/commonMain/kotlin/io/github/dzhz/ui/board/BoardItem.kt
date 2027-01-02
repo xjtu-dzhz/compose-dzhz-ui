@@ -368,10 +368,12 @@ internal fun BoardItem(
     val interactiveNow = remember { { !editingNow.value } }
     // 叠加层在别处组合，拿不到卡片区的玻璃快照，这里带过去
     val glass = LocalWallpaperGlass.current
+    // 替身也要知道原卡是否压在头图上，才能使用相同的实色底板和玻璃前景。
+    val overlap = LocalHeadOverlap.current
     val origin = rememberZoomOrigin(radius, face = { m ->
         // 和原卡完全同一种材质，连背景采样也带上：采样按这张卡在屏幕上的实际位置取，
         // 落回原位时取到的就是原卡那一块，换手那一帧两张逐像素一致（少了采样会透出没糊的壁纸、亮度一跳）
-        CompositionLocalProvider(LocalWallpaperGlass provides glass) {
+        CompositionLocalProvider(LocalWallpaperGlass provides glass, LocalHeadOverlap provides overlap) {
             BoardCard(
                 face = face, w = tile.w, h = tile.h, look = look, cornerRadius = radius, modifier = m,
                 contentSize = IntSize(target.widthPx.roundToInt(), target.heightPx.roundToInt()),

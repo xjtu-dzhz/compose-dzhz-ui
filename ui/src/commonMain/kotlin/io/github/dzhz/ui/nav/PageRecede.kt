@@ -84,6 +84,13 @@ object Recede {
     fun ofRoot(navDepth: Float): Float =
         if (navDepth > 0f && ExpandOrigins.coveredFromOrigin.value) behind(navDepth) else 0f
 
+    /** 主界面压暗遮罩深度：卡片返回临近交接区时提前归零，确保放真卡那一刻无闪暗。 */
+    fun shadeOfRoot(navDepth: Float): Float {
+        val base = ofRoot(navDepth)
+        val active = ExpandOrigins.contentTransition.value ?: return base
+        return active.faceScrim(base)
+    }
+
     /** [type] 这种子页此刻退多深。 */
     fun ofPage(type: KClass<out PageRoute>, navDepth: Float): Float {
         val t = ExpandOrigins.contentTransition.value ?: return 0f

@@ -404,4 +404,87 @@ class BoardExpandTest {
         assertTrue(blended >= 2)
         assertEquals(1f, previous)
     }
+
+    private fun verifyCloseHandoff(stepMs: Long, reverseAfterMs: Long?) {
+        val page = TestPage.Library
+        val tile = BoardTile("tile", page.id, 0f, 0f, 2f, 2f)
+        val layout = BoardLayout(listOf(BoardGroup("main", tiles = listOf(tile))))
+        val face = CardFace(page.id, SoftIcons.Add.outline, "天气", colors = CardColors.of(Color(0xFF4F7CFF)), onClick = {
+            ExpandOrigins.onPush(page, aboveRoot = true)
+            stack.add(page)
+        })
+        InputScene.run(InputProfile.Touch, {
+            PageHost(stack, {}) { expand ->
+                rootPage<TestPage.Main>(stack) {
+                    BoardScaffold(rememberBoard(layout, {}), mapOf(page.id to face), BoardLook())
+                }
+                page<TestPage.Library>(expand(TestPage.Library::class)) {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF00AA00)))
+                }
+            }
+        }) {
+            fun sampleBox(pixels: ByteArray): Pair<Double, Int> {
+                var sumY = 0.0
+                var count = 0
+                var detailLeak = 0
+                for (y in 125..145) for (x in 135..165) {
+                    val i = (y * 400 + x) * 4
+                    val b = pixels[i].toInt() and 255
+                    val g = pixels[i + 1].toInt() and 255
+                    val r = pixels[i + 2].toInt() and 255
+                    sumY += 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    count++
+                    if (g > r + 40 && g > b + 40) detailLeak++
+                }
+                return (sumY / count) to detailLeak
+            }
+            advance(900)
+            val (restY, restLeak) = sampleBox(framePixels())
+            assertEquals(0, restLeak)
+            assertTrue(restY > 180.0, "预期浅色原卡亮底，实得 restY=$restY")
+
+            if (reverseAfterMs == null) {
+                tap(LeftTile)
+                advance(900)
+                assertEquals(2, stack.size)
+            } else {
+                touchDown(LeftTile)
+                touchUp(LeftTile)
+                advance(reverseAfterMs)
+                assertEquals(2, stack.size)
+            }
+            stack.removeAt(stack.lastIndex)
+
+            var sawHandoff = false
+            val maxFrames = ((1200L / stepMs).toInt()).coerceAtLeast(30)
+            repeat(maxFrames) { idx ->
+                val pixels = framePixels(stepMs)
+                val t = ExpandOrigins.contentTransition.value
+                if (t != null && t.popping && t.away < 1f) {
+                    sawHandoff = true
+                    val (y, leak) = sampleBox(pixels)
+                    assertEquals(0, leak, "stepMs=$stepMs frame=$idx away=${t.away} 交接区不应透出详情绿色像素")
+                    assertTrue(
+                        y >= restY - 6.0,
+                        "stepMs=$stepMs frame=$idx away=${t.away} 交接区不应闪暗: y=$y < restY-6 (${restY - 6.0})",
+                    )
+                }
+            }
+            val (finalY, finalLeak) = sampleBox(framePixels())
+            assertEquals(0, finalLeak)
+            assertEquals(restY, finalY, 1.0)
+            assertTrue(sawHandoff || reverseAfterMs != null, "stepMs=$stepMs 应观测到返回交接帧")
+            assertEquals(1, stack.size)
+            assertEquals(null, ExpandOrigins.contentTransition.value)
+        }
+    }
+
+    @Test fun closeHandoffAt60HzSlowStepsHasNoDetailBleedOrDarkFlash() =
+        verifyCloseHandoff(stepMs = 33L, reverseAfterMs = null)
+
+    @Test fun closeHandoffAt120HzHasNoDetailBleedOrDarkFlash() =
+        verifyCloseHandoff(stepMs = 8L, reverseAfterMs = null)
+
+    @Test fun quickReverseCloseAt112msHasNoDetailBleedOrDarkFlash() =
+        verifyCloseHandoff(stepMs = 16L, reverseAfterMs = 112L)
 }
