@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -52,6 +54,7 @@ import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.glass.rememberGlassPageBackdrop
 import io.github.dzhz.ui.glass.toPaddingValues
 import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.nav.ColdCardWarmupOverlay
 import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.nav.PageHost
 import io.github.dzhz.ui.nav.PageRoute
@@ -65,6 +68,8 @@ import io.github.dzhz.ui.page.TabPageHost
 import io.github.dzhz.ui.page.dockBody
 import io.github.dzhz.ui.page.rememberDockState
 import io.github.dzhz.ui.page.sideDockInsets
+import io.github.dzhz.ui.platform.LocalMemoryPressure
+import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.theme.DzhzTheme
 import kotlinx.coroutines.flow.first
 /** 展示应用里能改的外观，改了马上生效。 */
@@ -96,6 +101,30 @@ internal sealed class ShowRoute(override val id: String) : PageRoute {
     data object About : ShowRoute("show/about")
 }
 
+internal class ColdCardWarmupConfig(
+    val active: () -> Boolean,
+    val fastWarm: () -> Boolean,
+    val onStepDrawn: () -> Unit,
+    val onFinished: () -> Unit,
+)
+
+internal val LocalColdCardWarmup = staticCompositionLocalOf<ColdCardWarmupConfig?> { null }
+
+/** 仅开屏遮罩内预加载真实详情与转场管线的独立开关入口。 */
+@Composable
+fun WithColdCardWarmup(
+    active: () -> Boolean,
+    fastWarm: () -> Boolean = { false },
+    onStepDrawn: () -> Unit = {},
+    onFinished: () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val cfg = remember(active, fastWarm, onStepDrawn, onFinished) {
+        ColdCardWarmupConfig(active, fastWarm, onStepDrawn, onFinished)
+    }
+    CompositionLocalProvider(LocalColdCardWarmup provides cfg, content = content)
+}
+
 /** 装成应用时的样子：四个页面，把库里的控件放在真实的用途里；「探索」里能单独打开每一个。 */
 @Composable
 fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean = false) {
@@ -106,7 +135,31 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColo
                 LocalReducedEffects provides (look.calm || LocalReducedEffects.current),
                 LocalGlassLightIntensity provides look.glassLight,
             ) {
-                GlassWindow(glassEffectsSupported) { WeatherPressHost { ShowPages(look) } }
+                GlassWindow(glassEffectsSupported) {
+                    Box(Modifier.fillMaxSize()) {
+                        WeatherPressHost { ShowPages(look) }
+                        val warmup = LocalColdCardWarmup.current
+                        if (warmup != null) {
+                            val skip = LocalReducedEffects.current || LocalMemoryPressure.current
+                            if (skip) {
+                                LaunchedEffect(warmup) { warmup.onFinished() }
+                            } else {
+                                ColdCardWarmupOverlay(
+                                    active = warmup.active(),
+                                    screenCornerPx = LocalWindowCornerRadiusPx.current,
+                                    fastWarm = warmup.fastWarm(),
+                                    onStepDrawn = warmup.onStepDrawn,
+                                    onFinished = warmup.onFinished,
+                                ) {
+                                    // 预加载期间完整渲染图表，不改变正式页面的分阶段开关。
+                                    CompositionLocalProvider(LocalDetailStaged provides false) {
+                                        FacePage("weather", onBack = {})
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

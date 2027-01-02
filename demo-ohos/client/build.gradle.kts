@@ -26,8 +26,8 @@ val boardPreDrawMode = when (val raw = providers.gradleProperty("boardPreDraw").
     else -> error("Invalid -PboardPreDraw=$raw. Expected one of: off, false, true, single, minimal4, minimal6, minimal8")
 }
 val coldLaunchHoldMs = providers.gradleProperty("coldLaunchHoldMs").orElse("0").get().toIntOrNull()?.also {
-    require(it in setOf(0, 250, 400, 600)) {
-        "Invalid -PcoldLaunchHoldMs=$it. Expected one of: 0, 250, 400, 600"
+    require(it in setOf(0, 250, 400, 600, 1200, 1500)) {
+        "Invalid -PcoldLaunchHoldMs=$it. Expected one of: 0, 250, 400, 600, 1200, 1500"
     }
 } ?: error("Invalid -PcoldLaunchHoldMs: must be an integer")
 val xcompFrameRateEnabled = when (val raw = providers.gradleProperty("xcompFrameRate").orElse("off").get()) {
@@ -45,6 +45,17 @@ val detailStagedEnabled = when (val raw = providers.gradleProperty("detailStaged
     "on", "true" -> true
     else -> error("Invalid -PdetailStaged=$raw. Expected one of: off, false, on, true")
 }
+val coldCardWarmupMode = when (val raw = providers.gradleProperty("coldCardWarmup").orElse("off").get()) {
+    "off", "false" -> "off"
+    "on", "true", "cold" -> "cold"
+    "always" -> "always"
+    else -> error("Invalid -PcoldCardWarmup=$raw. Expected one of: off, false, on, true, cold, always")
+}
+val warmLaunchHoldMs = providers.gradleProperty("warmLaunchHoldMs").orElse("0").get().toIntOrNull()?.also {
+    require(it in setOf(0, 200, 350, 500)) {
+        "Invalid -PwarmLaunchHoldMs=$it. Expected one of: 0, 200, 350, 500"
+    }
+} ?: error("Invalid -PwarmLaunchHoldMs: must be an integer")
 val generatedTrialConfigDir = layout.buildDirectory.dir("generated/trialConfig/kotlin")
 val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("weatherPressMode", weatherPressMode)
@@ -53,6 +64,8 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("xcompFrameRateEnabled", xcompFrameRateEnabled)
     inputs.property("openFirstFrameSeedEnabled", openFirstFrameSeedEnabled)
     inputs.property("detailStagedEnabled", detailStagedEnabled)
+    inputs.property("coldCardWarmupMode", coldCardWarmupMode)
+    inputs.property("warmLaunchHoldMs", warmLaunchHoldMs)
     outputs.dir(generatedTrialConfigDir)
     doLast {
         val dir = generatedTrialConfigDir.get().asFile.resolve("io/github/dzhz/ui/demo")
@@ -67,6 +80,8 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
             |internal const val XCOMP_FRAME_RATE_ENABLED: Boolean = $xcompFrameRateEnabled
             |internal const val OPEN_FIRST_FRAME_SEED: Boolean = $openFirstFrameSeedEnabled
             |internal const val DETAIL_STAGED_ENABLED: Boolean = $detailStagedEnabled
+            |internal const val COLD_CARD_WARMUP_MODE: String = "$coldCardWarmupMode"
+            |internal const val WARM_LAUNCH_HOLD_MS: Int = $warmLaunchHoldMs
             |""".trimMargin() + "\n",
         )
     }

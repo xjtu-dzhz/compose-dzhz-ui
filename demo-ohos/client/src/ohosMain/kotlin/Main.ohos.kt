@@ -6,12 +6,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -25,6 +31,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import io.github.dzhz.ui.demo.app.ShowApp
+import io.github.dzhz.ui.demo.app.WithColdCardWarmup
 import io.github.dzhz.ui.demo.app.WithDetailStaged
 import io.github.dzhz.ui.demo.app.WithWeatherPress
 import io.github.dzhz.ui.motion.LocalReducedEffects
@@ -138,7 +145,17 @@ fun mainController(
     val ready = WindowCallback(env, onFirstDraw).also { firstDraws[windowId] = it }
     val drawn = CompletableDeferred<Unit>()
     val preDrawSettled = CompletableDeferred<Unit>()
-    val holdMs = if (COLD_LAUNCH_HOLD_MS > 0 && BOARD_PRE_DRAW_MODE != "off" && coldLaunches[windowId] == true) COLD_LAUNCH_HOLD_MS else 0
+    val cardWarmupSettled = CompletableDeferred<Unit>()
+    val isCold = coldLaunches[windowId] == true
+    val runColdWarmup = isCold && COLD_LAUNCH_HOLD_MS > 0 && (BOARD_PRE_DRAW_MODE != "off" || COLD_CARD_WARMUP_MODE != "off")
+    val runWarmWarmup = !isCold && COLD_CARD_WARMUP_MODE == "always" && WARM_LAUNCH_HOLD_MS > 0
+    val holdMs = when {
+        runColdWarmup -> COLD_LAUNCH_HOLD_MS
+        runWarmWarmup -> WARM_LAUNCH_HOLD_MS
+        else -> 0
+    }
+    val runCardWarmup = (runColdWarmup && COLD_CARD_WARMUP_MODE != "off") || runWarmWarmup
+    val fastWarm = runWarmWarmup
     var revealed = false
     startups.remove(windowId)?.close()
     val startup = OhosGlassStartup().also { startups[windowId] = it }
@@ -148,6 +165,7 @@ fun mainController(
     return ComposeArkUIViewController(env) {
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
+        var coldCardWarmupActive by remember { mutableStateOf(false) }
         LaunchedEffect(startup) {
             try {
                 startup.onDensityAvailable(density.density)
@@ -157,18 +175,24 @@ fun mainController(
                 if (startups[windowId] === startup) startups.remove(windowId)
             }
         }
-        // 首次组合或帧回调都可能早于实际绘制。等非空首页完成 drawContent，再按需在冷启动遮罩下短上限预热后通知宿主。
+        // 首次组合或帧回调都可能早于实际绘制。等非空首页完成 drawContent，再按需在开屏遮罩下短上限预热后通知宿主。
         LaunchedEffect(ready) {
             try {
                 drawn.await()
                 if (holdMs > 0) {
                     val mark = TimeSource.Monotonic.markNow()
-                    withTimeoutOrNull(holdMs.toLong()) { preDrawSettled.await() }
+                    if (runCardWarmup) coldCardWarmupActive = true
+                    withTimeoutOrNull(holdMs.toLong()) {
+                        if (runColdWarmup && BOARD_PRE_DRAW_MODE != "off") preDrawSettled.await()
+                        if (runCardWarmup) cardWarmupSettled.await()
+                    }
+                    coldCardWarmupActive = false
                     lastColdHoldMs = mark.elapsedNow().inWholeMilliseconds.toInt()
                 }
                 revealed = true
                 if (firstDraws[windowId] === ready) ready.call()
             } finally {
+                coldCardWarmupActive = false
                 revealed = true
                 if (firstDraws[windowId] === ready) firstDraws.remove(windowId)
                 ready.close()
@@ -195,13 +219,33 @@ fun mainController(
                     holdUnderCover = { holdMs > 0 && !revealed },
                     onSettled = { if (!preDrawSettled.isCompleted) preDrawSettled.complete(Unit) },
                 ) { preDrawModifier ->
-                    Box(Modifier.fillMaxSize().then(preDrawModifier).drawWithContent {
+                    val interruptModifier = if (holdMs > 0 && runCardWarmup) {
+                        Modifier.pointerInput(ready) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Press && coldCardWarmupActive) {
+                                        coldCardWarmupActive = false
+                                        if (!cardWarmupSettled.isCompleted) cardWarmupSettled.complete(Unit)
+                                    }
+                                }
+                            }
+                        }
+                    } else Modifier
+                    Box(Modifier.fillMaxSize().then(preDrawModifier).then(interruptModifier).drawWithContent {
                         drawContent()
                         if (!drawn.isCompleted && size.width > 0f && size.height > 0f) drawn.complete(Unit)
                     }) {
                         WithWeatherPress(mode = WEATHER_PRESS_MODE) {
                             WithDetailStaged(enabled = DETAIL_STAGED_ENABLED) {
-                                ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                                WithColdCardWarmup(
+                                    active = { coldCardWarmupActive },
+                                    fastWarm = { fastWarm },
+                                    onStepDrawn = { lastPreDrawSteps++ },
+                                    onFinished = { if (!cardWarmupSettled.isCompleted) cardWarmupSettled.complete(Unit) },
+                                ) {
+                                    ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                                }
                             }
                         }
                     }

@@ -74,6 +74,15 @@ internal class ShaderPreparation(private val capacity: Int = 2) {
         private set
     internal var unused = 0
         private set
+    internal var queued = 0
+        private set
+    internal var completed = 0
+        private set
+    internal var discarded = 0
+        private set
+
+    internal fun summary(): String =
+        "queued=$queued completed=$completed hits=$hits late=$late unused=$unused discarded=$discarded"
     private var owners = 0
     private var firstWallpaper: RuntimeEffect? = null
 
@@ -157,6 +166,7 @@ internal class ShaderPreparation(private val capacity: Int = 2) {
             val ticket = StartupTicket()
             batch[source] = ticket
             pending[source] = ticket
+            queued++
         }
         if (batch.isEmpty()) return
         var complete = false
@@ -167,6 +177,7 @@ internal class ShaderPreparation(private val capacity: Int = 2) {
                     if (!ticket.requested) continue
                     try {
                         ticket.publish(compile(source))
+                        completed++
                     } catch (failure: Error) {
                         // 与空闲准备相同，Skiko 编译失败保留原来的按需路径。
                         if (failure::class != Error::class) throw failure
@@ -179,7 +190,10 @@ internal class ShaderPreparation(private val capacity: Int = 2) {
                 if (pending[source] !== ticket) continue
                 pending.remove(source)
                 val effect = ticket.retire() ?: continue
-                if (complete && needed(source)) prepared[source] = effect else effect.close()
+                if (complete && needed(source)) prepared[source] = effect else {
+                    discarded++
+                    effect.close()
+                }
             }
         }
     }
@@ -192,12 +206,17 @@ internal class ShaderPreparation(private val capacity: Int = 2) {
         if (prepared.size + pending.size >= capacity || source in prepared || source in pending || !needed()) return
         val ticket = Any()
         pending[source] = ticket
+        queued++
         try {
             val effect = compile(source)
+            completed++
             try {
                 if (pending[source] === ticket && needed()) prepared[source] = effect
             } finally {
-                if (prepared[source] !== effect) effect.close()
+                if (prepared[source] !== effect) {
+                    discarded++
+                    effect.close()
+                }
             }
         } finally {
             if (pending[source] === ticket) pending.remove(source)

@@ -65,12 +65,14 @@ struct Index {
   aboutToAppear(): void {
     // 读不到 ID 时，常亮请求会因查不到窗口而跳过，Compose 仍可启动。
     let windowId = -1
+    let fallbackMs = 2000
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext
       const win = context.windowStage.getMainWindowSync()
       windowId = win.getWindowProperties().id
       this.xcompEnabled = native.isXComponentFrameRateEnabled()
       const holdMs = native.getColdLaunchHoldMs()
+      fallbackMs = holdMs > 0 ? Math.max(2000, holdMs + 1500) : 2000
       if (holdMs > 0) {
         const marker = context.cacheDir + '/cold_warmed_v1.flag'
         try {
@@ -114,7 +116,7 @@ struct Index {
     }
     this.windowId = windowId
     // 仅在首绘回调丢失时兜底。首绘、触摸或离开页面都立即撤下启动层。
-    this.startupTimer = setTimeout((): void => { this.reveal() }, 2000)
+    this.startupTimer = setTimeout((): void => { this.reveal() }, fallbackMs)
     this.controller = native.create(windowId, hasVibrator(), (kind: number): void => {
       this.touch.play(kind)
     }, (): void => {
