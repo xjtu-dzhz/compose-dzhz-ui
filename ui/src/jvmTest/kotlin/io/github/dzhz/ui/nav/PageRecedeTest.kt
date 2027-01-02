@@ -211,15 +211,14 @@ class PageRecedeTest {
 
     @Test fun preblurredBackdropBakesQuarterResAndCrossfadesWithoutRedrawingContent() {
         var blurAlpha by mutableFloatStateOf(0f)
+        var downscale by mutableFloatStateOf(Recede.PREBLUR_DOWNSCALE)
         var draws = 0
-        var backdropRef: PreblurredBackdrop? = null
+        val backdrop = PreblurredBackdrop()
         val scene = ImageComposeScene(400, 800, Density(1f)) {
-            val backdrop = rememberPreblurredBackdrop()
-            backdropRef = backdrop
             Box(
                 Modifier.fillMaxSize().drawWithContent {
                     val intSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-                    val baked = backdrop.ensureBaked(this, intSize, Color.Black, Recede.MAX_BLUR.toPx(), Recede.PREBLUR_DOWNSCALE) {
+                    val baked = backdrop.ensureBaked(this, intSize, Color.Black, Recede.MAX_BLUR.toPx(), downscale) {
                         draws++
                         this@drawWithContent.drawContent()
                     }
@@ -241,11 +240,10 @@ class PageRecedeTest {
             return (c.red + c.green + c.blue) / 3f
         }
         try {
-            // Frame 1: alpha = 0f (pure sharp)
+            // Frame 1: 1/4 res, alpha = 0f (pure sharp)
             blurAlpha = 0f
             val leftSharp = pixelLum(198, 400)
             val rightSharp = pixelLum(202, 400)
-            val backdrop = assertNotNull(backdropRef)
             assertTrue(backdrop.isReady)
             assertEquals(100, backdrop.blurredWidth)
             assertEquals(200, backdrop.blurredHeight)
@@ -253,13 +251,13 @@ class PageRecedeTest {
             assertTrue(rightSharp >= 0.99f, "Expected pure white rightSharp=$rightSharp")
             assertEquals(1, draws)
 
-            // Frame 2: alpha = 0.5f (crossfade)
+            // Frame 2: 1/4 res, alpha = 0.5f (crossfade)
             blurAlpha = 0.5f
             val leftMid = pixelLum(198, 400)
             assertTrue(leftMid > 0.05f, "Expected blended leftMid=$leftMid")
             assertEquals(1, draws)
 
-            // Frame 3: alpha = 1f (pure blurred)
+            // Frame 3: 1/4 res, alpha = 1f (pure blurred)
             blurAlpha = 1f
             val leftBlur = pixelLum(198, 400)
             assertTrue(leftBlur in 0.15f..0.85f, "Expected blurred gray leftBlur=$leftBlur")
@@ -267,8 +265,21 @@ class PageRecedeTest {
 
             backdrop.release()
             assertEquals(false, backdrop.isReady)
+
+            // Frame 4: 1/8 res re-bake, alpha = 1f (pure blurred)
+            downscale = 0.125f
+            blurAlpha = 1f
+            val leftBlur8 = pixelLum(198, 400)
+            assertTrue(backdrop.isReady)
+            assertEquals(50, backdrop.blurredWidth)
+            assertEquals(100, backdrop.blurredHeight)
+            assertTrue(leftBlur8 in 0.15f..0.85f, "Expected 1/8 blurred gray leftBlur8=$leftBlur8")
+            assertEquals(2, draws)
+
+            backdrop.release()
+            assertEquals(false, backdrop.isReady)
         } finally {
-            backdropRef?.release()
+            backdrop.release()
             scene.close()
         }
     }
