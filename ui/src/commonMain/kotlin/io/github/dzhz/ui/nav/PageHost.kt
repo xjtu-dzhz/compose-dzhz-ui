@@ -26,6 +26,7 @@ import androidx.compose.ui.preferredFrameRate
 import io.github.dzhz.ui.page.LocalEnterAnimations
 import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageTransitionRunning
+import io.github.dzhz.ui.page.LocalPageLeaving
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.page.PageSignal
 import io.github.dzhz.ui.page.excludeFromPageText
@@ -149,7 +150,12 @@ fun PageFrame(
     val enter = remember(scope, outerEnter) { PageSignal { !settling && outerEnter.value } }
     val moving = remember(scope) { PageSignal { settling } }
     val visible = remember(scope, outerVisible) { PageSignal { outerVisible.value && !covered } }
-    CompositionLocalProvider(LocalEnterAnimations provides enter, LocalPageSettling provides moving, LocalPageVisible provides visible) {
+    val outerLeaving = LocalPageLeaving.current
+    val leaving = remember(scope, outerLeaving) { PageSignal { outerLeaving.value || scope.role == NavRole.Outgoing } }
+    CompositionLocalProvider(
+        LocalEnterAnimations provides enter, LocalPageSettling provides moving,
+        LocalPageVisible provides visible, LocalPageLeaving provides leaving,
+    ) {
         // 转场只改画出来的样子，命中区域还是整屏原位：不拦的话，页面缩回卡片的路上点屏幕会点中它原位置上的按钮
         Box(Modifier.fillMaxSize().swallowTouches { settling && !scope.canUseOpeningPage(type) }) {
             RecedePage({ Recede.ofPage(type, scope.relativeDepth) }) {
