@@ -26,8 +26,22 @@ args=(-p demo-ohos --console=plain "-Pkotlin.native.home=$CPF_KOTLIN_NATIVE_HOME
     -Dorg.gradle.internal.http.connectionTimeout=120000)
 if [[ ${CI:-} == true ]]; then args+=(--no-daemon); fi
 args+=("${extra[@]}")
-# 编译和链接分两个进程，编译占的内存先还回去，链接才够用
+# 编译和链接分两个进程，编译占的内存先还回去，链接才够用；镜像跨海偶发超时时有限重试，复用已有缓存
+run_gradle() {
+    local attempt rc=0
+    for attempt in 1 2 3; do
+        if bash ./gradlew "${args[@]}" "$@"; then
+            return 0
+        fi
+        rc=$?
+        if [[ $attempt -lt 3 ]]; then
+            echo "Gradle 任务 $* 第 $attempt/3 次失败（退出码 $rc），$((5 * attempt))s 后重试..." >&2
+            sleep "$((5 * attempt))"
+        fi
+    done
+    return "$rc"
+}
 compile=(":client:compileKotlin$target")
 if [[ ${CI:-} == true ]]; then compile+=(":rive:compileKotlin$target"); fi
-bash ./gradlew "${args[@]}" "${compile[@]}"
-bash ./gradlew "${args[@]}" ":client:link${mode}Shared$target"
+run_gradle "${compile[@]}"
+run_gradle ":client:link${mode}Shared$target"

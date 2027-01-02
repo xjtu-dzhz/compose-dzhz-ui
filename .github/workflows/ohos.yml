@@ -75,8 +75,21 @@ jobs:
             ~/.cache/cpf-konan/*.tar.gz
             ~/.konan/dependencies
           key: ohos-konan-${{ hashFiles('demo-ohos/tools/konan.sh') }}
-      - name: 缓存团队鸿蒙 Maven 依赖
-        uses: actions/cache@v6
+      - name: 取团队鸿蒙 Maven 缓存
+        id: team-maven
+        uses: actions/cache/restore@v6
+        with:
+          path: demo-ohos/build/team-maven
+          key: ohos-team-maven-${{ hashFiles('demo-ohos/tools/team-libs.py', 'demo-ohos/tools/konan.sh') }}
+      - name: 准备团队鸿蒙 Maven 依赖
+        if: steps.team-maven.outputs.cache-hit != 'true'
+        run: |
+          source demo-ohos/tools/konan.sh
+          python3 demo-ohos/tools/team-libs.py
+      # 主编译前先存团队 Maven 缓存，避免后续跨海依赖超时导致 20 分钟编译产物丢失
+      - name: 存团队鸿蒙 Maven 缓存
+        if: steps.team-maven.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
         with:
           path: demo-ohos/build/team-maven
           key: ohos-team-maven-${{ hashFiles('demo-ohos/tools/team-libs.py', 'demo-ohos/tools/konan.sh') }}
