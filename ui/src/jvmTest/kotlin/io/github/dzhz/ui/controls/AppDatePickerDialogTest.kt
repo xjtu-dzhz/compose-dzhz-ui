@@ -87,6 +87,8 @@ class AppDatePickerDialogTest {
         val next = assertNotNull(findNode("下个月")).boundsInRoot
         assertTrue(month.right <= back.left && back.right <= next.left, "$month $back $next")
         assertEquals(36f, next.width, 0.5f)
+        // 「今天」不再来抢地方，年月那颗胶囊放得下整行字
+        assertTrue(month.width >= 100f, "$month")
     }
 
     /** 系统字号放大一倍，月历和两颗按钮都还在原位，照常能选。 */
