@@ -19,7 +19,7 @@ rest.forEachIndexed { i, one ->
 }
 ```
 
-Set `mine` for the person's own row to give it a light accent fill. Pass the places to `Podium` in order; fewer than three also works.
+Set `mine` for the person's own row to give it a light accent fill. Rows and the podium are compact with only a rank, name, and score; adding `note` or `leading` makes them taller. Pass the places to `Podium` in order; fewer than three also works.
 
 ## Parameters
 
