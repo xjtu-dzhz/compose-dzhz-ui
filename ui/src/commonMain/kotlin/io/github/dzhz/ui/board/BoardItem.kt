@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -92,6 +93,7 @@ import io.github.dzhz.ui.motion.windowMotionScale
 import io.github.dzhz.ui.motion.rememberRevealProgress
 import io.github.dzhz.ui.motion.smooth
 import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.LocalWarmupCardRegistry
 import io.github.dzhz.ui.nav.ZoomOrigin
 import io.github.dzhz.ui.nav.ZoomPress
 import io.github.dzhz.ui.nav.rememberZoomOrigin
@@ -500,6 +502,24 @@ internal fun BoardItem(
             )
         }
     })
+    val warmupRegistry = LocalWarmupCardRegistry.current
+    if (warmupRegistry != null) {
+        val currentOrigin = rememberUpdatedState(origin)
+        val currentOpen = rememberUpdatedState(onOpen)
+        DisposableEffect(warmupRegistry, face.key) {
+            val trigger: () -> Boolean = {
+                val o = currentOrigin.value
+                if (o.liveBounds() != null) {
+                    o.open(face.key) { currentOpen.value() }
+                    true
+                } else {
+                    false
+                }
+            }
+            warmupRegistry.register(face.key, trigger)
+            onDispose { warmupRegistry.unregister(face.key, trigger) }
+        }
+    }
     val tap = Modifier.tileOpen(
         face = face,
         origin = origin,

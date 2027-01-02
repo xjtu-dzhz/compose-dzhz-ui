@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
@@ -58,8 +59,10 @@ import io.github.dzhz.ui.glass.toPaddingValues
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.nav.ColdCardWarmupOverlay
 import io.github.dzhz.ui.nav.ExpandOrigins
+import io.github.dzhz.ui.nav.LocalWarmupCardRegistry
 import io.github.dzhz.ui.nav.PageHost
 import io.github.dzhz.ui.nav.PageRoute
+import io.github.dzhz.ui.nav.WarmupCardRegistry
 import io.github.dzhz.ui.nav.page
 import io.github.dzhz.ui.nav.pageStackOf
 import io.github.dzhz.ui.nav.rootPage
@@ -106,6 +109,7 @@ internal sealed class ShowRoute(override val id: String) : PageRoute {
 internal class ColdCardWarmupConfig(
     val active: () -> Boolean,
     val fastWarm: () -> Boolean,
+    val realNav: Boolean,
     val onStepDrawn: () -> Unit,
     val onFinished: () -> Unit,
 )
@@ -117,12 +121,13 @@ internal val LocalColdCardWarmup = staticCompositionLocalOf<ColdCardWarmupConfig
 fun WithColdCardWarmup(
     active: () -> Boolean,
     fastWarm: () -> Boolean = { false },
+    realNav: Boolean = false,
     onStepDrawn: () -> Unit = {},
     onFinished: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val cfg = remember(active, fastWarm, onStepDrawn, onFinished) {
-        ColdCardWarmupConfig(active, fastWarm, onStepDrawn, onFinished)
+    val cfg = remember(active, fastWarm, realNav, onStepDrawn, onFinished) {
+        ColdCardWarmupConfig(active, fastWarm, realNav, onStepDrawn, onFinished)
     }
     CompositionLocalProvider(LocalColdCardWarmup provides cfg, content = content)
 }
@@ -138,6 +143,10 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColo
                 LocalGlassLightIntensity provides look.glassLight,
             ) {
                 GlassWindow(glassEffectsSupported) {
+                    val warmup = LocalColdCardWarmup.current
+                    val skipWarmup = LocalReducedEffects.current || LocalMemoryPressure.current
+                    val useRealWarmup = warmup != null && warmup.realNav && !skipWarmup
+                    val warmupRegistry = remember(useRealWarmup) { if (useRealWarmup) WarmupCardRegistry() else null }
                     var warmupBlurDp by remember { mutableStateOf(0.dp) }
                     Box(Modifier.fillMaxSize()) {
                         Box(
@@ -149,17 +158,25 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColo
                                 }
                             },
                         ) {
-                            WeatherPressHost { ShowPages(look) }
+                            CompositionLocalProvider(LocalWarmupCardRegistry provides warmupRegistry) {
+                                WeatherPressHost {
+                                    ShowPages(
+                                        look = look,
+                                        realWarmupRegistry = warmupRegistry,
+                                        realWarmupActive = useRealWarmup && warmup.active(),
+                                        onWarmupStep = warmup?.onStepDrawn ?: {},
+                                        onWarmupFinished = warmup?.onFinished ?: {},
+                                    )
+                                }
+                            }
                         }
-                        val warmup = LocalColdCardWarmup.current
                         if (warmup != null) {
-                            val skip = LocalReducedEffects.current || LocalMemoryPressure.current
-                            if (skip) {
+                            if (skipWarmup) {
                                 LaunchedEffect(warmup) {
                                     warmupBlurDp = 0.dp
                                     warmup.onFinished()
                                 }
-                            } else {
+                            } else if (!warmup.realNav) {
                                 ColdCardWarmupOverlay(
                                     active = warmup.active(),
                                     screenCornerPx = LocalWindowCornerRadiusPx.current,
@@ -183,9 +200,16 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColo
 }
 
 @Composable
-private fun ShowPages(look: ShowLook) {
+private fun ShowPages(
+    look: ShowLook,
+    realWarmupRegistry: WarmupCardRegistry? = null,
+    realWarmupActive: Boolean = false,
+    onWarmupStep: () -> Unit = {},
+    onWarmupFinished: () -> Unit = {},
+) {
     val stack = remember { pageStackOf(ShowRoute.Root) }
     val preview = LocalWeatherPressStore.current
+    var realWarmupInFlight by remember { mutableStateOf(false) }
     fun back() {
         preview?.drop("back")
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
@@ -195,9 +219,62 @@ private fun ShowPages(look: ShowLook) {
         ExpandOrigins.onPush(to, aboveRoot = stack.size == 1)
         stack.add(to)
     }
+    if (realWarmupRegistry != null) {
+        LaunchedEffect(realWarmupActive, realWarmupRegistry) {
+            if (!realWarmupActive) return@LaunchedEffect
+            realWarmupInFlight = true
+            try {
+                var pushed = false
+                for (i in 0 until 40) {
+                    if (realWarmupRegistry.trigger("weather")) {
+                        pushed = true
+                        onWarmupStep()
+                        break
+                    }
+                    withFrameNanos { }
+                }
+                if (!pushed) return@LaunchedEffect
+                // 等待真实打开动画完成（含 ExpandOverlay + OriginContentOverlay + RootPageFrame 模糊核）。
+                withFrameNanos { }
+                for (i in 0 until 90) {
+                    withFrameNanos { }
+                    if (ExpandOrigins.contentTransition.value == null) break
+                }
+                onWarmupStep()
+                // 让 LocalEnterAnimations 切 true，确保 TouchChart 绘制完整贝塞尔曲线与圆头描边。
+                repeat(8) { withFrameNanos { } }
+                onWarmupStep()
+                // 走真实返回路径（触发 ExpandOrigins.onPop 与关闭期渲染管线）。
+                if (stack.size > 1) {
+                    back()
+                    onWarmupStep()
+                    withFrameNanos { }
+                    for (i in 0 until 90) {
+                        withFrameNanos { }
+                        if (stack.size == 1 && ExpandOrigins.contentTransition.value == null) break
+                    }
+                    repeat(2) { withFrameNanos { } }
+                    onWarmupStep()
+                }
+            } finally {
+                realWarmupInFlight = false
+                while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                if (ExpandOrigins.contentTransition.value != null) ExpandOrigins.clear()
+                onWarmupFinished()
+            }
+        }
+    }
     PageHost(stack, ::back) { expand ->
         rootPage<ShowRoute.Root>(stack) { ShowShell(look, ::push) }
-        page<ShowRoute.Face>(expand(ShowRoute.Face::class)) { FacePage(it.key, ::back) }
+        page<ShowRoute.Face>(expand(ShowRoute.Face::class)) { route ->
+            if (realWarmupInFlight && route.key == "weather") {
+                CompositionLocalProvider(LocalDetailStaged provides false) {
+                    FacePage(route.key, ::back)
+                }
+            } else {
+                FacePage(route.key, ::back)
+            }
+        }
         page<ShowRoute.Place>(expand(ShowRoute.Place::class)) { PlacePage(it.index, ::back) }
         page<ShowRoute.About>(expand(ShowRoute.About::class)) { AboutPage(::back) }
         page<ShowRoute.Part>(expand(ShowRoute.Part::class)) { route ->

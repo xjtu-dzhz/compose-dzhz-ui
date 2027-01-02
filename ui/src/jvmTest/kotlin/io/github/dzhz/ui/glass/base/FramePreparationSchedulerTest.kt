@@ -1,7 +1,10 @@
 package io.github.dzhz.ui.glass.base
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FramePreparationSchedulerTest {
@@ -139,5 +142,22 @@ class FramePreparationSchedulerTest {
         assertEquals(1, roomSched.runFrameSlice())
         assertEquals(true, ranRoom)
         assertEquals(0L, roomBudget.currentAllocatedBytes)
+    }
+
+    @Test
+    fun awaitWorkSuspendsWhenIdleAndResumesOnEnqueue() = runTest {
+        val clock = FakeClock()
+        val budget = PreparationBudget(available = { true }, clock = clock.read)
+        val scheduler = FramePreparationScheduler(budget, FramePreparationScheduler.Mode.Sequential, clock.read)
+
+        val waiter = async { scheduler.awaitWork() }
+        testScheduler.advanceUntilIdle()
+        assertFalse(waiter.isCompleted, "Expected awaitWork to stay suspended while queue is empty")
+
+        scheduler.enqueue(FramePreparationScheduler.Task("wake", PreparationBudget.Part.Return, 1.0f) { true })
+        testScheduler.advanceUntilIdle()
+        assertTrue(waiter.isCompleted, "Expected awaitWork to wake up after enqueue")
+        assertEquals(1, scheduler.runFrameSlice())
+        assertEquals(1, scheduler.completedCount)
     }
 }

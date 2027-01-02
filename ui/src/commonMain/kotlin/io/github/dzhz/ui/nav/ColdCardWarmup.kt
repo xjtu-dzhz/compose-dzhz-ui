@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -241,3 +242,23 @@ private val FAST_WARM_STAGES = listOf(
 )
 
 private val DRAW_STAGES = FULL_WARM_STAGES.toSet()
+
+/**
+ * 供开屏静默真实开合预热定位目标卡片的轻量注册表。
+ * 常态 [LocalWarmupCardRegistry] 为 null，卡片板零额外分配与副作用。
+ */
+class WarmupCardRegistry {
+    private val triggers = LinkedHashMap<String, () -> Boolean>()
+
+    fun register(key: String, trigger: () -> Boolean) {
+        triggers[key] = trigger
+    }
+
+    fun unregister(key: String, trigger: () -> Boolean) {
+        if (triggers[key] === trigger) triggers.remove(key)
+    }
+
+    fun trigger(key: String): Boolean = triggers[key]?.invoke() == true
+}
+
+val LocalWarmupCardRegistry = staticCompositionLocalOf<WarmupCardRegistry?> { null }

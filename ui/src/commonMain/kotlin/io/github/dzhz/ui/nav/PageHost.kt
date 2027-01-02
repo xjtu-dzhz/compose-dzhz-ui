@@ -14,23 +14,35 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.preferredFrameRate
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import io.github.dzhz.ui.glass.base.LocalPreparationBudget
 import io.github.dzhz.ui.glass.base.PreparationBudget
 import io.github.dzhz.ui.page.LocalEnterAnimations
@@ -273,13 +285,70 @@ fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @C
     }
     val outerVisible = LocalPageVisible.current
     val visible = remember(scope, backStack, outerVisible) { PageSignal { outerVisible.value && !covered } }
+    val pageBg = DzhzTheme.colors.page
+    val rootCache = rememberGraphicsLayer()
+    val blurCache = rememberGraphicsLayer()
+    var cachedTransition by remember { mutableStateOf<ExpandOrigins.ContentTransition?>(null) }
+    var cachedBlurPx by remember { mutableFloatStateOf(Float.NaN) }
+    var cachedSize by remember { mutableStateOf(IntSize.Zero) }
+    val active = ExpandOrigins.contentTransition.value
+    if (active == null && (cachedTransition != null || !cachedBlurPx.isNaN())) {
+        cachedTransition = null
+        cachedBlurPx = Float.NaN
+    }
+    val usePopCache = active != null && ExpandOrigins.isPopBehindCached(active.origin)
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer { if (seeThrough) alpha = 1f - scope.relativeDepth.coerceIn(0f, 1f) }
             .excludeFromPageText(covered),
     ) {
-        CompositionLocalProvider(LocalPageVisible provides visible) { RecedePage({ Recede.ofRoot(scope.relativeDepth) }) { content() } }
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                val curActive = ExpandOrigins.contentTransition.value
+                if (curActive == null || !ExpandOrigins.isPopBehindCached(curActive.origin)) {
+                    drawContent()
+                    return@drawWithContent
+                }
+                val intSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                if (intSize.width <= 0 || intSize.height <= 0) {
+                    drawContent()
+                    return@drawWithContent
+                }
+                if (cachedTransition !== curActive || cachedSize != intSize) {
+                    rootCache.record(size = intSize) {
+                        this@drawWithContent.drawContent()
+                    }
+                    cachedTransition = curActive
+                    cachedSize = intSize
+                    cachedBlurPx = Float.NaN
+                }
+                val depth = Recede.ofRoot(scope.relativeDepth)
+                val blurPx = (if (ExpandOrigins.quantizeBlurEnabled) Recede.quantizedBlur(depth) else Recede.blur(depth)).toPx()
+                if (blurPx != cachedBlurPx) {
+                    blurCache.renderEffect = if (blurPx > 0.5f) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
+                    blurCache.clip = true
+                    blurCache.record(size = intSize) {
+                        drawRect(pageBg)
+                        drawLayer(rootCache)
+                    }
+                    cachedBlurPx = blurPx
+                }
+                drawRect(pageBg)
+                val s = Recede.scale(depth)
+                if (s < 0.999f) {
+                    withTransform({ scale(scaleX = s, scaleY = s, pivot = Offset(size.width / 2f, size.height / 2f)) }) {
+                        drawLayer(blurCache)
+                    }
+                } else {
+                    drawLayer(blurCache)
+                }
+            },
+        ) {
+            CompositionLocalProvider(LocalPageVisible provides visible) {
+                RecedePage({ if (usePopCache) 0f else Recede.ofRoot(scope.relativeDepth) }) { content() }
+            }
+        }
         RootPageShade { Recede.ofRoot(scope.relativeDepth) }
     }
 }

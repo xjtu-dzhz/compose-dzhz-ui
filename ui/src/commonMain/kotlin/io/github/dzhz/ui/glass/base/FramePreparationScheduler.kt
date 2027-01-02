@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.channels.Channel
 import kotlin.time.TimeSource
 
 /**
@@ -53,6 +54,7 @@ internal class FramePreparationScheduler(
     private class QueuedTask(val task: Task, val seq: Long)
 
     private val queue = ArrayList<QueuedTask>()
+    private val workSignal = Channel<Unit>(Channel.CONFLATED)
     private var nextSeq = 0L
 
     var completedCount: Int = 0
@@ -70,6 +72,14 @@ internal class FramePreparationScheduler(
         if (mode == Mode.Off) return
         if (queue.any { it.task.id == task.id }) return
         queue.add(QueuedTask(task, nextSeq++))
+        workSignal.trySend(Unit)
+    }
+
+    /** 队列为空时挂起等待新任务，避免空闲帧持续唤醒 Compose 帧循环。 */
+    internal suspend fun awaitWork() {
+        while (queue.isEmpty()) {
+            workSignal.receive()
+        }
     }
 
     fun cancel(id: String): Boolean = queue.removeAll { it.task.id == id }
@@ -170,19 +180,18 @@ fun WithFramePreparationScheduler(
     }
     LaunchedEffect(scheduler, active) {
         if (!active) return@LaunchedEffect
-        var prevFrameNs = 0L
         while (true) {
-            val nowNs = withFrameNanos { it }
-            if (prevFrameNs > 0L) {
-                budget.recordFrameDuration(nowNs - prevFrameNs)
-            }
-            prevFrameNs = nowNs
-            if (scheduler.pendingCount > 0) {
-                scheduler.runFrameSlice()
-                if (scheduler.pendingCount == 0) {
-                    onSummary(scheduler.summary())
+            scheduler.awaitWork()
+            var prevFrameNs = 0L
+            while (scheduler.pendingCount > 0) {
+                val nowNs = withFrameNanos { it }
+                if (prevFrameNs > 0L) {
+                    budget.recordFrameDuration(nowNs - prevFrameNs)
                 }
+                prevFrameNs = nowNs
+                scheduler.runFrameSlice()
             }
+            onSummary(scheduler.summary())
         }
     }
     val preemptModifier = Modifier.pointerInput(budget) {

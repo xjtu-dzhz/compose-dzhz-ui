@@ -86,6 +86,39 @@ class PageRecedeTest {
         assertTrue(seen.containsAll(Recede.BLUR_BUCKETS), "Expected all buckets to be reachable, saw=$seen")
     }
 
+    @Test fun popBehindCacheActivatesOnlyDuringNonHeldOpaquePopAwayFromOrigin() {
+        val prev = ExpandOrigins.cachePopBehindLayer
+        try {
+            ExpandOrigins.clear()
+            ExpandOrigins.cachePopBehindLayer = false
+            val origin = ExpandOrigins.Origin(armedBounds = Rect(16f, 200f, 216f, 400f), cornerPx = 24f)
+            val full = androidx.compose.ui.geometry.Size(1080f, 2400f)
+            val popTx = ExpandOrigins.ContentTransition(origin, 0.8f, full, popping = true, motion = CardMotion(Rect(0f, 0f, 1080f, 2400f)))
+            assertEquals(false, ExpandOrigins.shouldCachePopBehind(origin, popTx, transparent = false))
+
+            ExpandOrigins.cachePopBehindLayer = true
+            val openTx = ExpandOrigins.ContentTransition(origin, 0.5f, full, popping = false, motion = CardMotion(Rect(0f, 0f, 1080f, 2400f)))
+            assertEquals(false, ExpandOrigins.shouldCachePopBehind(origin, openTx, transparent = false))
+            assertTrue(ExpandOrigins.shouldCachePopBehind(origin, popTx, transparent = false))
+
+            // 手指按住拖动时不启用静态缓存
+            popTx.held = true
+            assertEquals(false, ExpandOrigins.shouldCachePopBehind(origin, popTx, transparent = false))
+            popTx.held = false
+            assertTrue(ExpandOrigins.shouldCachePopBehind(origin, popTx, transparent = false))
+
+            // 透明详情页永不启用静态底页缓存
+            assertEquals(false, ExpandOrigins.shouldCachePopBehind(origin, popTx, transparent = true))
+
+            // 进入落位交接区（away < 1f）时切回实时渲染
+            popTx.motion.advance(100_000_000L, Rect(16f, 200f, 216f, 400f), CardMotion.Mode.Pop, scale = 0f)
+            assertEquals(false, ExpandOrigins.shouldCachePopBehind(origin, popTx, transparent = false))
+        } finally {
+            ExpandOrigins.cachePopBehindLayer = prev
+            ExpandOrigins.clear()
+        }
+    }
+
     @Test fun movingShadeDoesNotRerecordTheUnderlyingPageOrFreezeItsContent() {
         var depth by mutableFloatStateOf(0f)
         var white by mutableFloatStateOf(1f)

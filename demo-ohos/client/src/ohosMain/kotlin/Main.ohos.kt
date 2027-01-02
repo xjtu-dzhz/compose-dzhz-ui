@@ -142,6 +142,8 @@ fun mainController(
     initMainHandler(env)
     ExpandOrigins.seedFirstFrameEnabled = OPEN_FIRST_FRAME_SEED
     ExpandOrigins.quantizeBlurEnabled = BLUR_QUANTIZE_ENABLED
+    ExpandOrigins.skipPopOffscreenTransform = SKIP_POP_OFFSCREEN
+    ExpandOrigins.cachePopBehindLayer = CACHE_POP_BEHIND
     lastPreDrawSteps = 0
     lastColdHoldMs = 0
     firstDraws.remove(windowId)?.close()
@@ -150,8 +152,10 @@ fun mainController(
     val preDrawSettled = CompletableDeferred<Unit>()
     val cardWarmupSettled = CompletableDeferred<Unit>()
     val isCold = coldLaunches[windowId] == true
+    val isRealWarmup = COLD_CARD_WARMUP_MODE == "real" || COLD_CARD_WARMUP_MODE == "real_always"
+    val isAlwaysWarmup = COLD_CARD_WARMUP_MODE == "always" || COLD_CARD_WARMUP_MODE == "real_always"
     val runColdWarmup = isCold && COLD_LAUNCH_HOLD_MS > 0 && (BOARD_PRE_DRAW_MODE != "off" || COLD_CARD_WARMUP_MODE != "off")
-    val runWarmWarmup = !isCold && COLD_CARD_WARMUP_MODE == "always" && WARM_LAUNCH_HOLD_MS > 0
+    val runWarmWarmup = !isCold && isAlwaysWarmup && WARM_LAUNCH_HOLD_MS > 0
     val holdMs = when {
         runColdWarmup -> COLD_LAUNCH_HOLD_MS
         runWarmWarmup -> WARM_LAUNCH_HOLD_MS
@@ -246,6 +250,7 @@ fun mainController(
                                         WithColdCardWarmup(
                                             active = { coldCardWarmupActive },
                                             fastWarm = { fastWarm },
+                                            realNav = isRealWarmup,
                                             onStepDrawn = { lastPreDrawSteps++ },
                                             onFinished = { if (!cardWarmupSettled.isCompleted) cardWarmupSettled.complete(Unit) },
                                         ) {

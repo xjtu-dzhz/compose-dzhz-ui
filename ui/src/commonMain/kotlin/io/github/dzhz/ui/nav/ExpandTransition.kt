@@ -604,6 +604,24 @@ object ExpandOrigins {
     /** 可独立开关的底页模糊半径离散量化，默认关闭以便 A/B 对照。 */
     var quantizeBlurEnabled: Boolean = false
 
+    /** 可独立开关的关闭期跳过全屏 Offscreen 滤镜拷贝（保留按住手势拖动亚像素采样）。 */
+    var skipPopOffscreenTransform: Boolean = false
+
+    /** 可独立开关的关闭期两级静态底页缓存（仅在程序/甩手关闭且远离原卡交接区时生效）。 */
+    var cachePopBehindLayer: Boolean = false
+
+    internal fun shouldCachePopBehind(
+        origin: Origin?,
+        active: ContentTransition?,
+        transparent: Boolean,
+    ): Boolean = cachePopBehindLayer && origin != null && active != null &&
+        active.origin === origin &&
+        active.popping && !active.held && !active.ending &&
+        active.away >= 1f && !transparent
+
+    internal fun isPopBehindCached(origin: Origin?): Boolean =
+        shouldCachePopBehind(origin, contentState.value, origin != null && isTransparentOrigin(origin))
+
     /** 记录与 withFrameNanos 同域的最近帧时间戳，供预种 CardMotion 首步推进。 */
     internal fun noteFrameNanos(nowNanos: Long) {
         if (nowNanos > 0L) scope.lastFrameNanos = nowNanos
@@ -906,8 +924,12 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float, transpa
                     alpha = 0f
                     return@navGraphicsTransition
                 }
-                // 底页保留原来的模糊、缩放和压暗。被完全遮住时无需计算模糊。
-                if (d < 1f || keepBehind) blurBehind(Recede.behind(d.coerceAtMost(1f)))
+                // 底页保留原来的模糊、缩放和压暗。被完全遮住时无需计算模糊；启用关闭期静态缓存时由 RootPageFrame 统一模糊。
+                if (ExpandOrigins.isPopBehindCached(origin)) {
+                    renderEffect = null
+                } else if (d < 1f || keepBehind) {
+                    blurBehind(Recede.behind(d.coerceAtMost(1f)))
+                }
             }
             // 完全被盖住：这一页不用画了；透明详情下方仍须保留底页。
             if (d >= 1f && !keepBehind) alpha = 0f
@@ -1008,7 +1030,9 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float, transpa
         val blurred = blur > 0.5f && alpha > 0f
         // 开关和跟手共用同一种采样，换向时文字仍随整页做亚像素变换。
         // 透明和模糊阶段沿用各自的合成方式，避免叠加第二个滤镜。
-        val sampled = if (!blurred && alpha == 1f && live != null && !live.ending) {
+        // 启用 skipPopOffscreenTransform 时，程序/甩手关闭改走 1-pass 图层变换以省掉全屏 Offscreen 拷贝。
+        val skipOffscreen = ExpandOrigins.skipPopOffscreenTransform && effectivePopping && !byHand
+        val sampled = if (!blurred && !skipOffscreen && alpha == 1f && live != null && !live.ending) {
             live.layers.transform(s, window.topLeft)
         } else null
         transformOrigin = TransformOrigin(0f, 0f)

@@ -26,8 +26,8 @@ val boardPreDrawMode = when (val raw = providers.gradleProperty("boardPreDraw").
     else -> error("Invalid -PboardPreDraw=$raw. Expected one of: off, false, true, single, minimal4, minimal6, minimal8")
 }
 val coldLaunchHoldMs = providers.gradleProperty("coldLaunchHoldMs").orElse("0").get().toIntOrNull()?.also {
-    require(it in setOf(0, 250, 400, 600, 1200, 1500)) {
-        "Invalid -PcoldLaunchHoldMs=$it. Expected one of: 0, 250, 400, 600, 1200, 1500"
+    require(it in setOf(0, 250, 400, 600, 1200, 1500, 2000, 2500)) {
+        "Invalid -PcoldLaunchHoldMs=$it. Expected one of: 0, 250, 400, 600, 1200, 1500, 2000, 2500"
     }
 } ?: error("Invalid -PcoldLaunchHoldMs: must be an integer")
 val xcompFrameRateEnabled = when (val raw = providers.gradleProperty("xcompFrameRate").orElse("off").get()) {
@@ -49,11 +49,13 @@ val coldCardWarmupMode = when (val raw = providers.gradleProperty("coldCardWarmu
     "off", "false" -> "off"
     "on", "true", "cold" -> "cold"
     "always" -> "always"
-    else -> error("Invalid -PcoldCardWarmup=$raw. Expected one of: off, false, on, true, cold, always")
+    "real" -> "real"
+    "real_always" -> "real_always"
+    else -> error("Invalid -PcoldCardWarmup=$raw. Expected one of: off, false, on, true, cold, always, real, real_always")
 }
 val warmLaunchHoldMs = providers.gradleProperty("warmLaunchHoldMs").orElse("0").get().toIntOrNull()?.also {
-    require(it in setOf(0, 200, 350, 500)) {
-        "Invalid -PwarmLaunchHoldMs=$it. Expected one of: 0, 200, 350, 500"
+    require(it in setOf(0, 200, 350, 500, 1000, 1200)) {
+        "Invalid -PwarmLaunchHoldMs=$it. Expected one of: 0, 200, 350, 500, 1000, 1200"
     }
 } ?: error("Invalid -PwarmLaunchHoldMs: must be an integer")
 val blurQuantizeEnabled = when (val raw = providers.gradleProperty("blurQuantize").orElse("off").get()) {
@@ -72,6 +74,16 @@ val detailAsyncDelayMs = providers.gradleProperty("detailAsyncDelayMs").orElse("
         "Invalid -PdetailAsyncDelayMs=$it. Expected one of: 0, 50"
     }
 } ?: error("Invalid -PdetailAsyncDelayMs: must be an integer")
+val skipPopOffscreenEnabled = when (val raw = providers.gradleProperty("skipPopOffscreen").orElse("off").get()) {
+    "off", "false" -> false
+    "on", "true" -> true
+    else -> error("Invalid -PskipPopOffscreen=$raw. Expected one of: off, false, on, true")
+}
+val cachePopBehindEnabled = when (val raw = providers.gradleProperty("cachePopBehind").orElse("off").get()) {
+    "off", "false" -> false
+    "on", "true" -> true
+    else -> error("Invalid -PcachePopBehind=$raw. Expected one of: off, false, on, true")
+}
 val generatedTrialConfigDir = layout.buildDirectory.dir("generated/trialConfig/kotlin")
 val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("weatherPressMode", weatherPressMode)
@@ -85,6 +97,8 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("blurQuantizeEnabled", blurQuantizeEnabled)
     inputs.property("frameSchedulerMode", frameSchedulerMode)
     inputs.property("detailAsyncDelayMs", detailAsyncDelayMs)
+    inputs.property("skipPopOffscreenEnabled", skipPopOffscreenEnabled)
+    inputs.property("cachePopBehindEnabled", cachePopBehindEnabled)
     outputs.dir(generatedTrialConfigDir)
     doLast {
         val dir = generatedTrialConfigDir.get().asFile.resolve("io/github/dzhz/ui/demo")
@@ -104,6 +118,8 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
             |internal const val BLUR_QUANTIZE_ENABLED: Boolean = $blurQuantizeEnabled
             |internal const val FRAME_SCHEDULER_MODE: String = "$frameSchedulerMode"
             |internal const val DETAIL_ASYNC_DELAY_MS: Int = $detailAsyncDelayMs
+            |internal const val SKIP_POP_OFFSCREEN: Boolean = $skipPopOffscreenEnabled
+            |internal const val CACHE_POP_BEHIND: Boolean = $cachePopBehindEnabled
             |""".trimMargin() + "\n",
         )
     }

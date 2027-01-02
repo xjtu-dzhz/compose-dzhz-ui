@@ -133,4 +133,23 @@ class ColdCardWarmupTest {
         assertEquals(stepsAfterCancel, state.steps)
         assertEquals(1, state.finishes)
     }
+
+    @Test
+    fun warmupCardRegistryRegistersTriggersAndUnregistersCleanly() {
+        val registry = WarmupCardRegistry()
+        assertFalse(registry.trigger("weather"))
+        var calls = 0
+        val first: () -> Boolean = { calls++; true }
+        val second: () -> Boolean = { calls += 10; true }
+        registry.register("weather", first)
+        assertTrue(registry.trigger("weather"))
+        assertEquals(1, calls)
+        // 注册新回调后，旧回调注销不能误删新回调
+        registry.register("weather", second)
+        registry.unregister("weather", first)
+        assertTrue(registry.trigger("weather"))
+        assertEquals(11, calls)
+        registry.unregister("weather", second)
+        assertFalse(registry.trigger("weather"))
+    }
 }
