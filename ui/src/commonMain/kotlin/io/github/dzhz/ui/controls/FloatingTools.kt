@@ -31,8 +31,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -56,6 +54,7 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -67,6 +66,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.feedback.LoadingArc
 import io.github.dzhz.ui.glass.live.SpotlightPreset
@@ -167,10 +169,30 @@ fun FloatingTools(tools: List<FloatingTool>, modifier: Modifier = Modifier, vert
         }
         LaunchedEffect(Unit) { slots.settled = false }
     }
-    if (vertical) Column(frame, horizontalAlignment = Alignment.CenterHorizontally) { content() }
-    else Row(frame, verticalAlignment = Alignment.CenterVertically) {
-        if (title != null) RollText(title, Modifier.padding(start = 16.dp, end = 8.dp), fontWeight = FontWeight.Medium)
+    ToolLine(frame, vertical, titled = !vertical && title != null) {
+        if (!vertical && title != null) RollText(title, Modifier.padding(start = 16.dp, end = 8.dp), fontWeight = FontWeight.Medium)
         content()
+    }
+}
+
+/** 一个挨一个排成一条，[titled] 时第一个是那句话。长度有限又放不下时，工具一起让窄；长度不限（放在能滚动的容器里）时照原样排。 */
+@Composable
+private fun ToolLine(modifier: Modifier, vertical: Boolean, titled: Boolean, content: @Composable () -> Unit) = Layout(content, modifier) { measurables, constraints ->
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val title = if (titled) measurables.first().measure(loose) else null
+    val tools = if (titled) measurables.drop(1) else measurables
+    val room = if (vertical) constraints.maxHeight else constraints.maxWidth
+    val share = if (room == Constraints.Infinity || tools.isEmpty()) Constraints.Infinity else ((room - (title?.width ?: 0)) / tools.size).coerceAtLeast(0)
+    val each = if (vertical) loose.copy(maxHeight = share) else loose.copy(maxWidth = share)
+    val placed = listOfNotNull(title) + tools.map { it.measure(each) }
+    val width = constraints.constrainWidth(if (vertical) placed.maxOfOrNull { it.width } ?: 0 else placed.sumOf { it.width })
+    val height = constraints.constrainHeight(if (vertical) placed.sumOf { it.height } else placed.maxOfOrNull { it.height } ?: 0)
+    layout(width, height) {
+        var at = 0
+        for (one in placed) {
+            if (vertical) one.placeRelative((width - one.width) / 2, at) else one.placeRelative(at, (height - one.height) / 2)
+            at += if (vertical) one.height else one.width
+        }
     }
 }
 

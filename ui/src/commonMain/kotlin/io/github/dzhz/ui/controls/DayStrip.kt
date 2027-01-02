@@ -69,8 +69,10 @@ fun DayStrip(days: List<StripDay>, selected: Int, onSelect: (Int) -> Unit, modif
     val touch = rememberTouch(true, SpotlightPreset.OpaqueMedium1, follow = false, press = false, letGoOnScroll = true)
     val scroll = rememberScrollState()
     val slide = rememberSlide(if (selected in days.indices) selected else -1)
+    // 系统字号很大时两位数比一格宽，格子跟着放宽
+    val dayWide = DAY * (LocalDensity.current.fontScale / 1.4f).coerceAtLeast(1f)
     // 每天的宽度摆放时取整，这里也得取整，不然越往后偏得越多
-    val cell = with(LocalDensity.current) { DAY.roundToPx().toFloat() }
+    val cell = with(LocalDensity.current) { dayWide.roundToPx().toFloat() }
     var wide by remember { mutableIntStateOf(0) }
     var first by remember { mutableStateOf(true) }
     LaunchedEffect(selected, wide) {
@@ -99,7 +101,7 @@ fun DayStrip(days: List<StripDay>, selected: Int, onSelect: (Int) -> Unit, modif
                 val source = remember { MutableInteractionSource() }
                 val soft = lerp(scheme.muted, scheme.onAccent.copy(alpha = 0.86f), lit)
                 Column(
-                    Modifier.width(DAY).heightIn(min = 76.dp).padding(vertical = 4.dp).selectable(on, source, null, role = Role.RadioButton) { haptics.performHapticFeedback(HapticFeedbackType.ToggleOn); onSelect(i) }
+                    Modifier.width(dayWide).heightIn(min = 76.dp).padding(vertical = 4.dp).selectable(on, source, null, role = Role.RadioButton) { haptics.performHapticFeedback(HapticFeedbackType.ToggleOn); onSelect(i) }
                         .drawBehind { if (i == today) drawCircle(lerp(scheme.accent, scheme.onAccent, lit), 2.dp.toPx(), Offset(center.x, size.height - 7.dp.toPx())) }.pressScale(source, 0.9f),
                     Arrangement.Center, Alignment.CenterHorizontally,
                 ) {

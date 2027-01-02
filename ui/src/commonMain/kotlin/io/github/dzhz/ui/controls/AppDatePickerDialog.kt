@@ -5,6 +5,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -21,10 +26,12 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.LocalUiWords
-import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.theme.TextSizes
 import io.github.dzhz.ui.util.todayHere
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -33,7 +40,7 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
 /**
- * 选一个日期，月历见 [DayCalendar]。各端同一个样子。
+ * 选一个日期，月历见 [DayCalendar]。各端同一个样子。取消、确定是标题右边的两颗小圆钮，不另占一行。
  *
  * 键盘：方向键挪一天、一周，Home / End 到这周的头尾，PageUp / PageDown 翻月（按住 Shift 翻年），回车确定，Esc 关掉。
  */
@@ -58,20 +65,26 @@ fun AppDatePickerDialog(
         val focus = remember { FocusRequester() }
         // 弹窗内容第一帧才挂上焦点树，早一帧要不到
         LaunchedEffect(Unit) { withFrameNanos { }; runCatching { focus.requestFocus() } }
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text(
+                    title.ifBlank { words.dates.pick }, Modifier.weight(1f).padding(start = 4.dp), fontSize = TextSizes.Body, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                RoundTap(words.cancel, onDismiss, Modifier.size(40.dp)) { Icon(Glyphs.Close, null, Modifier.size(20.dp), tint = it) }
+                RoundTap(words.ok, { onConfirm(picked) }, Modifier.size(40.dp), primary = true) { Icon(Glyphs.Check, null, Modifier.size(20.dp), tint = it) }
+            }
             DayCalendar(
                 value = picked,
                 onValueChange = { chosen = it },
                 minDate = minDate,
                 maxDate = maxDate,
                 today = remember { today() },
-                // 横屏、分屏放不下时月历自己滚，按钮一直露着
+                // 横屏、分屏放不下时月历自己滚，标题和按钮一直露着
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).focusRequester(focus)
                     .calendarKeys(onMove = { chosen = it(picked).coerceIn(minDate, maxDate) }, onEnter = { onConfirm(picked) })
                     .focusable(),
-                title = title.ifBlank { words.dates.pick },
             )
-            DialogButtons(words.ok, { onConfirm(picked) }, cancel = words.cancel, onCancel = onDismiss)
         }
     }
 }

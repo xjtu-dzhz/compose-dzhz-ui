@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -48,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.lists.shrinkToFit
 import io.github.dzhz.ui.motion.pressScale
 import io.github.dzhz.ui.page.ownsHorizontalDrag
 import io.github.dzhz.ui.surface.addContinuousRoundRect
@@ -189,7 +191,7 @@ fun NumberGrid(
                     Alignment.Center,
                 ) {
                     Text(
-                        labels[index], Modifier.pressScale(source, 0.82f),
+                        labels[index], Modifier.padding(horizontal = 4.dp).shrinkToFit().pressScale(source, 0.82f), softWrap = false,
                         color = lerp(scheme.ink.copy(alpha = if (!enabled(index)) 0.2f else if (faded(index)) 0.36f else 1f), scheme.onAccent, lit),
                         fontSize = TextSizes.Body, fontWeight = if (on[index]) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1,
                     )

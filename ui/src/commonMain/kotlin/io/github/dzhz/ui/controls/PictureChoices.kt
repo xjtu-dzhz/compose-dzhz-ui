@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.motion.pressScale
 import io.github.dzhz.ui.surface.addContinuousRoundRect
@@ -91,7 +92,7 @@ fun PictureChoices(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
                     Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally,
                 ) {
                     picture(i)
-                    Text(labels[i], color = ink, fontSize = TextSizes.Note, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, maxLines = 1)
+                    Text(labels[i], Modifier.padding(horizontal = 4.dp), overflow = TextOverflow.Ellipsis, color = ink, fontSize = TextSizes.Note, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal, maxLines = 1)
                 }
             }
         }
