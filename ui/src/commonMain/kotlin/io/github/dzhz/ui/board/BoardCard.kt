@@ -129,7 +129,8 @@ internal fun BoardCard(
         CardTone.NORMAL, CardTone.MUTED -> ink
     }
     // 玻璃后面是壁纸，没有固定的底色：按主题这一侧的中间亮度调。否则浅色下的红字配黑底对比更高，会垫出一块黑
-    val statGround = ground ?: if (look.liquid && face.scene == null && statInk.alpha == 1f) glassTextGround(dark) else null
+    val backed = LocalWallpaperGlass.current != null && LocalSkinTone.current == null && face.scene == null
+    val statGround = ground ?: if (backed && statInk.alpha == 1f) glassTextGround(dark) else null
     val statColor = remember(statInk, ink, statGround) {
         if (statGround == null || statInk == ink) statInk else readableCardText(statInk, statGround, toward = toward)
     }

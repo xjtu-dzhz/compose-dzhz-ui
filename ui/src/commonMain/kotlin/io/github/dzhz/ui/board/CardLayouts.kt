@@ -62,12 +62,15 @@ import io.github.dzhz.ui.theme.Editorial
 /**
  * 整张壁纸的遮罩照顾不到恰好压在字下的小块亮斑或暗斑。只在正文背后给已合成的玻璃、
  * 着色和水印逐通道限亮（浅色字）或提亮（深色字），卡片其余位置不改，也不用逐帧读回壁纸。
- * 四周逐圈减弱，看不出是垫了一块。[atLeast] 是至少要有的对比度。
+ * 四周逐圈减弱，看不出是垫了一块。
+ *
+ * @param atLeast 至少要有的对比度
+ * @param lineHeight 一行多高：上下只在首行顶上、末行底下的空白里减弱，多行时不能按整段的高度算
  */
 @Composable
-private fun Modifier.cardTextBacking(ink: Color, atLeast: Float = 4.5f): Modifier {
+private fun Modifier.cardTextBacking(ink: Color, atLeast: Float = 4.5f, lineHeight: TextUnit = 15.sp): Modifier {
     if (LocalWallpaperGlass.current == null || LocalSkinTone.current != null || ink.alpha == 0f) return this
-    return then(remember(ink, atLeast) {
+    return then(remember(ink, atLeast, lineHeight) {
         fun ratio(gray: Int): Float {
             val backing = Color(gray, gray, gray)
             return contrast(ink.compositeOver(backing), backing)
@@ -95,12 +98,14 @@ private fun Modifier.cardTextBacking(ink: Color, atLeast: Float = 4.5f): Modifie
         val limit = Color(gray, gray, gray)
         // 限亮时越往外越接近白，提亮时越接近黑，到最外一圈就什么都不改。限亮和提亮叠着画只取最强的那一圈，不会越叠越重
         val fade = if (mode == BlendMode.SrcOver) listOf(limit)
-            else List(BACKING_RINGS) { lerp(limit, if (mode == BlendMode.Darken) Color.White else Color.Black, it / BACKING_RINGS.toFloat()) }
+            else (if (lineHeight.value > 20f) 6 else 3).let { rings ->
+                List(rings) { lerp(limit, if (mode == BlendMode.Darken) Color.White else Color.Black, it / rings.toFloat()) }
+            }
         Modifier.drawBehind {
-            // 上下只在行高的空白里减弱，不出这一行：再往外会盖到已经画好的上一行字
-            val blank = minOf(size.height * 0.16f, 5.dp.toPx())
+            // 不出自己这一段：再往外会盖到已经画好的上一行字。只有一圈时没有减弱，垫满整段
+            val blank = if (fade.size == 1) 0f else lineHeight.toPx() * 0.16f
             for (i in fade.indices.reversed()) {
-                val side = (1 + i).dp.toPx()
+                val side = (if (fade.size == 1) 3f else 1f + i * 5f / (fade.size - 1)).dp.toPx()
                 val inset = blank * (1f - i / fade.size.toFloat())
                 drawRoundRect(fade[i], Offset(-side, inset), Size(size.width + 2 * side, size.height - 2 * inset),
                     CornerRadius(4.dp.toPx()), blendMode = mode)
@@ -108,8 +113,6 @@ private fun Modifier.cardTextBacking(ink: Color, atLeast: Float = 4.5f): Modifie
         }
     })
 }
-
-private const val BACKING_RINGS = 6
 
 /** 各形态排版共用的输入：状态文案、明细、配色（由 [BoardCard] 按当前卡面算好）。 */
 internal class TileFaceInput(
@@ -127,8 +130,8 @@ internal class TileFaceInput(
     /** 字要不要给角上的双层图标让开。主题自己画的图标和画面不用。 */
     val makesRoomForMark: Boolean = false,
 ) {
-    /** 大号的彩色数字不必像小字那样垫足：又大又粗，3:1 就认得清，垫得越少越看不出来。 */
-    val statContrast: Float get() = if (figure && statColor != ink && statColor.alpha == 1f) 3f else 4.5f
+    /** 大号的彩色数字不必像小字那样垫足：又大又粗，3:1 就认得清，垫得越少越看不出来。[size] 是缩小以后实际的字号。 */
+    fun statContrast(size: TextUnit): Float = if (figure && size.value >= 19f && statColor != ink && statColor.alpha == 1f) 3f else 4.5f
 }
 
 // 宽卡数字先按常规字号试排，不够宽时才用小号。只复用样式，宽度仍按当前字体和屏幕测量。
@@ -232,7 +235,7 @@ private fun TileFaceInput.WideFace(face: CardFace) {
                     statText,
                     style = fit ?: DzhzTheme.type.small.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
                     color = statColor,
-                    modifier = Modifier.cardTextBacking(statColor, if (useFigure) statContrast else 4.5f),
+                    modifier = Modifier.cardTextBacking(statColor, fit?.let { statContrast(it.fontSize) } ?: 4.5f, fit?.lineHeight ?: 16.sp),
                     maxLines = if (useFigure) 1 else sentenceLines,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -274,7 +277,7 @@ private fun TileFaceInput.TallFace(face: CardFace) {
                             DzhzTheme.type.small.copy(fontSize = 12.sp, lineHeight = 16.sp)
                         },
                         color = statColor,
-                        modifier = Modifier.cardTextBacking(statColor, statContrast),
+                        modifier = Modifier.cardTextBacking(statColor, statContrast(19.sp), if (figure) 24.sp else 16.sp),
                         maxLines = if (figure) 1 else 3,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -311,7 +314,7 @@ private fun TileFaceInput.LargeFace(face: CardFace) {
                                 DzhzTheme.type.small.copy(fontSize = 13.sp, lineHeight = 17.sp)
                             },
                             color = statColor,
-                            modifier = Modifier.cardTextBacking(statColor, statContrast),
+                            modifier = Modifier.cardTextBacking(statColor, statContrast(26.sp), if (figure) 31.sp else 17.sp),
                             // 一共三行，再多就压到角上的图标
                             maxLines = if (figure || lines.isNotEmpty()) 1 else if (makesRoomForMark && !face.statDetail.isNullOrBlank()) 2 else 3,
                             overflow = TextOverflow.Ellipsis,
@@ -638,12 +641,12 @@ private fun TileFaceInput.TileHero(
     Column(modifier) {
         if (stat != null) {
             Veiled(statVeil, statColor) {
-                if (figure) FittingFigure(stat, figureSize, statColor, statContrast) else Text(
+                if (figure) FittingFigure(stat, figureSize, statColor, ::statContrast) else Text(
                     stat,
                     style = DzhzTheme.type.small.copy(fontSize = bodySize.sp, lineHeight = (bodySize * 1.35f).sp),
                     fontWeight = FontWeight.Medium,
                     color = statColor,
-                    modifier = Modifier.cardTextBacking(statColor, statContrast),
+                    modifier = Modifier.cardTextBacking(statColor, lineHeight = (bodySize * 1.35f).sp),
                     maxLines = if (face.isTitled) 1 else bodyLines,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -658,7 +661,7 @@ private fun TileFaceInput.TileHero(
 
 /** 大号数字：一行放不下时逐档缩小，数字被截断就看错了。行高不变，下面的说明不挪。 */
 @Composable
-private fun FittingFigure(text: String, size: Int, color: Color, contrast: Float) = BoxWithConstraints {
+private fun FittingFigure(text: String, size: Int, color: Color, contrast: (TextUnit) -> Float) = BoxWithConstraints {
     val measurer = rememberTextMeasurer()
     val style = Editorial.figure.copy(lineHeight = (size * 1.2f).sp)
     val limit = constraints.maxWidth
@@ -666,7 +669,7 @@ private fun FittingFigure(text: String, size: Int, color: Color, contrast: Float
         val steps = FigureSteps.map { style.copy(fontSize = (size * it).sp) }
         steps.firstOrNull { measurer.measure(text, it, maxLines = 1, softWrap = false).size.width <= limit } ?: steps.last()
     }
-    Text(text, style = fitted, color = color, modifier = Modifier.cardTextBacking(color, contrast), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, style = fitted, color = color, modifier = Modifier.cardTextBacking(color, contrast(fitted.fontSize), fitted.lineHeight), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 private val FigureSteps = listOf(1f, 0.9f, 0.8f, 0.7f, 0.6f)

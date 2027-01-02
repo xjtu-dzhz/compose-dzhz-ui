@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.glass.LocalWallpaperGlass
+import io.github.dzhz.ui.theme.DzhzColors
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.theme.contrast
 import kotlin.math.abs
@@ -166,6 +167,22 @@ class BoardGlassTest {
                     val behind = Color(it.getColor(165, 113)).luminance()
                     val outside = Color(it.getColor(240, 113)).luminance()
                     assertTrue(abs(behind - outside) < 0.08f, "dark=$dark $tone 折射=$refraction 字后 $behind 旁边 $outside")
+                }
+            }
+        }
+    }
+
+    /** 彩色大号数字正好压在反差最大的壁纸上，也至少有 3:1。 */
+    @Test fun coloredFiguresStayReadableOnTheWorstWallpaper() {
+        for (dark in listOf(false, true)) for (refraction in listOf(false, true)) {
+            scene(refraction, dark, stat = "H   H", tone = CardTone.ALERT, background = { drawRect(if (dark) Color.White else Color(0xFF001222)) }) { frame ->
+                val figure = readableCardText(
+                    if (dark) Color(0xFFFFB4AB) else DzhzColors.Light.danger, glassTextGround(dark), toward = if (dark) Color.White else Color.Black,
+                )
+                repeat(40) { frame().close() }
+                frame().use {
+                    val behind = Color(it.getColor(165, 113))
+                    assertTrue(contrast(figure, behind) >= 2.95f, "dark=$dark 折射=$refraction 数字 $figure 底色 $behind")
                 }
             }
         }
