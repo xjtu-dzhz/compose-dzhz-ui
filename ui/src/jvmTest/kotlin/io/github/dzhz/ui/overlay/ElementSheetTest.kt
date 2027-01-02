@@ -119,6 +119,34 @@ class ElementSheetTest {
         assertEquals(rest.y, assertNotNull(find("内容")).y, 1f)
     }
 
+    /** 元素直接放在玻璃或图片上：收起时面板的底逐渐退去，不在最后几帧突然撤走。 */
+    @Test fun theBackgroundFadesBackIntoATransparentElement() = InputScene.run(InputProfile.Touch, {
+        OverlayHost {
+            // 页面全黑、面板全白，元素什么都不画：一点有多亮，面板的底就还剩几成
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.offset(20.dp, 600.dp).morphSource(anchor, containerColor = Color.Transparent).size(360.dp, 48.dp))
+            }
+            ElementSheet(show, { show = false }, { closed++ }, anchor, backgroundColor = Color.White) {
+                Box(Modifier.fillMaxWidth().height(260.dp))
+            }
+        }
+    }) {
+        advance(200)
+        show = true
+        advance(1200)
+        assertEquals(0f, anchor.presence, "应走元素变形路径")
+        // 元素中间的一点，整个收起过程都在面板里
+        fun white() = (framePixels()[(400 * 624 + 200) * 4].toInt() and 0xFF) / 255f
+        val seen = mutableListOf(white())
+        assertEquals(1f, seen.first(), 0.01f)
+        show = false
+        repeat(60) { seen += white() }
+        assertEquals(0f, seen.last(), 0.01f)
+        assertEquals(1, closed)
+        val drop = seen.zipWithNext { a, b -> a - b }.max()
+        assertTrue(drop < 0.36f, "一帧退掉了 $drop：$seen")
+    }
+
     /** 没有来处：滑上来，关掉也要告诉调用方。 */
     @Test fun withoutAnElementItIsAPlainSheet() = scene(from = null) {
         show = true

@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -111,7 +112,11 @@ class MorphAppearance internal constructor(
     var smoothCorners by mutableStateOf(false)
         internal set
 
-    /** 元素所在那块底的颜色（例如列表行所在卡片的颜色）；[Color.Unspecified] 时接手方的面板直接用自己的底色。 */
+    /**
+     * 元素所在那块底的颜色（例如列表行所在卡片的颜色），接手方的面板从它过渡到自己的底色。
+     * 元素自己没有底、背后是玻璃、图片或半透明的底时给 [Color.Transparent]，面板的底随尺寸淡入淡出；
+     * [Color.Unspecified] 时面板直接用自己的底色。见 [panelColor]。
+     */
     var containerColor by mutableStateOf(Color.Unspecified)
         internal set
 
@@ -141,6 +146,19 @@ class MorphAppearance internal constructor(
 
     /** 元素（按压缩放之内）的坐标：录下来的那一层、共享字的位置都在它的坐标里。 */
     internal var root: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
+}
+
+/**
+ * 从元素长出来的面板，底色此刻是什么：从元素所在那块底的颜色 [container] 过渡到面板自己的 [target]。
+ *
+ * @param cover 实底铺上几成：很快铺满，中途不透出后面的页面
+ * @param blend 颜色走了几成。[container] 是透明时没有颜色可接，面板的底按它淡入淡出，
+ *   不然收起的最后几帧里整块底色突然撤走，会闪一下
+ */
+internal fun panelColor(container: Color, target: Color, cover: Float, blend: Float): Color = when {
+    container == Color.Unspecified -> target.copy(alpha = target.alpha * cover)
+    container.alpha == 0f -> target.copy(alpha = target.alpha * blend)
+    else -> lerp(container, target, blend).let { it.copy(alpha = it.alpha * cover) }
 }
 
 /**

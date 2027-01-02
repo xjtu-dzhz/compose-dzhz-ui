@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -179,11 +178,12 @@ internal fun ElementDialogLayer(
                 .drawBehind {
                     // 面板：从元素的轮廓、元素那块底的颜色长成对话框的圆角与底色
                     val g = geometry() ?: return@drawBehind
-                    val panelAlpha = smooth(g.size / PanelFadeIn)
-                    if (panelAlpha <= 0f) return@drawBehind
-                    val from = appearance?.containerColor?.takeIf { it != Color.Unspecified } ?: backgroundColor
-                    val color = lerp(from, backgroundColor, smooth(g.size / ColorBlend))
-                    drawPath(morphCornerPath(g.rect, g.top, g.bottom, g.smooth), color.copy(alpha = color.alpha * panelAlpha))
+                    val color = panelColor(
+                        appearance?.containerColor ?: Color.Unspecified, backgroundColor,
+                        cover = smooth(g.size / PanelFadeIn), blend = smooth(g.size / ColorBlend),
+                    )
+                    if (color.alpha <= 0f) return@drawBehind
+                    drawPath(morphCornerPath(g.rect, g.top, g.bottom, g.smooth), color)
                 },
         ) {
             Box(Modifier.dialogRoom(), contentAlignment = RoundDialogDefaults.Position) {
@@ -424,7 +424,7 @@ private val CloseSpring = responseSpring(damping = 1f, response = 0.3f)
 /** 跟手返回确认时交给收起的进度速度上限（每秒）。 */
 private const val MaxBackProgressVelocity = 3f
 
-/** 面板在元素外观底下淡入完的尺寸进度：远早于元素外观开始变淡，中途不透底。 */
+/** 面板在元素外观底下淡入完的尺寸进度：远早于元素外观开始变淡，中途不透底。元素背后是透明的不按它，见 [panelColor]。 */
 private const val PanelFadeIn = 0.05f
 
 /** 面板底色从元素那块底的颜色换成对话框底色用掉的尺寸进度。 */
