@@ -280,7 +280,7 @@ private fun TileFaceInput.TallFace(face: CardFace) {
 @Composable
 private fun TileFaceInput.LargeFace(face: CardFace) {
     if (stat == null && lines.isEmpty()) {
-        CardCentered(face, iconColor, ink, muted)
+        CardCentered(face, iconColor, ink, muted, subtitleLines = if (makesRoomForMark) 2 else 3)
     } else {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(LARGE_PADDING)) {
@@ -297,13 +297,14 @@ private fun TileFaceInput.LargeFace(face: CardFace) {
                             },
                             color = statColor,
                             modifier = Modifier.cardTextBacking(statColor),
-                            maxLines = if (figure || lines.isNotEmpty()) 1 else 3,
+                            // 一共三行，再多就压到角上的图标
+                            maxLines = if (figure || lines.isNotEmpty()) 1 else if (makesRoomForMark && !face.statDetail.isNullOrBlank()) 2 else 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (!face.statDetail.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
-                        CardDetail(face, face.statDetail, 10.5.sp, 14.sp, muted, maxLines = if (figure || lines.isNotEmpty()) 1 else 2)
+                        CardDetail(face, face.statDetail, 10.5.sp, 14.sp, muted, maxLines = if (figure || lines.isNotEmpty() || makesRoomForMark) 1 else 2)
                     }
                 }
                 if (lines.isNotEmpty()) {
@@ -583,7 +584,7 @@ private fun TileFaceInput.TileHeader(face: CardFace, markOnTop: Boolean) {
         if (!markOnTop || !makesRoomForMark) Modifier else Modifier.layout { measurable, constraints ->
             // 按卡片的宽算，不会比图标实际占的少
             val card = constraints.maxWidth.toDp() + LARGE_PADDING * 2
-            val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth - (topMarkSize(card, card) - 8.dp).roundToPx()))
+            val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = (constraints.maxWidth - (topMarkSize(card, card) - 8.dp).roundToPx()).coerceAtLeast(0)))
             layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
         },
         verticalAlignment = Alignment.CenterVertically,
@@ -757,6 +758,7 @@ private fun CardCentered(
     iconColor: Color,
     ink: Color,
     muted: Color,
+    subtitleLines: Int = 3,
 ) {
     Column(
         Modifier.fillMaxSize().padding(14.dp),
@@ -779,7 +781,7 @@ private fun CardCentered(
                 fontSize = 11.5.sp,
                 lineHeight = 15.sp,
                 color = muted,
-                maxLines = 3,
+                maxLines = subtitleLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }

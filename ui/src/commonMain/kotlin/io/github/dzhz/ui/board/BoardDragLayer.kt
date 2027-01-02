@@ -220,7 +220,11 @@ private suspend fun AwaitPointerEventScope.dragAfterPickup(
             if (beforeTimeout) continue
             if (change.positionChangedIgnoreConsumed()) waitingForMove = false
         }
-        if (!change.pressed) return true
+        if (!change.pressed) {
+            // 拿起过就不再是点击：不消费的话，卡片里能点的那一行会当成点了一下
+            change.consume()
+            return true
+        }
         move(change.position)
         change.consume()
     }

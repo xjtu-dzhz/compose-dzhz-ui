@@ -13,9 +13,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -27,6 +30,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -35,6 +40,8 @@ import io.github.dzhz.ui.controls.StackedIcon
 import io.github.dzhz.ui.overlay.SmoothRoundedShape
 import io.github.dzhz.ui.skin.LocalAppSkin
 import io.github.dzhz.ui.theme.contrast
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** 卡片着色的浓淡。 */
 internal data class CardTintSpec(
@@ -114,7 +121,9 @@ internal enum class CardMark {
 
 /** [CardMark.Corner] 的边长：短边的一半多一点，横卡矮，给得更足。[CardTintOverlay] 和给它让位的排版都用这个数。 */
 internal fun cardMarkSize(width: Dp, height: Dp): Dp =
-    (minOf(width, height) * if (width > height * 1.5f) 0.62f else 0.52f).coerceIn(28.dp, 72.dp)
+    (minOf(width, height) * if (width > height * 1.5f) 0.62f else 0.52f).coerceIn(28.dp, MaxMarkSize)
+
+private val MaxMarkSize = 72.dp
 
 /** [CardMark.Top] 的边长：跟着卡片长，仍只占抬头那一行的高度。 */
 internal fun topMarkSize(width: Dp, height: Dp): Dp = (minOf(width, height) * 0.24f).coerceIn(34.dp, 56.dp)
@@ -132,6 +141,7 @@ private const val BackShiftY = 0.19f
  * 卡片基底之上、文字之下的一层：淡同色渐变，角上一枚双层图标。前面那层完整，后面的影子错开角度、探出卡片边被裁掉一点。
  *
  * [art] 是 [icon] 对应的 [SoftIcon]，给了才有实心的前一层；没有时两层都用 [icon]。
+ * [maxMark] 是图标最大的边长：高度随内容变的卡片限住它，旁边的字才好留出固定的宽度。图标始终在右边，不随文字方向翻转。
  */
 @Composable
 fun CardTintOverlay(
@@ -143,7 +153,8 @@ fun CardTintOverlay(
     useSquircle: Boolean = false,
     modifier: Modifier = Modifier,
     art: SoftIcon? = null,
-) = CardTintLayer(icon, color, dark, glass, cornerRadius, useSquircle, modifier, art, CardMark.Corner)
+    maxMark: Dp = MaxMarkSize,
+) = CardTintLayer(icon, color, dark, glass, cornerRadius, useSquircle, modifier, art, CardMark.Corner, maxMark)
 
 /** 单趟 `drawBehind`，不用 BoxWithConstraints：经典分类卡在 `IntrinsicSize.Min` 的 Row 里，子组合会崩。 */
 @Composable
@@ -157,11 +168,12 @@ internal fun CardTintLayer(
     modifier: Modifier,
     art: SoftIcon?,
     mark: CardMark,
+    maxMark: Dp = MaxMarkSize,
 ) {
     val spec = remember(color, dark, glass) { cardTintSpec(color, dark, glass) }
     val painter = rememberVectorPainter(icon)
-    val stacked = remember(art) { art?.let(::StackedIcon) }
     val line = remember(color, dark) { if (dark) lerp(color, Color.Black, 0.7f) else lerp(color, Color.White, 0.86f) }
+    val images = remember(art, color, line) { art?.let { MarkImages(it.stacked, color, line) } }
     // 明细晚到、拖动改尺寸时图标滑到新位置，不是跳过去
     val top = animateFloatAsState(if (mark == CardMark.Top) 1f else 0f, tween(MarkMoveMillis))
     val quiet = animateFloatAsState(if (mark == CardMark.Quiet) 1f else 0f, tween(MarkMoveMillis))
@@ -183,7 +195,7 @@ internal fun CardTintLayer(
                 drawTint(spec, color)
                 val up = top.value
                 // 字号放大后名称往下长，图标按比例收小让开
-                val corner = cardMarkSize(size.width.toDp(), size.height.toDp()).toPx() / fontScale.coerceAtLeast(1f)
+                val corner = cardMarkSize(size.width.toDp(), size.height.toDp()).coerceAtMost(maxMark).toPx() / fontScale.coerceAtLeast(1f)
                 val side = lerp(corner, topMarkSize(size.width.toDp(), size.height.toDp()).toPx(), up)
                 val edge = MarkEdge.toPx()
                 val turn = 1f - 2f * up
@@ -194,10 +206,10 @@ internal fun CardTintLayer(
                         translate(side * BackShiftX, side * BackShiftY * turn)
                         rotate(BackTilt * turn, pivot)
                     }) {
-                        if (strong > 0f) drawShadow(stacked, painter, side, color, (if (dark) 0.34f else 0.26f) * strong)
+                        if (strong > 0f) drawMark(images?.shadow(this, side), painter, side, color, (if (dark) 0.34f else 0.26f) * strong)
                     }
                     rotate(FrontTilt * turn, pivot) {
-                        if (strong > 0f) drawFront(stacked, painter, side, color, line, strong)
+                        if (strong > 0f) drawMark(images?.front(this, side), painter, side, color, strong)
                         if (strong < 1f) drawPainter(painter, side, color, QuietMarkAlpha * (1f - strong))
                     }
                 }
@@ -207,13 +219,41 @@ internal fun CardTintLayer(
 
 private const val MarkMoveMillis = 240
 
-private fun DrawScope.drawShadow(stacked: StackedIcon?, painter: VectorPainter, side: Float, color: Color, alpha: Float) =
-    if (stacked == null) drawPainter(painter, side, color, alpha)
-    else scale(side / 24f, side / 24f, Offset.Zero) { with(stacked) { drawShadow(color.copy(alpha = alpha)) } }
+/**
+ * 双层图标的两张小图，画好以后每帧只贴图：整页内容每帧要被各处玻璃的取样重放好几遍，现画圆头线很贵（见 `rememberMark`）。
+ * 边长按 [STEP] 取整，拖动改尺寸时隔几帧才重画一次。
+ */
+private class MarkImages(private val icon: StackedIcon, private val color: Color, private val line: Color) {
+    private var px = 0
+    private var front: ImageBitmap? = null
+    private var shadow: ImageBitmap? = null
 
-private fun DrawScope.drawFront(stacked: StackedIcon?, painter: VectorPainter, side: Float, color: Color, line: Color, alpha: Float) =
-    if (stacked == null) drawPainter(painter, side, color, alpha)
-    else scale(side / 24f, side / 24f, Offset.Zero) { with(stacked) { drawFront(color.copy(alpha = alpha), line.copy(alpha = alpha)) } }
+    fun front(scope: DrawScope, side: Float): ImageBitmap { fit(side); return front ?: render(scope, line).also { front = it } }
+    fun shadow(scope: DrawScope, side: Float): ImageBitmap { fit(side); return shadow ?: render(scope, color).also { shadow = it } }
+
+    private fun fit(side: Float) {
+        val need = (ceil(side / STEP).toInt() * STEP).coerceAtLeast(STEP)
+        if (need == px) return
+        px = need
+        front = null
+        shadow = null
+    }
+
+    private fun render(scope: DrawScope, line: Color): ImageBitmap {
+        val image = ImageBitmap(px, px)
+        CanvasDrawScope().draw(scope, scope.layoutDirection, Canvas(image), Size(px.toFloat(), px.toFloat())) {
+            scale(px / 24f, px / 24f, Offset.Zero) { with(icon) { drawStacked(color, line) } }
+        }
+        return image
+    }
+
+    private companion object { const val STEP = 16 }
+}
+
+/** 有 [image] 就贴图，没有时（没给 [SoftIcon]）画 [painter]。 */
+private fun DrawScope.drawMark(image: ImageBitmap?, painter: VectorPainter, side: Float, color: Color, alpha: Float) =
+    if (image == null) drawPainter(painter, side, color, alpha)
+    else drawImage(image, dstSize = IntSize(side.roundToInt(), side.roundToInt()), alpha = alpha)
 
 private fun DrawScope.drawPainter(painter: VectorPainter, side: Float, color: Color, alpha: Float) =
     with(painter) { draw(size = Size(side, side), alpha = alpha, colorFilter = ColorFilter.tint(color)) }

@@ -15,36 +15,16 @@ import androidx.compose.ui.graphics.vector.toPath
 import androidx.compose.ui.unit.LayoutDirection
 
 /**
- * 卡片角上的双层图标：前面是选中样子的实心图标，身子里的线用 `line` 的颜色画；后面垫一片同形状的剪影。
+ * 选中样子的实心图标，身子里的线另用一种颜色画，卡片角上的双层图标用它。
  *
- * 不像 [FillIcon] 那样把线镂空：镂空要单独开一层，整页卡片滚动时每张每帧都多一层。
+ * 不像 [FillIcon] 那样把线镂空：镂空要单独开一层。两种颜色给成一样的，就是这枚图标的剪影。
  */
 internal class StackedIcon(icon: SoftIcon) {
     private val autoMirror = icon.autoMirror
-    private val pieces: List<Piece>
+    private val pieces = icon.parts.mapIndexed { i, part -> Piece(part, behind = if (part.gap) bodies(icon.parts.take(i)) else null) }
 
-    /** 所有身子合成一片，半透明时叠着的地方不会变深。只有线的图标没有身子。 */
-    private val silhouette: Path?
-
-    init {
-        var bodies: Path? = null
-        pieces = icon.parts.map { part ->
-            val piece = Piece(part, behind = bodies)
-            bodies = listOfNotNull(bodies, piece.fill).reduceOrNull { all, next -> Path.combine(PathOperation.Union, all, next) }
-            piece
-        }
-        silhouette = bodies
-    }
-
-    /** 在 24 见方的坐标里画剪影。 */
-    fun DrawScope.drawShadow(color: Color) = mirrored {
-        if (silhouette == null) {
-            for (piece in pieces) piece.line?.let { drawPath(it, color, style = Pen) }
-        } else withTransform({ scale(SilhouetteScale, SilhouetteScale, Center) }) { drawPath(silhouette, color) }
-    }
-
-    /** 在 24 见方的坐标里画前面那一层。 */
-    fun DrawScope.drawFront(color: Color, line: Color) = mirrored {
+    /** 在 24 见方的坐标里画。 */
+    fun DrawScope.drawStacked(color: Color, line: Color) = mirrored {
         for (piece in pieces) {
             if (piece.window == null) drawPiece(piece, color, line) else clipPath(piece.window) { drawPiece(piece, color, line) }
         }
@@ -83,11 +63,11 @@ internal class StackedIcon(icon: SoftIcon) {
     private companion object {
         fun List<PathNode>.pathOrNull() = if (isEmpty()) null else toPath()
 
+        fun bodies(parts: List<IconPart>): Path? = parts.mapNotNull { it.fillNodes.pathOrNull() }
+            .reduceOrNull { all, next -> Path.combine(PathOperation.Union, all, next) }
+
         val Center = Offset(12f, 12f)
         val Pen = Stroke(LineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val GapPen = Stroke(LineWidth + 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-        /** 剪影只填身子不描边，放大一点补上描边占的那一圈。 */
-        const val SilhouetteScale = 1.1f
     }
 }

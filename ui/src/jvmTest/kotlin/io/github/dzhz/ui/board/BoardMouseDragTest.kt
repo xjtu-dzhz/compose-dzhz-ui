@@ -109,6 +109,28 @@ class BoardMouseDragTest {
         assertEquals(listOf("g2", "g"), board.layout.groups.map { it.id })
     }
 
+    /** 在能点的明细上按住很久再松开：拿起过就不是点击，不打开那一条。 */
+    @Test fun holdingALinkedLineDoesNotOpenIt() {
+        val opened = mutableListOf<String>()
+        val line = CardLine("明细", link = "link", detail = "1")
+        val face = CardFace("c", SoftIcons.Card.duo, "卡", colors = CardColors.of(Color.Blue), onClick = {}, lines = listOf(line), onLink = { opened += it })
+        InputScene.run(InputProfile.Pointer, {
+            DzhzTheme(dark = false, inputProfile = InputProfile.Pointer) {
+                BoardScaffold(rememberBoard(BoardLayout(listOf(BoardGroup("g", tiles = listOf(BoardTile("t", "c", 0f, 0f, 2f, 2f))))), {}), mapOf("c" to face), BoardLook())
+            }
+        }) {
+            advance(1000)
+            val at = checkNotNull(findNode("明细")).boundsInRoot.center
+            mouseDown(at)
+            advance(900)
+            mouseUp(at)
+            advance(800)
+            assertEquals(emptyList(), opened)
+            click(at)
+            assertEquals(listOf("link"), opened)
+        }
+    }
+
     private fun InputScene.center(board: BoardState, id: String): Offset {
         board.session.refreshBoardFromCoordinates()
         return checkNotNull(board.session.rootCoords).localBoundingBoxOf(checkNotNull(board.session.tileCoords[id]), clipBounds = false).center
