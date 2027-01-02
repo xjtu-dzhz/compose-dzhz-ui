@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 
 root = Path(__file__).resolve().parents[1]
@@ -28,9 +29,21 @@ for name, commit, modules in projects:
         subprocess.run(["git", "checkout", "-q", "--detach", commit], cwd=checkout, check=True)
         project = checkout / "harmony"
         wrapper = project / ("gradlew.bat" if os.name == "nt" else "gradlew")
-        subprocess.run([
+        cmd = [
             str(wrapper), "--no-daemon", "--console=plain", "--max-workers=2",
+            "-Dorg.gradle.internal.http.socketTimeout=180000",
+            "-Dorg.gradle.internal.http.connectionTimeout=120000",
             f"-Pkotlin.native.home={konan.as_posix()}", f"-Dmaven.repo.local={repo.as_posix()}",
             *(f":{module}:publishToMavenLocal" for module in modules),
-        ], cwd=project, check=True)
+        ]
+        # 跨海访问 maven.eazytec-cloud.com 偶发单次超时，复用同一 checkout 与缓存有限重试。
+        for attempt in range(1, 5):
+            result = subprocess.run(cmd, cwd=project)
+            if result.returncode == 0:
+                break
+            if attempt == 4:
+                raise subprocess.CalledProcessError(result.returncode, cmd)
+            wait = 5 * attempt
+            print(f"{name} 第 {attempt}/4 次构建失败（退出码 {result.returncode}），{wait}s 后重试...", flush=True)
+            time.sleep(wait)
 print(repo)

@@ -21,7 +21,9 @@ source demo-ohos/tools/konan.sh
 if [[ -z ${ORG_GRADLE_PROJECT_teamRepository:-} && ! -d demo-ohos/build/team-maven ]]; then
     python3 demo-ohos/tools/team-libs.py
 fi
-args=(-p demo-ohos --console=plain "-Pkotlin.native.home=$CPF_KOTLIN_NATIVE_HOME")
+args=(-p demo-ohos --console=plain "-Pkotlin.native.home=$CPF_KOTLIN_NATIVE_HOME"
+    -Dorg.gradle.internal.http.socketTimeout=180000
+    -Dorg.gradle.internal.http.connectionTimeout=120000)
 if [[ ${CI:-} == true ]]; then args+=(--no-daemon); fi
 args+=("${extra[@]}")
 # 编译和链接分两个进程，编译占的内存先还回去，链接才够用
