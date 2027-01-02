@@ -83,6 +83,9 @@ internal fun cardGround(base: Color, tint: Color, dark: Boolean): Color {
 fun cardTextColor(color: Color, base: Color, tint: Color, dark: Boolean): Color =
     readableCardText(color, cardGround(base, tint, dark), toward = if (dark) Color.White else Color.Black)
 
+/** 玻璃卡片上带颜色的大字按这个底色核对：浅色玻璃多半比它亮，深色玻璃多半比它暗，字背后就不用再垫一块。 */
+internal fun glassTextGround(dark: Boolean): Color = if (dark) Color(0xFF606060) else Color(0xFFC0C0C0)
+
 /** 明细、徽章、标签用字色自身铺底。每次调整字色时一起更新底色，确保两处都能读清；深色底上 [toward] 给白。 */
 internal fun readableCardText(color: Color, ground: Color, fillAlpha: Float = 0f, toward: Color = Color.Black): Color {
     fun passes(candidate: Color, base: Color): Boolean {
