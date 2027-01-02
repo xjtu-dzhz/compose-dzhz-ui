@@ -174,7 +174,7 @@ private fun FolderCard() {
     )
     var path by remember(photos) { mutableStateOf(emptyList<String>()) }
     SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(18.dp)) {
-        AppDrillContent(path, depthOf = { it.size }, Modifier.fillMaxWidth()) { here ->
+        AppDrillContent(path, depthOf = { it.size }, Modifier.fillMaxWidth(), onBack = if (path.isEmpty()) null else { { path = path.dropLast(1) } }) { here ->
             // 上一层要被盖住，每层自己有底
             Column(Modifier.fillMaxWidth().background(LayerColors.card)) {
                 LabelRow(here.lastOrNull() ?: tr("全部文件", "All files")) {
