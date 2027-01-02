@@ -580,7 +580,7 @@ fun DockSheet(
                         }
                     }
                     .nestedScroll(scroll),
-            ) { CompositionLocalProvider(LocalContainerTopInset provides if (bar) 0.dp else HANDLE) { content(bar) } }
+            ) { CompositionLocalProvider(LocalContainerTopInset provides if (bar) 0.dp else CONTENT_TOP) { content(bar) } }
             if (!bar) Box(
                 // 横条：整条顶边都能抓，往下拖收起、往上拖铺满，点一下在大半屏和铺满之间换
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().height(HANDLE)
@@ -632,3 +632,6 @@ private const val NEAR = 0.0004f
 private val Growing = spring(dampingRatio = 1f, stiffness = 260f, visibilityThreshold = NEAR)
 
 private val HANDLE = 24.dp
+
+/** 内容从这里开始：比横条那一截再低一点，顶栏的按钮不贴着横条，往下拖时也不会碰到。 */
+private val CONTENT_TOP = 32.dp

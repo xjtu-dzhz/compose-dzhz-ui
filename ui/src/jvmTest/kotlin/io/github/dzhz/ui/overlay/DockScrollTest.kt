@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.glass.LocalContainerTopInset
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import kotlin.test.Test
@@ -33,6 +34,16 @@ class DockScrollTest {
     }) {
         advance(1200)
         test()
+    }
+
+    @Test fun contentStartsBelowTheHandleWithSomeRoom() {
+        var top = 0.dp
+        InputScene.run(InputProfile.Touch, {
+            DockSheet(state, true, {}, null, { 52f }, floor = DockDetent.Half) { bar -> if (!bar) top = LocalContainerTopInset.current }
+        }) {
+            advance(1200)
+            assertEquals(32.dp, top)
+        }
     }
 
     @Test fun listUsesItsRangeBeforeTheSheetAndReversalReturnsTheRemainder() = scene {
