@@ -43,6 +43,8 @@ ErrorState(message, onRetry = { retry() }, retrying = retrying, title = "照片�
 - 放在面板、卡片里时给 `compact = true`，图标小一号，留白收紧。
 - 整页都没有内容、又要能下拉刷新时，外面用 `FullPageState { … }`。它占满一屏并且能滚动；要让状态居中，给它 `Modifier.align(Alignment.Center)`。
 
+上面还有筛选条、占不满一屏时，给 `Modifier.heightIn(min = 320.dp)`，不会贴着上沿。
+
 ## 把错误认成「未开放」
 
 有些接口用报错表示还没开放。在外面提供 `LocalClosedNotice`，返回 `true` 的错误会自动改用 `ClosedState` 显示。

@@ -30,6 +30,8 @@ PillButton("Submit", { phase = ButtonPhase.Busy; send() }, primary = true, phase
 
 If you know how far along the work is, pass `progress` and the button fills from left to right.
 
+When several buttons share a row, set `Busy` only on the one that was tapped and pass `enabled = false` to the others.
+
 ## Hold to confirm
 
 Use this for actions that cannot be undone. The button fills while held and runs only when full. Say "Hold" in the label.

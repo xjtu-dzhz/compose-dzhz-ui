@@ -43,6 +43,8 @@ ErrorState(message, onRetry = { retry() }, retrying = retrying, title = "Photos 
 - In sheets and cards, pass `compact = true` for a smaller icon and tighter spacing.
 - When a whole page is empty but should still support pull to refresh, wrap the state in `FullPageState { … }`. It fills the screen and scrolls. Give the state `Modifier.align(Alignment.Center)` to center it.
 
+When filters sit above the state and it cannot fill the screen, pass `Modifier.heightIn(min = 320.dp)` so that it does not stick to the top.
+
 ## Treating an error as closed
 
 Some services report "not open yet" as an error. Provide `LocalClosedNotice`, and any message for which it returns `true` is shown as a `ClosedState`.

@@ -29,6 +29,8 @@ Row(Modifier.previewMenuAnchor(menu).appCombinedClickable(onLongClick = menu::op
 
 Items are written as in the [icon menu](/en/components/icon-menu), and the block is not `@Composable` here either. Every item closes this menu, so `check` is not a good fit.
 
+Do not add this menu to a list where a long press already starts selection or reordering.
+
 ## Background
 
 A list row usually has no background of its own, but it needs one once lifted. Set `containerColor` to the color of the card it sits in.

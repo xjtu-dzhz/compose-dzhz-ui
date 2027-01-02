@@ -23,7 +23,7 @@ A tappable component is a solid block with a soft light along its top edge. When
 
 ## Colour means state
 
-The accent colour is for the selected item and the main button of a screen. Use `SemanticColors` for success, warning and error, and grey for categories and counts. Do not set plain text in the accent colour; it looks like a link.
+The accent colour is for the selected item and the main button of a screen. Use `SemanticColors` for success, warning and error, and grey for categories and counts. Do not set plain text in the accent colour; it looks like a link. Key figures that need to stand out, such as a balance or a total, are the exception. Use it for at most two per screen.
 
 By default a coloured `Tag` shows a state, such as in progress or done. Leave the colour out for an ordinary category. Use `TagStyle.Tint` for a role, or for a few categories told apart by colour. When a role and a category share a row, give the role the tinted style and the category the dot, so the two do not look alike.
 
