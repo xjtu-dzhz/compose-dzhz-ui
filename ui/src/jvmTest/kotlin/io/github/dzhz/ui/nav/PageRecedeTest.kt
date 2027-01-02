@@ -25,7 +25,9 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import io.github.dzhz.ui.glass.PageScaffold
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -116,6 +118,158 @@ class PageRecedeTest {
         } finally {
             ExpandOrigins.cachePopBehindLayer = prev
             ExpandOrigins.clear()
+        }
+    }
+
+    @Test fun blurCrossfadeAlphaIsMonotonicAndBounded() {
+        assertEquals(0f, Recede.blurCrossfadeAlpha(0f))
+        assertEquals(0f, Recede.blurCrossfadeAlpha(0.04f))
+        assertEquals(1f, Recede.blurCrossfadeAlpha(0.92f))
+        assertEquals(1f, Recede.blurCrossfadeAlpha(1f))
+        var prev = -1f
+        var sawMid = false
+        for (step in 0..200) {
+            val behind = step / 200f
+            val a = Recede.blurCrossfadeAlpha(behind)
+            assertTrue(a in 0f..1f, "Out of bounds alpha=$a at behind=$behind")
+            assertTrue(a >= prev, "Non-monotonic alpha=$a < $prev at behind=$behind")
+            if (a > 0f && a < 1f) sawMid = true
+            prev = a
+        }
+        assertTrue(sawMid, "Expected intermediate crossfade alphas in (0, 1)")
+    }
+
+    @Test fun preblurBehindActivatesOnlyForRootNonTransparentTransitions() {
+        val prev = ExpandOrigins.preblurBehindEnabled
+        try {
+            ExpandOrigins.clear()
+            val origin = ExpandOrigins.Origin(armedBounds = Rect(16f, 200f, 216f, 400f), cornerPx = 24f)
+            val full = androidx.compose.ui.geometry.Size(1080f, 2400f)
+            val openTx = ExpandOrigins.ContentTransition(origin, 0.5f, full, popping = false, motion = CardMotion(Rect(0f, 0f, 1080f, 2400f)))
+            val popTx = ExpandOrigins.ContentTransition(origin, 0.8f, full, popping = true, motion = CardMotion(Rect(0f, 0f, 1080f, 2400f)))
+
+            // 开关关闭时永不启用
+            ExpandOrigins.preblurBehindEnabled = false
+            origin.fromRoot = true
+            assertEquals(false, ExpandOrigins.shouldPreblurBehind(origin, openTx, transparent = false, supported = true))
+
+            // 开关打开后：非根页、不支持平台、透明详情、ending 均不启用
+            ExpandOrigins.preblurBehindEnabled = true
+            origin.fromRoot = false
+            assertEquals(false, ExpandOrigins.shouldPreblurBehind(origin, openTx, transparent = false, supported = true))
+            origin.fromRoot = true
+            assertEquals(false, ExpandOrigins.shouldPreblurBehind(origin, openTx, transparent = false, supported = false))
+            assertEquals(false, ExpandOrigins.shouldPreblurBehind(origin, openTx, transparent = true, supported = true))
+            openTx.ending = true
+            assertEquals(false, ExpandOrigins.shouldPreblurBehind(origin, openTx, transparent = false, supported = true))
+            openTx.ending = false
+
+            // 根页打开、按住拖动、关闭均启用
+            assertTrue(ExpandOrigins.shouldPreblurBehind(origin, openTx, transparent = false, supported = true))
+            popTx.held = true
+            assertTrue(ExpandOrigins.shouldPreblurBehind(origin, popTx, transparent = false, supported = true))
+            popTx.held = false
+            assertTrue(ExpandOrigins.shouldPreblurBehind(origin, popTx, transparent = false, supported = true))
+
+            // 根页非圆钮非头图带快照卡片：关闭全程保持静态底页与替身至 ending
+            val route = object : PageRoute { override val id = "preblur-card" }
+            val snapOrigin = ExpandOrigins.Origin(
+                armedBounds = Rect(16f, 200f, 216f, 400f),
+                cornerPx = 24f,
+                snapshot = {},
+                round = false,
+            )
+            ExpandOrigins.updateViewportSize(full)
+            ExpandOrigins.arm(route.id, snapOrigin)
+            ExpandOrigins.onPush(route, aboveRoot = true)
+            val activeOpen = assertNotNull(ExpandOrigins.contentTransition.value)
+            assertTrue(ExpandOrigins.keepStaticUntilEnding(activeOpen))
+            assertEquals(1f, activeOpen.standIn)
+
+            // 模拟关闭飞到原位附近（away < 1f），替身仍保持 1f 不提前撤退
+            ExpandOrigins.report(snapOrigin, 0.2f, full, popping = true, running = true, held = false)
+            val activePop = assertNotNull(ExpandOrigins.contentTransition.value)
+            activePop.overlayReady = true
+            activePop.motion.advance(100_000_000L, Rect(16f, 200f, 216f, 400f), CardMotion.Mode.Pop, scale = 0f)
+            assertTrue(ExpandOrigins.keepStaticUntilEnding(activePop))
+            assertEquals(1f, activePop.standIn)
+
+            // 无快照或圆钮或开关关闭时不走 keepStaticUntilEnding
+            val roundOrigin = ExpandOrigins.Origin(armedBounds = Rect(16f, 200f, 116f, 300f), cornerPx = 50f, snapshot = {}, round = true)
+            val roundTx = ExpandOrigins.ContentTransition(roundOrigin, 0.5f, full, popping = true, motion = CardMotion(Rect(0f, 0f, 1080f, 2400f)))
+            assertEquals(false, ExpandOrigins.keepStaticUntilEnding(roundTx))
+            val noSnapOrigin = ExpandOrigins.Origin(armedBounds = Rect(16f, 200f, 216f, 400f), cornerPx = 24f, snapshot = null, round = false)
+            val noSnapTx = ExpandOrigins.ContentTransition(noSnapOrigin, 0.5f, full, popping = true, motion = CardMotion(Rect(0f, 0f, 1080f, 2400f)))
+            assertEquals(false, ExpandOrigins.keepStaticUntilEnding(noSnapTx))
+            ExpandOrigins.preblurBehindEnabled = false
+            assertEquals(false, ExpandOrigins.keepStaticUntilEnding(activePop))
+        } finally {
+            ExpandOrigins.preblurBehindEnabled = prev
+            ExpandOrigins.clear()
+        }
+    }
+
+    @Test fun preblurredBackdropBakesQuarterResAndCrossfadesWithoutRedrawingContent() {
+        var blurAlpha by mutableFloatStateOf(0f)
+        var draws = 0
+        var backdropRef: PreblurredBackdrop? = null
+        val scene = ImageComposeScene(400, 800, Density(1f)) {
+            val backdrop = rememberPreblurredBackdrop()
+            backdropRef = backdrop
+            Box(
+                Modifier.fillMaxSize().drawWithContent {
+                    val intSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    val baked = backdrop.ensureBaked(this, intSize, Color.Black, Recede.MAX_BLUR.toPx(), Recede.PREBLUR_DOWNSCALE) {
+                        draws++
+                        this@drawWithContent.drawContent()
+                    }
+                    assertTrue(baked)
+                    if (blurAlpha < 0.999f) backdrop.drawSharp(this)
+                    if (blurAlpha > 0.001f) backdrop.drawBlurred(this, blurAlpha)
+                },
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.Black))
+                Box(Modifier.align(Alignment.CenterEnd).fillMaxWidth(0.5f).height(800.dp).background(Color.White))
+            }
+        }
+        var now = 0L
+        fun pixelLum(x: Int, y: Int): Float {
+            val image = scene.render(now)
+            now += 16_000_000L
+            val map = org.jetbrains.skia.Bitmap.makeFromImage(image).asComposeImageBitmap().toPixelMap()
+            val c = map[x, y]
+            return (c.red + c.green + c.blue) / 3f
+        }
+        try {
+            // Frame 1: alpha = 0f (pure sharp)
+            blurAlpha = 0f
+            val leftSharp = pixelLum(198, 400)
+            val rightSharp = pixelLum(202, 400)
+            val backdrop = assertNotNull(backdropRef)
+            assertTrue(backdrop.isReady)
+            assertEquals(100, backdrop.blurredWidth)
+            assertEquals(200, backdrop.blurredHeight)
+            assertTrue(leftSharp <= 0.01f, "Expected pure black leftSharp=$leftSharp")
+            assertTrue(rightSharp >= 0.99f, "Expected pure white rightSharp=$rightSharp")
+            assertEquals(1, draws)
+
+            // Frame 2: alpha = 0.5f (crossfade)
+            blurAlpha = 0.5f
+            val leftMid = pixelLum(198, 400)
+            assertTrue(leftMid > 0.05f, "Expected blended leftMid=$leftMid")
+            assertEquals(1, draws)
+
+            // Frame 3: alpha = 1f (pure blurred)
+            blurAlpha = 1f
+            val leftBlur = pixelLum(198, 400)
+            assertTrue(leftBlur in 0.15f..0.85f, "Expected blurred gray leftBlur=$leftBlur")
+            assertEquals(1, draws)
+
+            backdrop.release()
+            assertEquals(false, backdrop.isReady)
+        } finally {
+            backdropRef?.release()
+            scene.close()
         }
     }
 

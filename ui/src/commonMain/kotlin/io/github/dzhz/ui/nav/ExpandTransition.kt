@@ -101,6 +101,9 @@ object ExpandOrigins {
 
         /** 这一页已经退回去了：导航库事后再让它画，一律不画（见 [ExpandOrigins.atRest]）。 */
         internal var gone = false
+
+        /** 本次转场是否直接从根主界面打开（只有根页走 1/4 分辨率预模糊双层淡入）。 */
+        internal var fromRoot = false
     }
 
     /** 一次内容交接。进度仅在图层读，逐帧更新不重组源卡片。 */
@@ -227,6 +230,7 @@ object ExpandOrigins {
         /** 叠加层的替身还剩几成：真卡片接手后在它上面淡掉，贴近原位之前就退完。 */
         internal val standIn: Float
             get() {
+                if (ExpandOrigins.keepStaticUntilEnding(this)) return 1f
                 if (reversingNearOrigin && landingFace) {
                     if (!nearFading) return 1f
                     val floor = minOf(STAND_IN_GONE, nearPeak * 0.5f)
@@ -379,6 +383,8 @@ object ExpandOrigins {
         if (transition.origin.source !== source || transition.ending) return false
         // 没有叠加层的：页面自己缩回原处并淡出，最后一小段露出原件
         if (transition.origin.snapshot == null) return transition.progress > SOURCE_HANDOFF
+        // 关闭全程保持静态底页的卡片：真元素保持隐藏直到 ending 同帧换手
+        if (keepStaticUntilEnding(transition)) return transition.overlayReady
         // 返回飞到原位附近时真元素自己接手，不再藏。打开时等叠加层就绪、两边同一帧换手
         return transition.overlayReady && transition.away >= 1f
     }
@@ -393,7 +399,7 @@ object ExpandOrigins {
     internal fun follow(source: ZoomOrigin): ElementTransform? {
         val transition = contentState.value ?: return null
         if (transition.origin.source !== source || transition.ending || !transition.overlayReady) return null
-        if (transition.away >= 1f) return null
+        if (keepStaticUntilEnding(transition) || transition.away >= 1f) return null
         // 是否接手已经按帧初位置确定。实际绘制还要按此刻的底页缩放换回本地坐标。
         val live = source.liveBounds()
         val rest = live ?: transition.origin.fallbackBounds
@@ -610,6 +616,29 @@ object ExpandOrigins {
     /** 可独立开关的关闭期两级静态底页缓存（仅在程序/甩手关闭且远离原卡交接区时生效）。 */
     var cachePopBehindLayer: Boolean = false
 
+    /** 可独立开关的根底页 1/4 分辨率预模糊 + 双层淡入（全过程只模糊一次，零切桶重编译）。 */
+    var preblurBehindEnabled: Boolean = false
+
+    internal fun shouldPreblurBehind(
+        origin: Origin?,
+        active: ContentTransition?,
+        transparent: Boolean,
+        supported: Boolean = preblurBackdropSupported,
+    ): Boolean = preblurBehindEnabled && supported && origin != null && active != null &&
+        origin.fromRoot &&
+        active.origin === origin &&
+        !active.ending && !transparent
+
+    internal fun isPreblurBehindActive(origin: Origin?): Boolean =
+        shouldPreblurBehind(origin, contentState.value, origin != null && isTransparentOrigin(origin))
+
+    /** 根页非圆钮非头图卡片走静态底页时，全程保持静态底页与顶层替身至 ending 同帧换手。 */
+    internal fun keepStaticUntilEnding(transition: ContentTransition): Boolean =
+        isPreblurBehindActive(transition.origin) &&
+            transition.origin.snapshot != null &&
+            !transition.origin.round &&
+            transition.origin.source?.headerHeight == null
+
     internal fun shouldCachePopBehind(
         origin: Origin?,
         active: ContentTransition?,
@@ -714,6 +743,7 @@ object ExpandOrigins {
         armed = null
         val fromOrigin = a != null && a.first == route.id
         if (fromOrigin) {
+            a.second.fromRoot = aboveRoot
             byType[route::class] = a.second
             scope.pending = a.second
             val full = scope.viewportSize
@@ -924,8 +954,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float, transpa
                     alpha = 0f
                     return@navGraphicsTransition
                 }
-                // 底页保留原来的模糊、缩放和压暗。被完全遮住时无需计算模糊；启用关闭期静态缓存时由 RootPageFrame 统一模糊。
-                if (ExpandOrigins.isPopBehindCached(origin)) {
+                // 底页保留原来的模糊、缩放和压暗。被完全遮住时无需计算模糊；启用预模糊双层淡入或关闭期静态缓存时由 RootPageFrame 统一绘制。
+                if (ExpandOrigins.isPreblurBehindActive(origin) || ExpandOrigins.isPopBehindCached(origin)) {
                     renderEffect = null
                 } else if (d < 1f || keepBehind) {
                     blurBehind(Recede.behind(d.coerceAtMost(1f)))
@@ -1030,8 +1060,9 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float, transpa
         val blurred = blur > 0.5f && alpha > 0f
         // 开关和跟手共用同一种采样，换向时文字仍随整页做亚像素变换。
         // 透明和模糊阶段沿用各自的合成方式，避免叠加第二个滤镜。
-        // 启用 skipPopOffscreenTransform 时，程序/甩手关闭改走 1-pass 图层变换以省掉全屏 Offscreen 拷贝。
-        val skipOffscreen = ExpandOrigins.skipPopOffscreenTransform && effectivePopping && !byHand
+        // 启用 preblurBehindEnabled 时，非跟手打开与关闭双路径均走 1-pass 图层变换以省掉全屏 Offscreen 拷贝；
+        // 仅启用 skipPopOffscreenTransform 时只跳过关闭期。手指按住慢拖始终保留亚像素采样。
+        val skipOffscreen = !byHand && ((ExpandOrigins.skipPopOffscreenTransform && effectivePopping) || ExpandOrigins.preblurBehindEnabled)
         val sampled = if (!blurred && !skipOffscreen && alpha == 1f && live != null && !live.ending) {
             live.layers.transform(s, window.topLeft)
         } else null

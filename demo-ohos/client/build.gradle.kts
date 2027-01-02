@@ -84,6 +84,11 @@ val cachePopBehindEnabled = when (val raw = providers.gradleProperty("cachePopBe
     "on", "true" -> true
     else -> error("Invalid -PcachePopBehind=$raw. Expected one of: off, false, on, true")
 }
+val preblurBehindEnabled = when (val raw = providers.gradleProperty("preblurBehind").orElse("off").get()) {
+    "off", "false" -> false
+    "on", "true" -> true
+    else -> error("Invalid -PpreblurBehind=$raw. Expected one of: off, false, on, true")
+}
 val generatedTrialConfigDir = layout.buildDirectory.dir("generated/trialConfig/kotlin")
 val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("weatherPressMode", weatherPressMode)
@@ -99,6 +104,7 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("detailAsyncDelayMs", detailAsyncDelayMs)
     inputs.property("skipPopOffscreenEnabled", skipPopOffscreenEnabled)
     inputs.property("cachePopBehindEnabled", cachePopBehindEnabled)
+    inputs.property("preblurBehindEnabled", preblurBehindEnabled)
     outputs.dir(generatedTrialConfigDir)
     doLast {
         val dir = generatedTrialConfigDir.get().asFile.resolve("io/github/dzhz/ui/demo")
@@ -120,6 +126,7 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
             |internal const val DETAIL_ASYNC_DELAY_MS: Int = $detailAsyncDelayMs
             |internal const val SKIP_POP_OFFSCREEN: Boolean = $skipPopOffscreenEnabled
             |internal const val CACHE_POP_BEHIND: Boolean = $cachePopBehindEnabled
+            |internal const val PREBLUR_BEHIND: Boolean = $preblurBehindEnabled
             |""".trimMargin() + "\n",
         )
     }

@@ -30,7 +30,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
@@ -42,6 +45,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import kotlin.math.roundToInt
 import io.github.dzhz.ui.glass.base.LocalPreparationBudget
 import io.github.dzhz.ui.glass.base.PreparationBudget
@@ -51,6 +55,7 @@ import io.github.dzhz.ui.page.LocalPageTransitionRunning
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.page.PageSignal
 import io.github.dzhz.ui.page.excludeFromPageText
+import io.github.dzhz.ui.platform.LocalMemoryPressure
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.surface.LayerColors
 import kotlin.reflect.KClass
@@ -288,15 +293,37 @@ fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @C
     val pageBg = DzhzTheme.colors.page
     val rootCache = rememberGraphicsLayer()
     val blurCache = rememberGraphicsLayer()
+    val preblur = rememberPreblurredBackdrop()
+    var preblurOrigin by remember { mutableStateOf<ExpandOrigins.Origin?>(null) }
     var cachedTransition by remember { mutableStateOf<ExpandOrigins.ContentTransition?>(null) }
     var cachedBlurPx by remember { mutableFloatStateOf(Float.NaN) }
     var cachedSize by remember { mutableStateOf(IntSize.Zero) }
     val active = ExpandOrigins.contentTransition.value
-    if (active == null && (cachedTransition != null || !cachedBlurPx.isNaN())) {
-        cachedTransition = null
-        cachedBlurPx = Float.NaN
+    val lowMemory = LocalMemoryPressure.current
+    DisposableEffect(Unit) {
+        onDispose { preblur.release() }
     }
-    val usePopCache = active != null && ExpandOrigins.isPopBehindCached(active.origin)
+    SideEffect {
+        val settledAtHome = backStack.size <= 1 && active == null
+        if (settledAtHome || (lowMemory && active == null)) {
+            if (preblurOrigin != null || preblur.isReady) {
+                preblur.release()
+                preblurOrigin = null
+            }
+        } else if (active != null && preblurOrigin != null && preblurOrigin !== active.origin) {
+            preblur.release()
+            preblurOrigin = null
+        }
+        if (active == null && (cachedTransition != null || !cachedBlurPx.isNaN())) {
+            cachedTransition = null
+            cachedBlurPx = Float.NaN
+        }
+    }
+    val usePreblur = active != null && ExpandOrigins.isPreblurBehindActive(active.origin)
+    val useStaticPreblur = usePreblur && active.overlayReady &&
+        (ExpandOrigins.keepStaticUntilEnding(active) || active.away >= 1f)
+    val usePopCache = !usePreblur && active != null && ExpandOrigins.isPopBehindCached(active.origin)
+    val useStaticBackdrop = useStaticPreblur || usePopCache
     Box(
         Modifier
             .fillMaxSize()
@@ -306,6 +333,52 @@ fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @C
         Box(
             Modifier.fillMaxSize().drawWithContent {
                 val curActive = ExpandOrigins.contentTransition.value
+                if (curActive != null && ExpandOrigins.isPreblurBehindActive(curActive.origin)) {
+                    if (!curActive.overlayReady || (!ExpandOrigins.keepStaticUntilEnding(curActive) && curActive.away < 1f)) {
+                        drawContent()
+                        return@drawWithContent
+                    }
+                    val intSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+                    if (intSize.width <= 0 || intSize.height <= 0) {
+                        drawContent()
+                        return@drawWithContent
+                    }
+                    if (preblurOrigin !== curActive.origin) {
+                        preblur.release()
+                        preblurOrigin = curActive.origin
+                    }
+                    val baked = preblur.ensureBaked(
+                        this,
+                        intSize,
+                        pageBg,
+                        Recede.MAX_BLUR.toPx(),
+                        Recede.PREBLUR_DOWNSCALE,
+                    ) {
+                        this@drawWithContent.drawContent()
+                    }
+                    if (!baked) {
+                        drawContent()
+                        return@drawWithContent
+                    }
+                    val depth = Recede.ofRoot(scope.relativeDepth)
+                    val popFade = if (curActive.returningToCard) {
+                        val t = ((curActive.away - 1f) / 0.6f).coerceIn(0f, 1f)
+                        t * t * (3f - 2f * t)
+                    } else 1f
+                    val blurAlpha = Recede.blurCrossfadeAlpha(depth) * popFade
+                    drawRect(pageBg)
+                    val s = Recede.scale(depth)
+                    if (blurAlpha < 0.999f) {
+                        if (s < 0.999f) {
+                            withTransform({ scale(scaleX = s, scaleY = s, pivot = Offset(size.width / 2f, size.height / 2f)) }) {
+                                preblur.drawSharp(this)
+                            }
+                        } else {
+                            preblur.drawSharp(this)
+                        }
+                    }
+                    return@drawWithContent
+                }
                 if (curActive == null || !ExpandOrigins.isPopBehindCached(curActive.origin)) {
                     drawContent()
                     return@drawWithContent
@@ -317,7 +390,10 @@ fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @C
                 }
                 if (cachedTransition !== curActive || cachedSize != intSize) {
                     rootCache.record(size = intSize) {
-                        this@drawWithContent.drawContent()
+                        val recording = drawContext.canvas
+                        this@drawWithContent.draw(this@drawWithContent, layoutDirection, recording, this@drawWithContent.size) {
+                            this@drawWithContent.drawContent()
+                        }
                     }
                     cachedTransition = curActive
                     cachedSize = intSize
@@ -327,6 +403,7 @@ fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @C
                 val blurPx = (if (ExpandOrigins.quantizeBlurEnabled) Recede.quantizedBlur(depth) else Recede.blur(depth)).toPx()
                 if (blurPx != cachedBlurPx) {
                     blurCache.renderEffect = if (blurPx > 0.5f) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
+                    blurCache.setRectOutline(Offset.Zero, intSize.toSize())
                     blurCache.clip = true
                     blurCache.record(size = intSize) {
                         drawRect(pageBg)
@@ -346,9 +423,44 @@ fun RootPageFrame(backStack: PageStack, seeThrough: Boolean = false, content: @C
             },
         ) {
             CompositionLocalProvider(LocalPageVisible provides visible) {
-                RecedePage({ if (usePopCache) 0f else Recede.ofRoot(scope.relativeDepth) }) { content() }
+                RecedePage({ if (useStaticBackdrop) 0f else Recede.ofRoot(scope.relativeDepth) }) { content() }
             }
         }
+        // 独立模糊层 sibling Box：不改动 blurLayer 自身属性，保持 OHOS LayerSnapshotCache 命中。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val curActive = ExpandOrigins.contentTransition.value
+                    if (curActive == null || !ExpandOrigins.isPreblurBehindActive(curActive.origin) ||
+                        !curActive.overlayReady || (!ExpandOrigins.keepStaticUntilEnding(curActive) && curActive.away < 1f)
+                    ) {
+                        alpha = 0f
+                        compositingStrategy = CompositingStrategy.Auto
+                        return@graphicsLayer
+                    }
+                    val depth = Recede.ofRoot(scope.relativeDepth)
+                    val popFade = if (curActive.returningToCard) {
+                        val t = ((curActive.away - 1f) / 0.6f).coerceIn(0f, 1f)
+                        t * t * (3f - 2f * t)
+                    } else 1f
+                    val blurAlpha = Recede.blurCrossfadeAlpha(depth) * popFade
+                    if (blurAlpha <= 0.001f) {
+                        alpha = 0f
+                        compositingStrategy = CompositingStrategy.Auto
+                        return@graphicsLayer
+                    }
+                    alpha = blurAlpha
+                    val s = Recede.scale(depth)
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin.Center
+                    compositingStrategy = if (blurAlpha >= 0.999f) CompositingStrategy.Auto else CompositingStrategy.ModulateAlpha
+                }
+                .drawBehind {
+                    preblur.drawBlurred(this, 1f)
+                },
+        )
         RootPageShade { Recede.ofRoot(scope.relativeDepth) }
     }
 }

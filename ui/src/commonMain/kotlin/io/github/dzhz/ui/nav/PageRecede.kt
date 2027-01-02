@@ -54,9 +54,21 @@ object Recede {
     const val SCALE = 0.8f
     private const val DIM = 0.42f
     private val BLUR = 24.dp
+    internal const val PREBLUR_DOWNSCALE = 0.25f
+    internal val MAX_BLUR: Dp = BLUR
 
     /** 7 档对数平滑离散模糊半径，避免连续浮点半径导致 Skia 高斯模糊核反复重编译 shader。 */
     val BLUR_BUCKETS: List<Dp> = listOf(2.dp, 4.dp, 7.dp, 10.dp, 14.dp, 18.dp, 24.dp)
+
+    /** 双层预模糊交叉淡入透明度：0.04 以下纯清晰，0.92 以上纯模糊，中间单调平滑过渡。 */
+    fun blurCrossfadeAlpha(behind: Float): Float {
+        val b = behind.coerceIn(0f, 1f)
+        if (b <= 0.04f) return 0f
+        if (b >= 0.92f) return 1f
+        val t = (b - 0.04f) / 0.88f
+        val curved = t * t * (2f - t)
+        return curved * curved * (3f - 2f * curved)
+    }
 
     fun scale(behind: Float): Float {
         val left = 1f - behind.coerceIn(0f, 1f)

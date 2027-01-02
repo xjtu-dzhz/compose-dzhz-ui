@@ -144,6 +144,7 @@ fun mainController(
     ExpandOrigins.quantizeBlurEnabled = BLUR_QUANTIZE_ENABLED
     ExpandOrigins.skipPopOffscreenTransform = SKIP_POP_OFFSCREEN
     ExpandOrigins.cachePopBehindLayer = CACHE_POP_BEHIND
+    ExpandOrigins.preblurBehindEnabled = PREBLUR_BEHIND
     lastPreDrawSteps = 0
     lastColdHoldMs = 0
     firstDraws.remove(windowId)?.close()
