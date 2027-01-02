@@ -23,13 +23,13 @@ It does not scroll by itself, so put long text in a scrolling container. `onLink
 ## What it supports
 
 - Six levels of headings, bold, italic, strikethrough, inline code and links.
-- Ordered, unordered and task lists, nested with two spaces per level. Quotes, rules and tables.
+- Ordered, unordered and task lists, nested with two spaces per level. Quotes, rules and tables. Beyond four columns, each column is at least 72dp wide and the table scrolls sideways when it does not fit.
 - Code blocks in a monospaced font, colored by the language written after the fence, that scroll sideways when long. Use `CodeBlock` to draw one on its own.
 - Formulas: `$…$` or `\(…\)` inline, and `$$…$$` or `\[…\]` on their own line.
 
 A formula that cannot be parsed is shown as source. Pass `typesetMath = false` if you do not need formulas, which also keeps dollar amounts from being mistaken for them.
 
-Links may use `http`, `https`, `mailto`, `tel` or a relative address. Anything else is marked as blocked and cannot be tapped.
+Links may use `http`, `https`, `mailto`, `tel` or a relative address. Anything else is marked as blocked and cannot be tapped. Bare `http` and `https` addresses are links too, without trailing punctuation.
 
 ## Images
 

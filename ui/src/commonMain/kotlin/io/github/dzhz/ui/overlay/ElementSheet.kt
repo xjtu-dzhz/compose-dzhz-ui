@@ -82,7 +82,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -151,11 +150,15 @@ object ElementSheetDefaults {
     val MaxWidth: Dp = 640.dp
     /** 色块的圆角与它离弹层左右边的距离（和正文左右留白对齐）。 */
     val HeaderCornerRadius: Dp = Corners.Card
-    val HeaderInset: Dp = 24.dp
+    val HeaderInset: Dp = RoundSheetDefaults.SideMargin
     /** 色块上面拖动条那一条的高度。 */
-    val HandleAreaHeight: Dp = 22.dp
-    /** 正文的留白（底部另加导航条 / 输入法）。左右和色块对齐。 */
-    val ContentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp)
+    val HandleAreaHeight: Dp = RoundSheetDefaults.HandleArea
+    /** 正文的留白（底部另加导航条 / 输入法），和 [RoundSheet] 一样：上面紧接标题或拖动条。 */
+    val ContentPadding = PaddingValues(start = RoundSheetDefaults.SideMargin, end = RoundSheetDefaults.SideMargin, bottom = RoundSheetDefaults.BottomMargin)
+    /** 有色块时正文的留白：左右和色块对齐，上面和色块隔开。 */
+    val HeaderContentPadding = PaddingValues(
+        start = RoundSheetDefaults.SideMargin, end = RoundSheetDefaults.SideMargin, top = RoundSheetDefaults.TitleGap, bottom = RoundSheetDefaults.BottomMargin,
+    )
 
     /** 带色块（详情）时弹层的底色。 */
     @Composable
@@ -169,7 +172,7 @@ object ElementSheetDefaults {
  * 从元素长出来的底部弹层：顶上可以有一块色块（元素长成的那块），下面是可滚动的正文；没有色块时元素长成整张弹层。
  *
  * [visible] 变 false 时演完收起（缩回元素 / 滑出）再调 [onDismissed]，
- * 调用方在那时把它移出组合。调用方直接把它移出组合则立刻消失（元素同时放回来），用在「点了正文里的跳转」这类场合。
+ * 调用方在那时把它移出组合。调用方直接把它移出组合则往下滑出去、不缩回元素（元素同时放回来），用在「点了正文里的跳转」这类场合。
  * 收起途中（[visible] 为 false）不收触摸：同一页上可以同时有一张在收、一张在开，各自对着自己的元素。
  *
  * 拖色块 / 拖动条 / 标题 / 在正文顶端往下拖：弹层跟手往下走，松手时拖得够远或甩得够快就收起（缩回元素），否则弹回。
@@ -199,7 +202,11 @@ fun ElementSheet(
     } else {
         ElementSheetDefaults.backgroundColor()
     },
-    contentPadding: PaddingValues = ElementSheetDefaults.ContentPadding,
+    contentPadding: PaddingValues = if (title == null && (header != null || headerBackground != null)) {
+        ElementSheetDefaults.HeaderContentPadding
+    } else {
+        ElementSheetDefaults.ContentPadding
+    },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentOnDismissed by rememberUpdatedState(onDismissed)
@@ -260,7 +267,7 @@ fun ElementSheet(
     // 拖下去问过「关吗」以后还开着：调用方没答应，回到原位
     LaunchedEffect(motion.asked) { if (motion.asked > 0 && visible) motion.settle() }
     OverlayLayer(
-        interactive = visible,
+        interactive = visible, panelTop = { motion.frame?.sheet?.top }, shrinks = false,
         scrim = { scrimColor.copy(alpha = scrimColor.alpha * motion.scrimFraction) },
         // 不许关时点外部也吃掉（不落到页面上），返回键也拦住
         onOutsideTap = if (allowDismiss) ({ currentOnDismissRequest() }) else ({ }),
@@ -321,7 +328,17 @@ private fun PlainSheet(
                 if (header != null) Box(content = header)
             }
         }
-        Column(Modifier.padding(contentPadding), content = content)
+        // RoundSheet 自己已经留了底边，不再加一遍
+        val direction = LocalLayoutDirection.current
+        Column(
+            Modifier.padding(
+                start = contentPadding.calculateStartPadding(direction),
+                top = contentPadding.calculateTopPadding(),
+                end = contentPadding.calculateEndPadding(direction),
+                bottom = (contentPadding.calculateBottomPadding() - RoundSheetDefaults.BottomMargin).coerceAtLeast(0.dp),
+            ),
+            content = content,
+        )
     }
 }
 
@@ -432,7 +449,10 @@ private fun MorphSheetLayer(
                         Modifier
                             .then(dragModifier)
                             .onGloballyPositioned { sheetTitle.root = it }
-                            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(
+                                start = RoundSheetDefaults.TitleInset, end = RoundSheetDefaults.TitleInset,
+                                top = if (hasHeader) RoundSheetDefaults.TitleGap else 0.dp, bottom = RoundSheetDefaults.TitleGap,
+                            ),
                     ) {
                         CompositionLocalProvider(LocalMorphTextSlot provides sheetTitle) {
                             val shared = rememberMorphSharedText()
@@ -441,7 +461,7 @@ private fun MorphSheetLayer(
                                 modifier = Modifier.fillMaxWidth().then(shared.modifier),
                                 color = titleColor,
                                 fontSize = DzhzTheme.type.title.fontSize,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = RoundSheetDefaults.TitleWeight,
                                 textAlign = TextAlign.Center,
                                 onTextLayout = shared.onTextLayout,
                             )

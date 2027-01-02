@@ -13,6 +13,7 @@ import io.github.dzhz.ui.surface.rememberTouch
 import io.github.dzhz.ui.theme.DzhzTheme
 import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
+import io.github.dzhz.ui.controls.keyPress
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -521,6 +522,7 @@ private fun GroupIconButton(
     Box(
         Modifier
             .size(GROUP_BUTTON_SIZE)
+            .keyPress(enabled) { latestClick() }
             .touchable(touch)
             .solidSurface(touch, ContinuousCapsule, fill)
             .pointerInput(label, enabled) { if (enabled) detectTapGestures(onTap = { latestClick() }) }

@@ -89,7 +89,7 @@ fun InsightPanel(
     content: (@Composable ColumnScope.() -> Unit)?,
 ) {
     val primaryColor = DzhzTheme.colors.accent
-    Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             InsightBadge(thinking = busy)
             Column(Modifier.padding(start = 8.dp).weight(1f)) {
@@ -109,14 +109,17 @@ fun InsightPanel(
             if (onRefresh != null && !busy) InsightIconAction(Glyphs.Refresh, LocalUiWords.current.regenerate, onClick = onRefresh)
             trailing?.invoke()
         }
-        controls?.invoke(this)
-        if (content != null) Column(
-            // 重新生成时旧结果也不再接触摸
-            Modifier.alpha(if (busy) 0.45f else 1f).then(if (busy) Modifier.swallowTouches() else Modifier),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            content = content,
-        ) else if (busy) InsightShimmer()
-        if (content != null && !busy && primary != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { primary() }
+        if (controls != null) Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = controls)
+        // 高度动画只管结果：筛选条件展开时自己有动画，包在一起会叠成两层，底边追不上
+        Column(Modifier.fillMaxWidth().animateContentSize()) {
+            if (content != null) Column(
+                // 重新生成时旧结果也不再接触摸
+                Modifier.padding(top = 14.dp).alpha(if (busy) 0.45f else 1f).then(if (busy) Modifier.swallowTouches() else Modifier),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content,
+            ) else if (busy) Box(Modifier.padding(top = 14.dp)) { InsightShimmer() }
+            if (content != null && !busy && primary != null) Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.End) { primary() }
+        }
     }
 }
 

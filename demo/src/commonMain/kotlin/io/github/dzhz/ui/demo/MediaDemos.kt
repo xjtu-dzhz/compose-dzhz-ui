@@ -274,6 +274,13 @@ private val LakeZh = """
 
 > 天黑前到，营地晚上不开门。
 
+逐时天气见 https://example.com/weather_hourly，出发前再看一眼：
+
+| 时间 | 天气 | 气温 | 体感 | 降水 | 风向 | 风力 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 周六 9 时 | 多云 | 14 度 | 13 度 | 10% | 东北风 | 2 级 |
+| 周六 21 时 | 晴 | 8 度 | 6 度 | 0% | 北风 | 3 级 |
+
 ## 分摊
 
 四个人平摊，每人 \(\frac{180 + 96}{4} = 69\) 元。预算存一年，按月计息：
@@ -303,6 +310,13 @@ Leave on Saturday morning and **pack a jacket**: it drops to 6 degrees at night.
 | Food | 4 | 96 |
 
 > Arrive before dark. The gate closes at night.
+
+The hourly forecast is at https://example.com/weather_hourly. Check it again before leaving:
+
+| Time | Sky | Temp | Feels | Rain | Wind | Force |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sat 9:00 | Cloudy | 14° | 13° | 10% | NE | 2 |
+| Sat 21:00 | Clear | 8° | 6° | 0% | N | 3 |
 
 ## Splitting the cost
 

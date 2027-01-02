@@ -1,5 +1,11 @@
 package io.github.dzhz.ui.controls
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -51,4 +57,22 @@ class NarrowTextTest {
     }
 
     @Test fun likeButtonSaysWhatTheNumberIs() = InputScene.run(InputProfile.Touch, { LikeButton(true, 3, {}) }) { assertNotNull(find("赞 3")) }
+
+    @Test fun repeatedCategoryIsShownOnce() {
+        var options by mutableStateOf(listOf("全部", "未读"))
+        InputScene.run(InputProfile.Touch, { AppChipTabRow(options, "全部", {}, { it }) }) {
+            val alone = assertNotNull(find("未读"))
+            options = listOf("全部", "全部", "未读")
+            advance(300)
+            assertEquals(alone, find("未读"))
+        }
+    }
+
+    /** 系统字号调到两倍，角标跟着长高，数字不被切掉。 */
+    @Test fun badgeGrowsWithTheFontSize() {
+        var height = 0f
+        InputScene.run(InputProfile.Touch, {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) { CountBadge(8, Modifier.onGloballyPositioned { height = it.boundsInRoot().height }) }
+        }) { assertTrue(height >= 19f, "$height") }
+    }
 }

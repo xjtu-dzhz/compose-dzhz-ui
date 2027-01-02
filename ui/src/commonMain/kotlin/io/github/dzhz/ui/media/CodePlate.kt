@@ -34,6 +34,7 @@ import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.motion.SoftSwap
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
 import io.github.dzhz.ui.theme.Corners
+import kotlin.math.roundToInt
 
 /** 二维码、条码的点阵：[dark] 问第几列第几行是不是黑的。 */
 @Immutable
@@ -49,7 +50,18 @@ fun CodePicture(code: CodeDots, modifier: Modifier = Modifier, quiet: Int = 1) =
     val h = (size.height / down).coerceAtLeast(1f)
     val left = (size.width - w * across) / 2f
     val top = (size.height - h * down) / 2f
-    for (y in 0 until code.rows) for (x in 0 until code.columns) if (code.dark(x, y)) drawRect(Color.Black, Offset(left + (x + quiet) * w, top + (y + quiet) * h), Size(w, h))
+    // 格子的边落在整像素上，同一行连着的黑格画成一块：各画各的，相邻两格的边缘都是半透明的，中间会透出一道白
+    fun edgeX(x: Int) = (left + (x + quiet) * w).roundToInt().toFloat()
+    fun edgeY(y: Int) = (top + (y + quiet) * h).roundToInt().toFloat()
+    for (y in 0 until code.rows) {
+        var x = 0
+        while (x < code.columns) {
+            if (!code.dark(x, y)) { x++; continue }
+            val from = x
+            while (x < code.columns && code.dark(x, y)) x++
+            drawRect(Color.Black, Offset(edgeX(from), edgeY(y)), Size(edgeX(x) - edgeX(from), edgeY(y + 1) - edgeY(y)))
+        }
+    }
 }
 
 /** 放码的白底板。给了 [onRefresh] 点一下换新的；[content] 里的码换了，由糊变清地接上。[key] 是现在这张码的身份。 */

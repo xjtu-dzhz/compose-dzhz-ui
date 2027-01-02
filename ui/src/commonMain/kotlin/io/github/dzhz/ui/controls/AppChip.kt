@@ -59,7 +59,7 @@ fun AppFilterChip(
     Row(
         modifier.touchable(touch).solidSurface(touch, shape, fill, selected)
             .then(if (opensMenu) Modifier.clickable(source, null, role = Role.DropdownList, onClick = onClick) else if (multi) Modifier.toggleable(selected, source, null, role = Role.Checkbox) { onClick() } else Modifier.selectable(selected, source, null, onClick = onClick))
-            .height(34.dp).padding(horizontal = 14.dp),
+            .heightIn(min = 34.dp).padding(horizontal = 14.dp),
         Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(LocalContentColor provides ink) {

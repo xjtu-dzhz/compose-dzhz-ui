@@ -1,5 +1,6 @@
 package io.github.dzhz.ui.controls
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -93,4 +94,34 @@ class AppSliderTest {
             Spacer(Modifier.height(1500.dp))
         }
     }, test)
+
+    /** 两头各是一站，左右键一次一档，松开才算完；到头不再动。 */
+    @Test
+    fun arrowKeysMoveOneStop() = scene {
+        press(Key.Tab); press(Key.DirectionRight)
+        assertEquals(4f..6f, range)
+        press(Key.Tab); press(Key.DirectionLeft)
+        assertEquals(4f..5f, range)
+        assertEquals(2, finished)
+        press(Key.DirectionLeft); press(Key.DirectionLeft)
+        assertEquals(4f..4f, range)
+    }
+
+    @Test
+    fun arrowKeysMoveAContinuousSliderByATwentieth() {
+        var value by mutableStateOf(50f)
+        InputScene.run(InputProfile.Touch, { AppSlider(value, { value = it }, valueRange = 0f..100f) }) {
+            press(Key.Tab); press(Key.DirectionRight)
+            assertEquals(55f, value, 0.01f)
+        }
+    }
+
+    @Test
+    fun arrowKeysPickANamedStop() {
+        val picked = mutableListOf<Int>()
+        InputScene.run(InputProfile.Touch, { AppSlider(listOf("低", "中", "高"), 0, { picked += it }) }) {
+            press(Key.Tab); press(Key.DirectionRight)
+            assertEquals(listOf(1), picked)
+        }
+    }
 }

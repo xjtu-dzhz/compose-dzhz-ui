@@ -11,9 +11,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -41,9 +45,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.Layout
@@ -82,6 +92,7 @@ data class AppSliderColors(val fill: Color, val track: Color, val knob: Color)
  *
  * 给了 [steps] 就有档位：靠近一档会吸过去，要离开得多拉一点；滑块的头跟得紧、尾巴慢半拍，两档之间会拉长；过一档轻震一下。
  * 每一档有名字的，用给出名字的那个 [AppSlider]。
+ * 键盘选中后，左右键每次移动一档，没有档位的移动二十分之一，松开按键时调用 [onValueChangeFinished]。
  *
  * @param precise 播放进度、翻页这类要精确定位的长条：撑开得更少，整条不跟着偏、没有光，滑块始终贴着手指。
  * @param buffered 视频缓冲到哪，和 [value] 同一个刻度；填色条前面那段轨道亮一点
@@ -254,9 +265,13 @@ private fun SliderCore(
     }
     // 有档位时滑块的尾巴：慢半拍，换档途中头尾拉开
     val tails = if (!sticky) shown else goals.map { animateFloatAsState(it, spring(1f, 260f, 0.0005f)) }
+    // 键盘选中了哪一头：整条外面画一圈，那一头的圆也大一点
+    val sources = values.map { remember { MutableInteractionSource() } }
+    val focused = sources.map { it.collectIsFocusedAsState().value }
+    val ring = animateFloatAsState(if (focused.any { it }) 1f else 0f, tween(120))
     // 每个滑块各管各的大小：共用一个的话，松手换了抓着的那头，圆会一下子变回去
     val knobs = values.indices.map { i ->
-        animateFloatAsState(if (i == held) KNOB_HELD else 1f, spring(0.8f, 380f, 0.001f))
+        animateFloatAsState(if (i == held || focused[i]) KNOB_HELD else 1f, spring(0.8f, 380f, 0.001f))
     }
     // 整条被手指牵着走：走得越远越沉，最多 [DRAG_LIMIT]。慢半拍跟上、松手缓缓回来，都不过头
     val drag by animateOffsetAsState(
@@ -394,6 +409,14 @@ private fun SliderCore(
                                 drawCircle(if (covered) colors.onAccent.copy(alpha = 0.55f) else if (plain) fill.copy(alpha = 0.45f) else colors.ink.copy(alpha = 0.18f), 2.5.dp.toPx(), Offset(x(f), size.height / 2f))
                             }
                         }
+                        if (ring.value > 0.01f) {
+                            val line = 1.5.dp.toPx()
+                            val out = h / 2f + 1.dp.toPx() + line / 2f
+                            drawRoundRect(
+                                fill, Offset(pad - out, size.height / 2f - out), Size(room + out * 2f, out * 2f), CornerRadius(out),
+                                Stroke(line), alpha = ring.value,
+                            )
+                        }
                         at.forEachIndexed { i, f ->
                             val b = tails[i].value.coerceIn(0f, 1f)
                             val long = abs(x(f) - x(b))
@@ -407,11 +430,36 @@ private fun SliderCore(
                     }
                 },
         )
-        // 读屏：每一头是一个可调的进度
+        // 读屏和键盘：每一头是一个可调的进度
         Row(Modifier.fillMaxSize()) {
             values.forEachIndexed { i, v ->
+                val keyed = remember { booleanArrayOf(false) }
                 Spacer(
-                    Modifier.weight(1f).fillMaxHeight().semantics {
+                    Modifier.weight(1f).fillMaxHeight().onFocusChanged {
+                        // 按着键时焦点走了，和手势被打断一样处理
+                        if (!it.isFocused && keyed[0]) {
+                            keyed[0] = false
+                            letGo()
+                        }
+                    }.onKeyEvent {
+                        val way = when (it.key) {
+                            Key.DirectionLeft -> -1
+                            Key.DirectionRight -> 1
+                            else -> return@onKeyEvent false
+                        }
+                        if (it.type == KeyEventType.KeyDown) {
+                            keyed[0] = true
+                            move(i, current[i] + way * if (steps > 0) 1f / (steps + 1) else KEY_STEP)
+                        } else if (it.type == KeyEventType.KeyUp && keyed[0]) {
+                            keyed[0] = false
+                            try {
+                                finished?.invoke()
+                            } finally {
+                                letGo()
+                            }
+                        }
+                        true
+                    }.focusable(enabled, sources[i]).semantics {
                         progressBarRangeInfo = ProgressBarRangeInfo(v, range, steps)
                         if (!enabled) disabled()
                         setProgress { target ->
@@ -435,6 +483,9 @@ private fun SliderCore(
 val AppSliderHeight = 33.dp
 
 private const val NONE = -1
+
+/** 没有档位时，左右键一次走多少。 */
+private const val KEY_STEP = 0.05f
 
 /** 整条最多被牵走多远，和刚开始时手指每走一步它跟几成。只要觉得出它有分量，多了就晃。 */
 private val DRAG_LIMIT = 6.dp

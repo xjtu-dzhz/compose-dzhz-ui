@@ -87,6 +87,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -125,7 +126,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
-internal val GlassMenuItemHeight = 40.dp
+/** 菜单一行多高：平时 40dp，系统字号调大、一行字放不下时跟着长高。 */
+@Composable
+internal fun glassMenuItemHeight(style: TextStyle = LocalGlassMenuStyle.current.itemTextStyle): Dp = with(LocalDensity.current) {
+    val line = if (style.lineHeight.isSp) style.lineHeight else style.fontSize * 1.4f
+    maxOf(40.dp, line.toDp() + GlassMenuItemContentVerticalPadding * 2)
+}
+
 internal val GlassMenuMinWidth = 128.dp
 internal val GlassMenuMaxWidth = 280.dp
 internal val GlassMenuItemStateHorizontalInset = 8.dp
@@ -324,7 +331,7 @@ internal fun <T> GlassMenuList(
     var measuredHeaderHeightPx by remember { mutableStateOf(0) }
     val headerHeightPx = if (headerText.isNullOrEmpty()) 0 else measuredHeaderHeightPx
     val density = LocalDensity.current
-    val itemHeightPx = with(density) { GlassMenuItemHeight.roundToPx() }
+    val itemHeightPx = with(density) { glassMenuItemHeight().roundToPx() }
     val dividerHeightPx = with(density) { GlassMenuDividerHeight.roundToPx() }
     val contentPaddingPx = with(density) { GlassMenuContentVerticalPadding.roundToPx() }
     var nextItemTopPx = 0
@@ -930,7 +937,7 @@ private fun GlassMenuPressedIndicator(
             .offset { IntOffset(0, offsetY.roundToPx()) }
             .padding(horizontal = GlassMenuItemStateHorizontalInset)
             .fillMaxWidth()
-            .height(GlassMenuItemHeight)
+            .height(glassMenuItemHeight())
             .clip(LocalGlassMenuStyle.current.itemShape)
             .drawBehind {
                 drawRect(Color(glassEvaluateArgb(progress.value.coerceIn(0f, 1f), 0, maskColor)))
@@ -966,7 +973,7 @@ private fun <T> GlassMenuRow(
     }
     val rowModifier = modifier
         .fillMaxWidth()
-        .height(GlassMenuItemHeight)
+        .height(glassMenuItemHeight())
         .padding(horizontal = GlassMenuItemStateHorizontalInset, vertical = GlassMenuItemStateVerticalInset)
         .clip(LocalGlassMenuStyle.current.itemShape)
         .then(

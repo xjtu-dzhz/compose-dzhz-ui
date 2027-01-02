@@ -163,7 +163,7 @@ fun FloatingTools(tools: List<FloatingTool>, modifier: Modifier = Modifier, vert
                 state,
                 enter = fadeIn(spring(1f, 500f)) + scaleIn(bounce, 0.3f) + if (vertical) expandVertically(spring(0.8f, 260f), Alignment.CenterVertically, clip = false) else expandHorizontally(spring(0.8f, 260f), Alignment.CenterHorizontally, clip = false),
                 exit = fadeOut(spring(1f, 900f)) + scaleOut(spring(1f, 632f), 0.3f) + if (vertical) shrinkVertically(spring(1f, 500f), Alignment.CenterVertically, clip = false) else shrinkHorizontally(spring(1f, 500f), Alignment.CenterHorizontally, clip = false),
-            ) { slots.tools[label]?.let { Tool(it, slots) } }
+            ) { slots.tools[label]?.let { Tool(it, slots, visible) } }
         }
         LaunchedEffect(Unit) { slots.settled = false }
     }
@@ -240,7 +240,7 @@ private fun Modifier.pickTool(slots: ToolSlots, enabled: Boolean): Modifier {
 }
 
 @Composable
-private fun Tool(tool: FloatingTool, slots: ToolSlots) {
+private fun Tool(tool: FloatingTool, slots: ToolSlots, visible: Boolean) {
     val colors = DzhzTheme.colors
     val accent = tool.tint.takeOrElse { colors.accent }
     val on = animateFloatAsState(if (tool.on) 1f else 0f, spring(0.7f, 420f))
@@ -249,6 +249,8 @@ private fun Tool(tool: FloatingTool, slots: ToolSlots) {
         Modifier.size(40.dp)
             .onPlaced { place -> slots.whole?.takeIf { it.isAttached }?.let { slots.centers[tool.label] = it.localBoundingBoxOf(place, false).center } }
             .drawBehind { if (on.value > 0.01f) drawCircle(accent, 19.dp.toPx() * (0.5f + 0.5f * on.value), alpha = 0.16f * on.value.coerceIn(0f, 1f)) }
+            // 正在收起的、正在退场的不再接键盘
+            .keyPress(visible && tool.usable && tool.label in slots.live, inset = 1.dp, onPressed = { slots.held = if (it) tool.label else null }) { tool.onClick() }
             .semantics {
                 role = Role.Button
                 contentDescription = tool.label
