@@ -195,6 +195,16 @@ internal class InputScene private constructor(
         return scene.semanticsOwners.firstNotNullOfOrNull { walk(it.rootSemanticsNode) }
     }
 
+    /** 画面上有几处 [label]：文字和无障碍描述都算。 */
+    fun count(label: String): Int {
+        fun walk(node: SemanticsNode): Int {
+            val named = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            return (if (label in named) 1 else 0) + node.children.sumOf(::walk)
+        }
+        return scene.semanticsOwners.sumOf { walk(it.unmergedRootSemanticsNode) }
+    }
+
     private val textInput: SemanticsNode
         get() {
             fun walk(node: SemanticsNode): SemanticsNode? =

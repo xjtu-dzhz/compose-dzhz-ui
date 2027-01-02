@@ -38,6 +38,7 @@ fun Icon(bitmap: ImageBitmap, contentDescription: String?, modifier: Modifier = 
 fun Icon(painter: Painter, contentDescription: String?, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
     val filter = remember(tint) { if (tint == Color.Unspecified) null else ColorFilter.tint(tint) }
     val own = painter.intrinsicSize
+    IconTipLabel(contentDescription)
     Box(
         modifier
             .then(if (own == Size.Unspecified || own.width.isInfinite() && own.height.isInfinite()) Modifier.size(24.dp) else Modifier)
