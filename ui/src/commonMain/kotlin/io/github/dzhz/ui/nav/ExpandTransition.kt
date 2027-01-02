@@ -619,9 +619,6 @@ object ExpandOrigins {
     /** 可独立开关的根底页 1/4 分辨率预模糊 + 双层淡入（全过程只模糊一次，零切桶重编译）。 */
     var preblurBehindEnabled: Boolean = false
 
-    /** 预模糊底图的降采样比例（默认 1/4，支持 1/8 对比测试）。 */
-    var preblurDownscale: Float = Recede.PREBLUR_DOWNSCALE
-
     internal fun shouldPreblurBehind(
         origin: Origin?,
         active: ContentTransition?,
