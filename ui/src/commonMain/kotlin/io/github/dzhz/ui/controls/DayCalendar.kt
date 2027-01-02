@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,9 +68,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.dzhz.ui.LocalUiWords
+import io.github.dzhz.ui.lists.shrinkToFit
 import io.github.dzhz.ui.motion.RollText
 import io.github.dzhz.ui.motion.SoftSwap
 import io.github.dzhz.ui.surface.ContinuousCapsule
@@ -130,31 +135,29 @@ fun DayCalendar(
     }
 
     Column(modifier.fillMaxWidth()) {
-        ChosenDay(value, today, title)
-        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp).height(36.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        val away = today in minDate..maxDate && !far && (value != today || shown != today.yearMonth)
+        ChosenDay(value, today, title, away) { onValueChange(today); scope.launch { pager.animateScrollToPage(first.monthsUntil(today.yearMonth), animationSpec = PageSpring) } }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             val turner = rememberTouch(light = SpotlightPreset.OpaqueSmall1, follow = false)
-            Box(
-                Modifier.weight(1f, fill = false).offset(x = (-8).dp).touchable(turner).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { farYear = shown.year; far = !far }
-                    .semantics(mergeDescendants = false) { contentDescription = dates.pickMonth }.fillMaxHeight(),
-                Alignment.Center,
-            ) {
-                PressGround(turner, ContinuousCapsule)
-                Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-                    RollText(if (far) dates.year(farYear) else dates.yearMonth(shown), fontWeight = FontWeight.SemiBold, fontSize = TextSizes.Body)
-                    Chevron(DzhzTheme.colors.muted, 13.dp) { 90f + 180f * zoom.value }
-                }
-            }
-            Spacer(Modifier.weight(0.001f))
-            val away = today in minDate..maxDate && !far && (value != today || shown != today.yearMonth)
-            SoftSwap(away, align = Alignment.CenterEnd, blur = 5.dp) { on ->
-                if (on) RoundTap(dates.today, { onValueChange(today); scope.launch { pager.animateScrollToPage(first.monthsUntil(today.yearMonth), animationSpec = PageSpring) } }, Modifier.height(36.dp)) {
-                    Text(dates.today, Modifier.padding(horizontal = 14.dp), fontSize = TextSizes.Small, fontWeight = FontWeight.Medium)
+            Box(Modifier.weight(1f)) {
+                Box(
+                    Modifier.offset(x = (-8).dp).touchable(turner).clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { farYear = shown.year; far = !far }
+                        .semantics(mergeDescendants = false) { contentDescription = dates.pickMonth }.heightIn(min = 36.dp),
+                    Alignment.Center,
+                ) {
+                    PressGround(turner, ContinuousCapsule)
+                    Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+                        RollText(if (far) dates.year(farYear) else dates.yearMonth(shown), Modifier.weight(1f, fill = false).shrinkToFit(), fontWeight = FontWeight.SemiBold, fontSize = TextSizes.Body)
+                        Chevron(DzhzTheme.colors.muted, 13.dp) { 90f + 180f * zoom.value }
+                    }
                 }
             }
             RoundTap(if (far) dates.previousYear else dates.previousMonth, { turn(-1) }, Modifier.size(36.dp), if (far) farYear > minDate.year else shown > first) { Chevron(it, 15.dp) { 180f } }
             RoundTap(if (far) dates.nextYear else dates.nextMonth, { turn(1) }, Modifier.size(36.dp), if (far) farYear < maxDate.year else shown < last) { Chevron(it, 15.dp) { 0f } }
         }
-        Box(Modifier.fillMaxWidth().height(WeekRow + DaysHeight)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(WeekRow + DaysHeight)) {
+            val column = maxWidth / 7
+            val monthPill = DpSize(minOf(MonthPill.width, maxWidth / 3 - 8.dp), MonthPill.height)
             if (nearShown) Column(
                 Modifier.fillMaxSize().graphicsLayer {
                     // 往这个月在十二宫格里的位置缩过去
@@ -164,10 +167,11 @@ fun DayCalendar(
                 },
             ) {
                 Row(Modifier.fillMaxWidth().height(WeekRow), verticalAlignment = Alignment.CenterVertically) {
-                    dates.weekdays.forEach { Text(it, Modifier.weight(1f), DzhzTheme.colors.muted, fontSize = TextSizes.Note, textAlign = TextAlign.Center) }
+                    val small = TextSizes.Note.within(column * 0.34f)
+                    dates.weekdays.forEach { Text(it, Modifier.weight(1f), DzhzTheme.colors.muted, fontSize = small, lineHeight = small * 1.3f, textAlign = TextAlign.Center, maxLines = 1) }
                 }
                 HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !far, pageSpacing = 16.dp) { page ->
-                    MonthDays(first.plus(page, DateTimeUnit.MONTH), value, mark, today, minDate, maxDate, !far, onValueChange)
+                    MonthDays(first.plus(page, DateTimeUnit.MONTH), value, mark, today, minDate, maxDate, !far, column, onValueChange)
                 }
             }
             if (farShown) Box(
@@ -178,7 +182,7 @@ fun DayCalendar(
                 },
             ) {
                 SoftSwap(farYear, Modifier.fillMaxSize(), blur = 6.dp) { year ->
-                    YearMonths(year, value, today, first, last, far) { month ->
+                    YearMonths(year, value, today, first, last, far, monthPill) { month ->
                         far = false
                         scope.launch { pager.scrollToPage(first.monthsUntil(month)) }
                     }
@@ -198,25 +202,34 @@ private fun GraphicsLayerScope.zoomed(scale: Float, gone: Float) {
     renderEffect = if (blur > 0.5f && alpha > 0f) BlurEffect(blur, blur, TileMode.Decal) else null
 }
 
-/** 选中的那天：大字写月日，下面一行是周几、离今天多远。 */
+/** 选中的那天：大字写月日，下面一行是周几、离今天多远，[away] 时行尾多一颗「今天」。字比地方宽时整行缩小。 */
 @Composable
-private fun ChosenDay(value: LocalDate, today: LocalDate, title: String) = Column(Modifier.fillMaxWidth().padding(start = 4.dp)) {
+private fun ChosenDay(value: LocalDate, today: LocalDate, title: String, away: Boolean, backToToday: () -> Unit) = Column(Modifier.fillMaxWidth().padding(start = 4.dp)) {
     val muted = DzhzTheme.colors.muted
     val dates = LocalUiWords.current.dates
     if (title.isNotEmpty()) Text(title, color = muted, fontSize = TextSizes.Small, fontWeight = FontWeight.Medium)
-    RollText(dates.day(value), style = DzhzTheme.type.body.copy(lineHeight = 44.sp), fontSize = TextSizes.Display, fontWeight = FontWeight.Bold)
-    RollText(dates.detail(value, today.daysUntil(value), value.year == today.year), color = muted, fontSize = TextSizes.Small)
+    RollText(dates.day(value), Modifier.shrinkToFit(), style = DzhzTheme.type.body.copy(lineHeight = 44.sp), fontSize = TextSizes.Display, fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { RollText(dates.detail(value, today.daysUntil(value), value.year == today.year), Modifier.shrinkToFit(), color = muted, fontSize = TextSizes.Small) }
+        SoftSwap(away, align = Alignment.CenterEnd, blur = 5.dp) { on ->
+            if (on) RoundTap(dates.today, backToToday, Modifier.heightIn(min = 36.dp), tips = false) {
+                Text(dates.today, Modifier.padding(horizontal = 14.dp), fontSize = TextSizes.Small, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+    }
 }
 
 @Composable
 private fun MonthDays(
-    month: YearMonth, value: LocalDate, mark: DayMark, today: LocalDate, minDate: LocalDate, maxDate: LocalDate, enabled: Boolean, pick: (LocalDate) -> Unit,
+    month: YearMonth, value: LocalDate, mark: DayMark, today: LocalDate, minDate: LocalDate, maxDate: LocalDate, enabled: Boolean, column: Dp, pick: (LocalDate) -> Unit,
 ) {
     val colors = DzhzTheme.colors
     val lead = month.firstDay.dayOfWeek.isoDayNumber - 1
     val weeks = (lead + month.numberOfDays + 6) / 7
     val row = minOf(DaysHeight / weeks, RowMax)
-    val dot = minOf(row - 2.dp, DotSize)
+    // 窄屏上一列比一行还窄：两边都得收住，不然首尾两列的圆会被翻页的边裁掉
+    val dot = minOf(row - 2.dp, column - 2.dp, DotSize)
+    val digits = DayText.copy(fontSize = DayText.fontSize.within(dot * 0.58f))
     val touch = rememberTouch(enabled, SpotlightPreset.OpaqueSmall1, follow = false, press = false, letGoOnScroll = true)
     Column(
         Modifier.fillMaxSize().touchable(touch).pressCells(touch, dot / 2) { at, size ->
@@ -252,7 +265,7 @@ private fun MonthDays(
                         val date = LocalDate(month.year, month.month, day)
                         DayCell(
                             date, Offset(col.toFloat(), week.toFloat()), mark.takeIf { it.date.yearMonth == month }, date == value, date == today,
-                            enabled && date in minDate..maxDate, date in minDate..maxDate, dot, Modifier.weight(1f).fillMaxHeight(),
+                            enabled && date in minDate..maxDate, date in minDate..maxDate, dot, digits, Modifier.weight(1f).fillMaxHeight(),
                         ) { pick(date) }
                     }
                 }
@@ -265,7 +278,7 @@ private fun Offset.inPixels(width: Float, row: Float) = Offset((x + 0.5f) * widt
 
 @Composable
 private fun DayCell(
-    date: LocalDate, cell: Offset, mark: DayMark?, selected: Boolean, today: Boolean, enabled: Boolean, inRange: Boolean, dot: Dp, modifier: Modifier, pick: () -> Unit,
+    date: LocalDate, cell: Offset, mark: DayMark?, selected: Boolean, today: Boolean, enabled: Boolean, inRange: Boolean, dot: Dp, digits: TextStyle, modifier: Modifier, pick: () -> Unit,
 ) {
     val colors = DzhzTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -280,10 +293,10 @@ private fun DayCell(
         modifier.selectable(selected, source, null, enabled, Role.RadioButton, pick)
             .semantics { contentDescription = dates.spoken(date, today) }
             .drawBehind {
-                if (today) drawCircle(ink(), 2.dp.toPx(), Offset(center.x, center.y + dot.toPx() / 2f - 6.dp.toPx()))
+                if (today) drawCircle(ink(), 2.dp.toPx(), Offset(center.x, center.y + maxOf(dot.toPx() / 2f - 6.dp.toPx(), digits.fontSize.toPx() * 0.62f)))
             },
         Alignment.Center,
-    ) { BasicText(date.day.toString(), style = DayText, color = { ink() }, maxLines = 1) }
+    ) { BasicText(date.day.toString(), style = digits, color = { ink() }, maxLines = 1) }
 }
 
 /** 选中的那颗圆，位置按“第几列、第几行”记；头尾各一根弹簧，换日子时拉长了流过去。 */
@@ -333,18 +346,18 @@ private fun LocalDate.cell(): Offset {
 }
 
 @Composable
-private fun YearMonths(year: Int, value: LocalDate, today: LocalDate, first: YearMonth, last: YearMonth, enabled: Boolean, pick: (YearMonth) -> Unit) {
+private fun YearMonths(year: Int, value: LocalDate, today: LocalDate, first: YearMonth, last: YearMonth, enabled: Boolean, pill: DpSize, pick: (YearMonth) -> Unit) {
     val dates = LocalUiWords.current.dates
     val colors = DzhzTheme.colors
     val touch = rememberTouch(enabled, SpotlightPreset.OpaqueSmall1, follow = false, press = false, letGoOnScroll = true)
     Column(
-        Modifier.fillMaxSize().touchable(touch).pressCells(touch, MonthPill.height / 2) { at, size ->
+        Modifier.fillMaxSize().touchable(touch).pressCells(touch, pill.height / 2) { at, size ->
             val col = (at.x / size.width * 3f).toInt()
             val row = (at.y / size.height * 4f).toInt()
             if (col !in 0..2 || row !in 0..3) return@pressCells null
             val month = YearMonth(year, row * 3 + col + 1)
             if (month == value.yearMonth || month !in first..last) null
-            else Rect(Offset((col + 0.5f) * size.width / 3f, (row + 0.5f) * size.height / 4f), Size.Zero).inflate(MonthPill.width.toPx() / 2f).let { it.copy(top = it.center.y - MonthPill.height.toPx() / 2f, bottom = it.center.y + MonthPill.height.toPx() / 2f) }
+            else Rect(Offset((col + 0.5f) * size.width / 3f, (row + 0.5f) * size.height / 4f), Size.Zero).inflate(pill.width.toPx() / 2f).let { it.copy(top = it.center.y - pill.height.toPx() / 2f, bottom = it.center.y + pill.height.toPx() / 2f) }
         },
     ) {
         repeat(4) { row ->
@@ -360,14 +373,14 @@ private fun YearMonths(year: Int, value: LocalDate, today: LocalDate, first: Yea
                         Alignment.Center,
                     ) {
                         Box(
-                            Modifier.size(MonthPill).drawBehind {
+                            Modifier.size(pill).drawBehind {
                                 val box = Rect(Offset.Zero, size)
                                 if (on) drawSolid(Path().apply { addContinuousRoundRect(box, size.height / 2f, size.height / 2f) }, box, colors.accent, solid = true, dark = touch.dark, touch = touch)
                             },
                             Alignment.Center,
                         ) {
                             Text(
-                                dates.month(month.month), fontSize = TextSizes.Body, fontWeight = FontWeight.Medium,
+                                dates.month(month.month), Modifier.padding(horizontal = 6.dp).shrinkToFit(), maxLines = 1, softWrap = false, fontSize = TextSizes.Body, fontWeight = FontWeight.Medium,
                                 color = if (on) colors.onAccent else if (!usable) colors.ink.copy(alpha = 0.24f) else if (month == today.yearMonth) colors.accent else colors.ink,
                             )
                         }
@@ -378,17 +391,34 @@ private fun YearMonths(year: Int, value: LocalDate, today: LocalDate, first: Yea
     }
 }
 
-/** 月历上的小圆钮、小胶囊：和大按钮同一种上沿细光。 */
+/** 放大系统字号时，写在格子里的字最多到 [room] 这么大，格子不跟着变，字也不出格。 */
 @Composable
-private fun RoundTap(label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true, content: @Composable (Color) -> Unit) {
+private fun TextUnit.within(room: Dp): TextUnit = with(LocalDensity.current) { minOf(this@within.toPx(), room.toPx()).toSp() }
+
+/**
+ * 月历上的小圆钮、小胶囊：和大按钮同一种上沿细光。
+ *
+ * @param primary 主色的底，一处只有一颗
+ * @param tips 悬停、长按时写出 [label]；自己写着字的不用
+ */
+@Composable
+internal fun RoundTap(
+    label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true, primary: Boolean = false, tips: Boolean = true, content: @Composable (Color) -> Unit,
+) {
+    val colors = DzhzTheme.colors
+    val tip = rememberIconTip()
+    if (tips) IconTipLabel(label, tip)
     val touch = rememberTouch(enabled, SpotlightPreset.OpaqueSmall1, follow = false)
     Box(
-        modifier.touchable(touch) { alpha = if (enabled) 1f else 0.4f }
-            .solidSurface(touch, ContinuousCapsule, LayerColors.card)
+        modifier.showsTip(tip, enabled && tips).touchable(touch) { alpha = if (enabled) 1f else 0.4f }
+            .solidSurface(touch, ContinuousCapsule, if (primary) colors.accent else LayerColors.card, solid = primary)
             .clickable(remember { MutableInteractionSource() }, null, enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         Alignment.Center,
-    ) { content(DzhzTheme.colors.ink) }
+    ) {
+        content(if (primary) colors.onAccent else colors.ink)
+        if (tips) IconTipPopup(tip)
+    }
 }
 
 /** 朝右的尖角，[turn] 是转了多少度（绘制阶段读）。 */

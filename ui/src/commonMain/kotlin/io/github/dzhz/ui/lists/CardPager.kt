@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.LocalUiWords
@@ -96,6 +97,8 @@ fun PageDots(pageCount: Int, position: () -> Float, onPage: (Int, Boolean) -> Un
     val off = on.copy(alpha = 0.25f)
     val plate = on.copy(alpha = 0.08f)
     val last = pageCount - 1
+    // 页数多、地方窄时圆点挨紧一些，两头不画到外面去
+    fun Density.pitchIn(width: Float) = minOf(DotPitch.toPx(), (width - DotTouch.toPx()).coerceAtLeast(0f) / last.coerceAtLeast(1))
     val words = LocalUiWords.current
     Box(
         modifier
@@ -107,8 +110,8 @@ fun PageDots(pageCount: Int, position: () -> Float, onPage: (Int, Boolean) -> Un
                 setProgress { emit(it.roundToInt().coerceIn(0, last), false); true }
             }
             .pointerInput(pageCount) {
-                val pitch = DotPitch.toPx()
                 awaitEachGesture {
+                    val pitch = pitchIn(size.width.toFloat()).coerceAtLeast(1f)
                     val down = awaitFirstDown()
                     val start = now().roundToInt()
                     val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
@@ -139,8 +142,9 @@ fun PageDots(pageCount: Int, position: () -> Float, onPage: (Int, Boolean) -> Un
             }
             .drawBehind {
                 val at = now()
+                val pitch = pitchIn(size.width)
                 // 圆点底下垫一条胶囊，和卡片分开一层
-                val plateSize = Size(DotPitch.toPx() * last + 38.dp.toPx(), 25.dp.toPx())
+                val plateSize = Size(pitch * last + 38.dp.toPx(), 25.dp.toPx())
                 drawRoundRect(
                     plate, Offset((size.width - plateSize.width) / 2f, (size.height - plateSize.height) / 2f),
                     plateSize, CornerRadius(plateSize.height / 2f),
@@ -149,7 +153,7 @@ fun PageDots(pageCount: Int, position: () -> Float, onPage: (Int, Boolean) -> Un
                     val near = (1f - abs(i - at)).coerceIn(0f, 1f)
                     drawCircle(
                         lerp(off, on, near), (3.5f + near).dp.toPx(),
-                        Offset(size.width / 2f + (i - last / 2f) * DotPitch.toPx(), size.height / 2f),
+                        Offset(size.width / 2f + (i - last / 2f) * pitch, size.height / 2f),
                     )
                 }
             },

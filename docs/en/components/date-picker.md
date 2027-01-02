@@ -6,7 +6,7 @@ order: 10
 
 # AppDatePickerDialog
 
-Picks a day. `AppDatePickerDialog` is a dialog with OK and Cancel. `DayCalendar` is the month view on its own, to be placed in a page.
+Picks a day. `AppDatePickerDialog` is a dialog with OK and Cancel beside the title. `DayCalendar` is the month view on its own, to be placed in a page.
 
 <Demo id="date-picker" :height="640" finger />
 
@@ -30,9 +30,11 @@ AppDatePickerDialog(
 
 ## Browsing does not select
 
-Swipe or tap the arrows to change the month. Tap the month and year to step back and see all twelve months. This is only browsing. A date is selected when you tap a day. A "Today" button appears when another day is selected or another month is shown, and selects today.
+Swipe or tap the arrows to change the month. Tap the month and year to step back and see all twelve months. This is only browsing. A date is selected when you tap a day. A "Today" button appears on the line below the date when another day is selected or another month is shown, and selects today.
 
 The dialog also works from the keyboard. Arrow keys move by a day or a week, Home and End go to the ends of the week, Page Up and Page Down change the month, or the year with Shift, and Enter confirms.
+
+When a column is narrower than 44dp, the selected circle shrinks to fit it. With large system text, the day numbers grow only as far as their cells allow.
 
 ## In a page
 

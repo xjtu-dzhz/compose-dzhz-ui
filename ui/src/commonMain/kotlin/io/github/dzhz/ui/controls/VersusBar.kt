@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -90,7 +90,7 @@ fun VersusBar(left: VersusSide, right: VersusSide, turn: VersusTurn?, modifier: 
             val edge = PAD.toPx() + VersusFigure.toPx() / 2f
             val seen = if (layoutDirection == LayoutDirection.Rtl) 1f - at.value else at.value
             reachLight(card, lerp(from, to, at.value.coerceIn(0f, 1f)), Offset(edge + (size.width - edge * 2f) * seen, center.y), size.width * 0.56f, base = 0f, strong = if (dark) 0.42f else 0.34f, alpha = shown.value)
-        }.height(72.dp).padding(horizontal = PAD),
+        }.heightIn(min = 72.dp).padding(horizontal = PAD, vertical = 8.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         Side(left, turn == VersusTurn.Left, turn == VersusTurn.Right, busy, mirrored = false)

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -282,7 +283,7 @@ fun InsightComposer(
 fun InsightToken(text: String, onClick: () -> Unit) {
     val touch = rememberTouch(light = SpotlightPreset.OpaqueSmall1, follow = false)
     Row(
-        Modifier.height(32.dp).touchable(touch).solidSurface(touch, ContinuousCapsule, LayerColors.button)
+        Modifier.heightIn(min = 32.dp).touchable(touch).solidSurface(touch, ContinuousCapsule, LayerColors.button)
             .clickable(remember { MutableInteractionSource() }, null, role = Role.DropdownList, onClick = onClick).padding(start = 12.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),

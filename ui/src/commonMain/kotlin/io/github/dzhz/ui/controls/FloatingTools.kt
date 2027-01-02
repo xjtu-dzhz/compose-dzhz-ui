@@ -153,24 +153,25 @@ fun FloatingTools(tools: List<FloatingTool>, modifier: Modifier = Modifier, vert
         if (down.value > 0.01f) drawCircle(colors.ink, 19.dp.toPx(), at.value, alpha = PRESS_SHADE * down.value)
     }.pickTool(slots, visible).onPlaced { slots.whole = it }.padding(if (vertical) 2.dp else 4.dp, if (vertical) 4.dp else 2.dp)
 
-    val content: @Composable () -> Unit = {
+    // 一条放不下时每个工具一起让窄，不把最后几个挤没
+    val content: @Composable (Modifier) -> Unit = { share ->
         for (label in slots.order) key(label) {
             val state = remember { MutableTransitionState(slots.settled) }
             state.targetState = label in slots.live
             if (state.isIdle && !state.currentState && !state.targetState) LaunchedEffect(Unit) { slots.drop(label) }
             val bounce = spring<Float>(0.6f, 158f, 0.001f)
             AnimatedVisibility(
-                state,
+                state, share,
                 enter = fadeIn(spring(1f, 500f)) + scaleIn(bounce, 0.3f) + if (vertical) expandVertically(spring(0.8f, 260f), Alignment.CenterVertically, clip = false) else expandHorizontally(spring(0.8f, 260f), Alignment.CenterHorizontally, clip = false),
                 exit = fadeOut(spring(1f, 900f)) + scaleOut(spring(1f, 632f), 0.3f) + if (vertical) shrinkVertically(spring(1f, 500f), Alignment.CenterVertically, clip = false) else shrinkHorizontally(spring(1f, 500f), Alignment.CenterHorizontally, clip = false),
             ) { slots.tools[label]?.let { Tool(it, slots, visible) } }
         }
         LaunchedEffect(Unit) { slots.settled = false }
     }
-    if (vertical) Column(frame, horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    if (vertical) Column(frame, horizontalAlignment = Alignment.CenterHorizontally) { content(Modifier.weight(1f, fill = false)) }
     else Row(frame, verticalAlignment = Alignment.CenterVertically) {
         if (title != null) RollText(title, Modifier.padding(start = 16.dp, end = 8.dp), fontWeight = FontWeight.Medium)
-        content()
+        content(Modifier.weight(1f, fill = false))
     }
 }
 
