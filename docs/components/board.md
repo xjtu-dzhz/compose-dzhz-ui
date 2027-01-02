@@ -26,12 +26,12 @@ val default = BoardLayout(
 val faces = mapOf(
     "weather" to CardFace(
         "weather", SoftIcons.Sun.duo, "天气",
-        colors = CardColors.of(Color(0xFFE8912D)), onClick = { openWeather() },
+        colors = CardColors.of(Color(0xFFE8912D)), onClick = { openWeather() }, art = SoftIcons.Sun,
         stat = "23°", statDetail = "晴", lines = listOf(CardLine("明天", detail = "19° / 26°")),
     ),
     "bill" to CardFace(
         "bill", SoftIcons.Wallet.duo, "账单",
-        colors = CardColors.of(Color(0xFF1F9D6B)), onClick = { openBill() }, stat = "¥1,284",
+        colors = CardColors.of(Color(0xFF1F9D6B)), onClick = { openBill() }, stat = "¥1,284", art = SoftIcons.Wallet,
     ),
 )
 
@@ -82,7 +82,7 @@ val board = rememberBoard(layout, onSave = { saved = BoardCodec.encode(it) })
 
 ## 添加和删除
 
-编辑态里每组标题旁有「+」，点它会把 `board.editing.addTo` 设成那一组，菜单由应用给：
+编辑态里每组标题旁有「+」和删除按钮。删除整组会先确认；点「+」会把 `board.editing.addTo` 设成那一组，菜单由应用给：
 
 ```kotlin
 BoardScaffold(
@@ -148,4 +148,5 @@ BoardScaffold(
 | `lines` / `onLink` | 大尺寸里逐条列的明细；带 `link` 的可以点 | 空 / `null` |
 | `statVeil` / `detailVeil` | 状态、说明是余额这类内容时给出，跟着[隐私遮罩](./privacy-veil)的开关遮住；明细用 `CardLine.veil`。点遮住的地方揭开整张卡，不会打开它 | `null` |
 | `tone` | `NORMAL`、`ACCENT`、`ALERT`、`MUTED` | `NORMAL` |
+| `art` | `icon` 对应的 `SoftIcon`，如 `SoftIcons.Sun`。给了它，角上的双层图标前一层是实心的；不给就两层都用 `icon` | `null` |
 | `sentence` | 状态是一句话，再短也不按数字排 | `false` |

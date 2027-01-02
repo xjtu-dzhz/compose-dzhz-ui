@@ -70,6 +70,8 @@ class SoftIcon internal constructor(val name: String, internal val parts: List<I
     val duo: ImageVector by lazy { draw(0.24f) }
     val solid: ImageVector by lazy { draw(1f, lines = false) }
 
+    internal val stacked by lazy { StackedIcon(this) }
+
     private fun draw(filled: Float, lines: Boolean = true) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = autoMirror).apply {
         // 选中才长出来的那块，平时没有
         for (part in parts) if (part.motion.grow > 0f) {
@@ -158,7 +160,7 @@ internal class IconMotion(
     companion object { val Still = IconMotion() }
 }
 
-private const val LineWidth = 1.9f
+internal const val LineWidth = 1.9f
 
 /** 只有线的图标选中时粗多少。 */
 private const val Bolder = 0.7f

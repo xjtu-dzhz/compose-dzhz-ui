@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.board.BOARD_BAR_HEIGHT
@@ -48,6 +47,7 @@ import io.github.dzhz.ui.board.CardLine
 import io.github.dzhz.ui.board.CardTone
 import io.github.dzhz.ui.board.rememberBoard
 import io.github.dzhz.ui.controls.PillButton
+import io.github.dzhz.ui.controls.SoftIcon
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
@@ -217,7 +217,7 @@ internal fun lifeFace(
 ): CardFace =
     when (key) {
         "weather" -> CardFace(
-            key, SoftIcons.Sun.duo, tr("天气", "Weather"), colors = CardColors.of(Color(0xFFE8912D)), onClick = { onOpen(key) },
+            key, SoftIcons.Sun.duo, tr("天气", "Weather"), colors = CardColors.of(Color(0xFFE8912D)), art = SoftIcons.Sun, onClick = { onOpen(key) },
             stat = "23°", statDetail = tr("晴，傍晚转多云", "Sunny, cloudy by evening"),
             lines = listOf(
                 CardLine(tr("明天", "Tomorrow"), detail = "19° / 26°"),
@@ -233,20 +233,20 @@ internal fun lifeFace(
             val finished = tr("完成", "Done")
             val left = todos.count { it.first !in done }
             CardFace(
-                key, SoftIcons.Checklist.duo, tr("待办", "To do"), colors = CardColors.of(Color(0xFF2B76FF)), onClick = { onOpen(key) },
+                key, SoftIcons.Checklist.duo, tr("待办", "To do"), colors = CardColors.of(Color(0xFF2B76FF)), art = SoftIcons.Checklist, onClick = { onOpen(key) },
                 stat = if (left == 0) tr("都做完了", "All done") else tr("还剩 $left 件", "$left left"),
                 lines = todos.map { (id, text, time) -> CardLine(text, link = id, detail = if (id in done) finished else time) },
                 onLink = onToggle,
             )
         }
         "water" -> CardFace(
-            key, SoftIcons.Drop.duo, tr("喝水", "Water"), colors = CardColors.of(Color(0xFF1AA6C9)), onClick = onDrink,
+            key, SoftIcons.Drop.duo, tr("喝水", "Water"), colors = CardColors.of(Color(0xFF1AA6C9)), art = SoftIcons.Drop, onClick = onDrink,
             stat = tr("$cups 杯", if (cups == 1) "1 cup" else "$cups cups"), statDetail = tr("目标 8 杯，点一下加一杯", "Goal 8, tap to add one"),
         )
-        "alarm" -> CardFace(key, SoftIcons.Alarm.duo, tr("闹钟", "Alarm"), colors = CardColors.of(Color(0xFF7A5CE0)), onClick = { onOpen(key) }, stat = "7:20", statDetail = tr("工作日", "Weekdays"))
-        "album" -> CardFace(key, SoftIcons.Photos.duo, tr("相册", "Photos"), colors = CardColors.of(Color(0xFFD94F8A)), onClick = { onOpen(key) }, stat = tr("12 张新照片", "12 new photos"), sentence = true)
+        "alarm" -> CardFace(key, SoftIcons.Alarm.duo, tr("闹钟", "Alarm"), colors = CardColors.of(Color(0xFF7A5CE0)), art = SoftIcons.Alarm, onClick = { onOpen(key) }, stat = "7:20", statDetail = tr("工作日", "Weekdays"))
+        "album" -> CardFace(key, SoftIcons.Photos.duo, tr("相册", "Photos"), colors = CardColors.of(Color(0xFFD94F8A)), art = SoftIcons.Photos, onClick = { onOpen(key) }, stat = tr("12 张新照片", "12 new photos"), sentence = true)
         "bill" -> CardFace(
-            key, SoftIcons.Wallet.duo, tr("账单", "Spending"), colors = CardColors.of(Color(0xFF1F9D6B)), onClick = { onOpen(key) },
+            key, SoftIcons.Wallet.duo, tr("账单", "Spending"), colors = CardColors.of(Color(0xFF1F9D6B)), art = SoftIcons.Wallet, onClick = { onOpen(key) },
             stat = tr("¥1,284", "$182"), statDetail = tr("本月已花，比上月少 8%", "This month, 8% less than last"),
             lines = listOf(
                 CardLine(tr("超市", "Groceries"), detail = tr("今天 · ¥86.40", "Today · $12.40")),
@@ -255,19 +255,19 @@ internal fun lifeFace(
             ),
         )
         "bus" -> CardFace(
-            key, SoftIcons.Bus.duo, tr("公交", "Bus"), colors = CardColors.of(Color(0xFFDB6A2B)), onClick = { onOpen(key) },
+            key, SoftIcons.Bus.duo, tr("公交", "Bus"), colors = CardColors.of(Color(0xFFDB6A2B)), art = SoftIcons.Bus, onClick = { onOpen(key) },
             stat = tr("6 分钟", "6 min"), statDetail = tr("12 路，还有 3 站", "Line 12, 3 stops away"),
         )
         "parcel" -> CardFace(
-            key, SoftIcons.Box.duo, tr("快递", "Parcel"), colors = CardColors.of(Color(0xFFB07A3A)), onClick = { onOpen(key) },
+            key, SoftIcons.Box.duo, tr("快递", "Parcel"), colors = CardColors.of(Color(0xFFB07A3A)), art = SoftIcons.Box, onClick = { onOpen(key) },
             stat = tr("今天送达", "Arriving today"), statDetail = tr("放在门口", "Left at the door"), sentence = true, tone = CardTone.ACCENT,
         )
         "steps" -> CardFace(
-            key, SoftIcons.Run.duo, tr("步数", "Steps"), colors = CardColors.of(Color(0xFF3E9B4F)), onClick = { onOpen(key) },
+            key, SoftIcons.Run.duo, tr("步数", "Steps"), colors = CardColors.of(Color(0xFF3E9B4F)), art = SoftIcons.Run, onClick = { onOpen(key) },
             stat = "8,420", statDetail = tr("离目标还差 1,580", "1,580 to go"),
         )
         "movie" -> CardFace(
-            key, SoftIcons.Film.duo, tr("想看", "Watchlist"), colors = CardColors.of(Color(0xFF8A56C9)), onClick = { onOpen(key) },
+            key, SoftIcons.Film.duo, tr("想看", "Watchlist"), colors = CardColors.of(Color(0xFF8A56C9)), art = SoftIcons.Film, onClick = { onOpen(key) },
             stat = tr("5 部", "5 films"), statDetail = tr("这周上映 2 部", "2 out this week"),
             lines = listOf(
                 CardLine(tr("海边的夏天", "Summer by the Sea"), detail = tr("周五 19:30", "Fri 19:30")),
@@ -275,11 +275,11 @@ internal fun lifeFace(
                 CardLine(tr("末班车", "The Last Train"), detail = tr("还没排片", "No showtimes yet")),
             ),
         )
-        "recipe" -> CardFace(key, SoftIcons.Meal.duo, tr("今晚吃什么", "Dinner"), colors = CardColors.of(Color(0xFFD9534F)), onClick = { onOpen(key) }, stat = tr("番茄炖牛腩", "Tomato beef stew"), sentence = true)
-        "plant" -> CardFace(key, SoftIcons.Flower.duo, tr("浇花", "Plants"), colors = CardColors.of(Color(0xFF4C9A62)), onClick = { onOpen(key) }, stat = tr("该浇水了", "Needs water"), tone = CardTone.ALERT)
-        "light" -> CardFace(key, SoftIcons.Idea.duo, tr("灯", "Lights"), colors = CardColors.of(Color(0xFFD6A01E)), onClick = { onOpen(key) }, stat = tr("客厅开着", "Living room is on"), sentence = true)
+        "recipe" -> CardFace(key, SoftIcons.Meal.duo, tr("今晚吃什么", "Dinner"), colors = CardColors.of(Color(0xFFD9534F)), art = SoftIcons.Meal, onClick = { onOpen(key) }, stat = tr("番茄炖牛腩", "Tomato beef stew"), sentence = true)
+        "plant" -> CardFace(key, SoftIcons.Flower.duo, tr("浇花", "Plants"), colors = CardColors.of(Color(0xFF4C9A62)), art = SoftIcons.Flower, onClick = { onOpen(key) }, stat = tr("该浇水了", "Needs water"), tone = CardTone.ALERT)
+        "light" -> CardFace(key, SoftIcons.Idea.duo, tr("灯", "Lights"), colors = CardColors.of(Color(0xFFD6A01E)), art = SoftIcons.Idea, onClick = { onOpen(key) }, stat = tr("客厅开着", "Living room is on"), sentence = true)
         "book" -> CardFace(
-            key, SoftIcons.Read.duo, tr("在读", "Reading"), colors = CardColors.of(Color(0xFF4A6FA5)), onClick = { onOpen(key) },
+            key, SoftIcons.Read.duo, tr("在读", "Reading"), colors = CardColors.of(Color(0xFF4A6FA5)), art = SoftIcons.Read, onClick = { onOpen(key) },
             stat = "62%", statDetail = tr("还剩两章", "Two chapters left"),
         )
         else -> error("Unknown card: $key")
@@ -387,15 +387,15 @@ private fun PageHeadDemo() {
 
 @Composable
 private fun tripFaces(pick: (Int) -> Unit): Map<String, CardFace> {
-    fun face(key: String, icon: ImageVector, title: String, note: String, color: Color, onClick: () -> Unit = {}) =
-        CardFace(key, icon, title, note, CardColors.of(color), onClick)
+    fun face(key: String, icon: SoftIcon, title: String, note: String, color: Color, onClick: () -> Unit = {}) =
+        CardFace(key, icon.duo, title, note, CardColors.of(color), onClick, art = icon)
     return listOf(
-        face("dusk", SoftIcons.Boat.duo, tr("傍晚", "Dusk"), tr("渐变、小图案，加一条停在大卡上的船", "A gradient, a small pattern and a boat resting on the card"), Color(0xFFC96A4A)) { pick(0) },
-        face("hills", SoftIcons.Mountain.duo, tr("山里", "Hills"), tr("换个主体", "Another subject"), Color(0xFF2F8A5F)) { pick(1) },
-        face("plain", SoftIcons.Palette.duo, tr("纯色", "Solid"), "", Color(0xFF2F6BFF)) { pick(2) },
-        face("none", SoftIcons.Broken.duo, tr("不要图", "None"), "", Color(0xFF6B7280)) { pick(3) },
-        face("hotel", SoftIcons.Idea.duo, tr("住处", "Stay"), tr("海边小屋，明早十一点前退房", "Beach cottage, check out by 11 tomorrow"), Color(0xFFD6A01E)),
-        face("walk", SoftIcons.Run.duo, tr("步道", "Trail"), tr("沿海 4 公里，走一个半小时", "4 km along the coast, about 90 minutes"), Color(0xFF3E9B4F)),
-        face("food", SoftIcons.Meal.duo, tr("想吃的店", "Places to eat"), tr("记了 6 家", "6 saved"), Color(0xFFD9534F)),
+        face("dusk", SoftIcons.Boat, tr("傍晚", "Dusk"), tr("渐变、小图案，加一条停在大卡上的船", "A gradient, a small pattern and a boat resting on the card"), Color(0xFFC96A4A)) { pick(0) },
+        face("hills", SoftIcons.Mountain, tr("山里", "Hills"), tr("换个主体", "Another subject"), Color(0xFF2F8A5F)) { pick(1) },
+        face("plain", SoftIcons.Palette, tr("纯色", "Solid"), "", Color(0xFF2F6BFF)) { pick(2) },
+        face("none", SoftIcons.Broken, tr("不要图", "None"), "", Color(0xFF6B7280)) { pick(3) },
+        face("hotel", SoftIcons.Idea, tr("住处", "Stay"), tr("海边小屋，明早十一点前退房", "Beach cottage, check out by 11 tomorrow"), Color(0xFFD6A01E)),
+        face("walk", SoftIcons.Run, tr("步道", "Trail"), tr("沿海 4 公里，走一个半小时", "4 km along the coast, about 90 minutes"), Color(0xFF3E9B4F)),
+        face("food", SoftIcons.Meal, tr("想吃的店", "Places to eat"), tr("记了 6 家", "6 saved"), Color(0xFFD9534F)),
     ).associateBy { it.key }
 }

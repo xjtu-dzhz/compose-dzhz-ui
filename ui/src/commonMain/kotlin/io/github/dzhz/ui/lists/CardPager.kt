@@ -122,13 +122,18 @@ fun PageDots(pageCount: Int, position: () -> Float, onPage: (Int, Boolean) -> Un
                         return@awaitEachGesture
                     }
                     var shown = start
-                    horizontalDrag(drag.id) { change ->
-                        change.consume()
-                        val target = (start + ((change.position.x - down.position.x) / pitch).roundToInt()).coerceIn(0, last)
+                    fun follow(x: Float) {
+                        val target = (start + ((x - down.position.x) / pitch).roundToInt()).coerceIn(0, last)
                         if (target != shown) {
                             shown = target
                             emit(target, true)
                         }
+                    }
+                    // 越过阈值的这一下也算：划得快时它可能就是唯一的一下
+                    follow(drag.position.x)
+                    horizontalDrag(drag.id) { change ->
+                        change.consume()
+                        follow(change.position.x)
                     }
                 }
             }

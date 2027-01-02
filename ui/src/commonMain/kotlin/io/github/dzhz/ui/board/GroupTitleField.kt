@@ -13,12 +13,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +58,6 @@ internal fun GroupTitleField(
     muted: Color,
     fill: Color,
     onRename: (String) -> Unit,
-    onFocusChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     trailing: @Composable () -> Unit = {},
 ) {
@@ -70,8 +67,6 @@ internal fun GroupTitleField(
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
-    val latestFocusChange by rememberUpdatedState(onFocusChange)
-    DisposableEffect(Unit) { onDispose { latestFocusChange(false) } }
     val accent = DzhzTheme.colors.accent
     FieldShell(focused, Corners.Block, modifier.fillMaxHeight(), fill = fill) { Row(
         Modifier.fillMaxHeight().padding(start = 12.dp, end = 2.dp),
@@ -96,7 +91,6 @@ internal fun GroupTitleField(
                     .onFocusChanged {
                         if (it.isFocused && !focused) value = value.copy(selection = TextRange(value.text.length))
                         focused = it.isFocused
-                        latestFocusChange(it.isFocused)
                     },
                 singleLine = true,
                 textStyle = TextStyle(fontFamily = AppFontFamily, color = ink, fontSize = TextSizes.Body, fontWeight = FontWeight.Bold),

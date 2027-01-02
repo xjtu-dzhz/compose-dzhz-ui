@@ -66,6 +66,22 @@ class WideFiguresTest {
         }
     }
 
+    /** 3×2 的左半边放不下大号数字时缩小，不截成省略号。 */
+    @Test fun panoramaFigureShrinksInsteadOfTruncating() {
+        val lines = listOf(CardLine("One", detail = "1"))
+        InputScene.run(InputProfile.Touch, {
+            Box(Modifier.size(250.dp, 160.dp)) {
+                val input = TileFaceInput("¥1284.50", lines, null, true, Color.Red, Color.Black, Color.Gray, Color.Blue)
+                with(input) { FaceOfShape(CardShape.Panorama, face.copy(stat = "¥1284.50", lines = lines), 3f) }
+            }
+        }) {
+            val read = assertNotNull(assertNotNull(findNode("¥1284.50")).config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action)
+            val layouts = mutableListOf<TextLayoutResult>()
+            assertTrue(read(layouts))
+            assertTrue(!layouts.single().isLineEllipsized(0))
+        }
+    }
+
     @Test fun anIncompleteLastRowKeepsItsColumnAndUsesCurrentLinks() {
         val entries = mutableStateOf(listOf("One", "Two", "Three"))
         val clicked = mutableListOf<String>()

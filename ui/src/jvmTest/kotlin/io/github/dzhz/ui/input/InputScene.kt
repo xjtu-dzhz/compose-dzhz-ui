@@ -107,6 +107,27 @@ internal class InputScene private constructor(
         advance(800)
     }
 
+    /** 鼠标左键：按下、挪动、抬起分开送，中间可以停下来。 */
+    fun mouseDown(at: Offset) = mouse(PointerEventType.Press, at, pressed = true, button = PointerButton.Primary)
+    fun mouseMove(at: Offset) = mouse(PointerEventType.Move, at, pressed = true)
+    fun mouseUp(at: Offset) = mouse(PointerEventType.Release, at, pressed = false, button = PointerButton.Primary)
+
+    private fun mouse(event: PointerEventType, at: Offset, pressed: Boolean, button: PointerButton? = null) {
+        scene.sendPointerEvent(event, at, timeMillis = now, type = PointerType.Mouse, buttons = PointerButtons(isPrimaryPressed = pressed), button = button)
+        frame()
+    }
+
+    /** 一下就到位：从按下到抬起之间只有一次挪动，低帧率或拖得很快时就是这样。 */
+    fun flick(from: Offset, to: Offset, type: PointerType) {
+        val held = PointerButtons(isPrimaryPressed = true)
+        scene.sendPointerEvent(PointerEventType.Press, from, timeMillis = now, type = type, buttons = held, button = PointerButton.Primary)
+        frame()
+        scene.sendPointerEvent(PointerEventType.Move, to, timeMillis = now, type = type, buttons = held)
+        frame()
+        scene.sendPointerEvent(PointerEventType.Release, to, timeMillis = now, type = type, buttons = PointerButtons(), button = PointerButton.Primary)
+        advance(800)
+    }
+
     /** 一根手指：按下、挪动、抬起分开送，中间可以停下来看状态。 */
     fun touchDown(at: Offset) = touch(PointerEventType.Press, at, pressed = true)
     fun touchMove(at: Offset, frameMs: Long = 16) = touch(PointerEventType.Move, at, pressed = true, frameMs = frameMs)
