@@ -15,10 +15,16 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--simulator", action="store_true", help="仅打包 x86_64 模拟器版本")
+parser.add_argument("--debug", action="store_true", help="打包 ARM64 Debug 版本（PR 全链路验证用）")
 args = parser.parse_args()
+if args.simulator and args.debug:
+    raise SystemExit("不能同时指定 --simulator 和 --debug")
 if args.simulator:
     target, abi, mode = "ohosX64", "x86_64", "debug"
     output = root / "build/simulator"
+elif args.debug:
+    target, abi, mode = "ohosArm64", "arm64-v8a", "debug"
+    output = root / "build/artifacts"
 else:
     target, abi, mode = "ohosArm64", "arm64-v8a", "release"
     output = root / "build/artifacts"
@@ -79,7 +85,7 @@ with tempfile.TemporaryDirectory(dir=work, prefix="host.") as folder:
     if args.simulator:
         check.append("--simulator")
     subprocess.run(check, check=True)
-    name = "x86_64" if args.simulator else "arm64"
+    name = "x86_64" if args.simulator else ("arm64-debug" if args.debug else "arm64")
     destination = output / f"dzhz-ui-{version}-ohos-{name}-unsigned.hap"
     shutil.copy2(hap, destination)
     print(destination, destination.stat().st_size)

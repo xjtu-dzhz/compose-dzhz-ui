@@ -30,7 +30,15 @@ import kotlin.math.abs
  *
  * 挂在导航宿主外面：页面跟着手指缩小时坐标不跟着变。
  */
-fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
+fun Modifier.swipeBack(enabled: () -> Boolean): Modifier =
+    swipeBack(enabled = enabled, onStart = {}, onCancel = {}, onCommit = {})
+
+internal fun Modifier.swipeBack(
+    enabled: () -> Boolean,
+    onStart: () -> Unit = {},
+    onCancel: () -> Unit = {},
+    onCommit: () -> Unit = {},
+): Modifier = composed {
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher ?: return@composed this
     val input = remember(dispatcher) { SwipeBackInput() }
     DisposableEffect(dispatcher, input) {
@@ -38,6 +46,9 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
         onDispose { input.detach() }
     }
     val allowed by rememberUpdatedState(enabled)
+    val latestStart by rememberUpdatedState(onStart)
+    val latestCancel by rememberUpdatedState(onCancel)
+    val latestCommit by rememberUpdatedState(onCommit)
     pointerInput(input) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -54,6 +65,7 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
             val tracker = VelocityTracker()
             var at = origin
             var lifted = false
+            latestStart()
             input.backStarted(event(at))
             try {
                 while (true) {
@@ -75,7 +87,13 @@ fun Modifier.swipeBack(enabled: () -> Boolean): Modifier = composed {
                 // 起手靠右时剩下的路可能不够这么宽，过半就算
                 val far = at.x - origin.x > minOf(width * COMMIT_FRACTION, reach / 2f)
                 // 往回甩算反悔
-                if (lifted && (speed > fling || far && speed > -fling)) input.backCompleted() else input.backCancelled()
+                if (lifted && (speed > fling || far && speed > -fling)) {
+                    latestCommit()
+                    input.backCompleted()
+                } else {
+                    latestCancel()
+                    input.backCancelled()
+                }
             }
         }
     }

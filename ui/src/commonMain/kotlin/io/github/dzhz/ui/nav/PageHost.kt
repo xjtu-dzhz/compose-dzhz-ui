@@ -7,22 +7,32 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.preferredFrameRate
+import io.github.dzhz.ui.glass.base.LocalPreparationBudget
+import io.github.dzhz.ui.glass.base.PreparationBudget
 import io.github.dzhz.ui.page.LocalEnterAnimations
 import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageTransitionRunning
@@ -52,7 +62,8 @@ private val PageHostEffects = NavDisplayEffects(enableCornerClip = false)
  * 整个应用的页面：栈底一页用 [rootPage] 登记，其余用 [page]。从卡片、圆钮打开的页从那一块长大，返回收回去；
  * 在页面里右滑也能返回，跟手、可以反悔。
  *
- * 转场途中的页不接触摸、不演入场，被盖住的页算看不见（见 [LocalPageVisible]）、跟着往后退，都在这里。
+ * 转场中的页不接按压、不演入场。卡片接近落稳时，可用 [openingCardScroll] 登记能提前滚动的列表。
+ * 被盖住的页算看不见（见 [LocalPageVisible]）、跟着往后退。
  * 压栈时要先调 [ExpandOrigins.onPush]。
  *
  * @param screenCornerPx 屏幕圆角，页面放大到全屏时四角和它接上
@@ -68,19 +79,97 @@ fun PageHost(
     pages: PageEntries.(expand: (KClass<out PageRoute>) -> PageTransition) -> Unit,
 ) {
     val expand = rememberExpandTransitions(screenCornerPx)
-    Box(modifier.fillMaxSize().swipeBack { backStack.size > 1 && canSwipeBack() }) {
-        val nested = LocalHasExpandOverlay.current
-        CompositionLocalProvider(LocalHasExpandOverlay provides true) {
+    val nested = LocalHasExpandOverlay.current
+    val returnPrep = if (!nested) remember { ReturnPreparation() } else null
+    val budget = if (!nested) LocalPreparationBudget.current else null
+    if (!nested) {
+        DisposableEffect(Unit) {
+            onDispose {
+                returnPrep?.reset()
+                ExpandOrigins.updateViewportSize(Size.Zero)
+            }
+        }
+        LaunchedEffect(backStack, returnPrep, budget) {
+            snapshotFlow {
+                val covered = ExpandOrigins.coveredFromOrigin.value
+                val idle = ExpandOrigins.contentTransition.value == null
+                covered to idle
+            }.collect { (covered, idle) ->
+                val top = backStack.lastOrNull() as? PageRoute
+                val origin = top?.let { ExpandOrigins.originOf(it::class) }
+                returnPrep?.onDetailState(
+                    coveredFromOrigin = covered,
+                    settling = !idle,
+                    origin = origin,
+                    hasHomeBackdrop = origin != null && !origin.gone,
+                )
+                if (returnPrep != null && returnPrep.state == ReturnPreparation.State.SettledReady && !returnPrep.prepareReady) {
+                    val rev = returnPrep.revision
+                    withFrameNanos { }
+                    val permit = if (budget != null) budget.request(PreparationBudget.Part.Return) else null
+                    try {
+                        if (budget == null || permit != null) {
+                            val currentTop = backStack.lastOrNull() as? PageRoute
+                            val currentOrigin = currentTop?.let { ExpandOrigins.originOf(it::class) }
+                            if (currentOrigin != null && !currentOrigin.gone && ExpandOrigins.contentTransition.value == null) {
+                                returnPrep.markReady(rev)
+                            }
+                        }
+                    } finally {
+                        permit?.release()
+                    }
+                }
+            }
+        }
+    }
+    val topRoute = backStack.lastOrNull() as? PageRoute
+    val topRouteId = remember(backStack) { { (backStack.lastOrNull() as? PageRoute)?.id } }
+    DisposableEffect(topRouteId) {
+        val unregister = ExpandOrigins.registerHostTop(topRouteId)
+        onDispose(unregister)
+    }
+    val lastStack = remember(backStack) { arrayOfNulls<PageRoute>(1) to intArrayOf(backStack.size) }
+    SideEffect {
+        val prevTop = lastStack.first[0]
+        val prevSize = lastStack.second[0]
+        val curSize = backStack.size
+        lastStack.first[0] = topRoute
+        lastStack.second[0] = curSize
+        val cancelled = ExpandOrigins.cancelPendingIfPopped()
+        if (!cancelled && prevTop != null && curSize == prevSize - 1 && backStack.none { it === prevTop }) {
+            returnPrep?.consumeForReturn()
+            ExpandOrigins.onPop(prevTop)
+        }
+    }
+    Box(
+        modifier.fillMaxSize()
+            .let {
+                if (!nested) it.onSizeChanged { s -> ExpandOrigins.updateViewportSize(Size(s.width.toFloat(), s.height.toFloat())) }
+                else it
+            }
+            .swipeBack(
+                enabled = { backStack.size > 1 && canSwipeBack() },
+                onStart = { returnPrep?.onEdgeGestureStart() },
+                onCancel = { returnPrep?.onEdgeGestureCancel() },
+                onCommit = { returnPrep?.consumeForReturn() },
+            ),
+    ) {
+        val scroll = remember(backStack) { OpeningScroll(backStack) }
+        CompositionLocalProvider(
+            LocalHasExpandOverlay provides true,
+            LocalOpeningScroll provides scroll,
+            LocalReturnPreparation provides returnPrep,
+        ) {
             NavDisplay(backStack = backStack, onBack = onBack, effects = PageHostEffects) { pages(expand) }
         }
         if (!nested) ExpandOverlay(screenCornerPx)
-        OpeningTouchGuard(backStack)
+        OpeningTouchGuard(backStack, scroll, screenCornerPx)
     }
 }
 
-/** 展开中让触点命中这一层，避免点到页面按钮。这里不消费移动，外层的 swipeBack 仍可接管右滑。 */
+/** 展开中让触点命中这一层，避免点到页面按钮。只有已登记的主列表能接手纵滑，外层的 swipeBack 仍可接管右滑。 */
 @Composable
-private fun BoxScope.OpeningTouchGuard(backStack: PageStack) {
+private fun BoxScope.OpeningTouchGuard(backStack: PageStack, scroll: OpeningScroll, cornerPx: Float) {
     val blocking by remember(backStack) {
         derivedStateOf {
             val live = ExpandOrigins.contentTransition.value ?: return@derivedStateOf false
@@ -93,14 +182,12 @@ private fun BoxScope.OpeningTouchGuard(backStack: PageStack) {
     Layout(
         modifier = Modifier.matchParentSize(),
         content = {
-            Spacer(Modifier.fillMaxSize().pointerInput(Unit) {
-                awaitPointerEventScope { while (true) awaitPointerEvent() }
-            })
+            Spacer(Modifier.fillMaxSize().guardOpeningScroll(scroll, backStack.lastOrNull(), cornerPx))
         },
     ) { measurables, constraints ->
         val guard = measurables.single().measure(constraints)
         layout(guard.width, guard.height) {
-            if (blocking) guard.place(0, 0)
+            if (blocking || (scroll.heldBy != null && backStack.lastOrNull() === scroll.heldBy)) guard.place(0, 0)
         }
     }
 }
@@ -149,6 +236,13 @@ fun PageFrame(
     val enter = remember(scope, outerEnter) { PageSignal { !settling && outerEnter.value } }
     val moving = remember(scope) { PageSignal { settling } }
     val visible = remember(scope, outerVisible) { PageSignal { outerVisible.value && !covered } }
+    val isTransparent = behind.isSpecified && behind.alpha < 1f
+    if (isTransparent) {
+        DisposableEffect(type) {
+            ExpandOrigins.acquireTransparent(type)
+            onDispose { ExpandOrigins.releaseTransparent(type) }
+        }
+    }
     CompositionLocalProvider(LocalEnterAnimations provides enter, LocalPageSettling provides moving, LocalPageVisible provides visible) {
         // 转场只改画出来的样子，命中区域还是整屏原位：不拦的话，页面缩回卡片的路上点屏幕会点中它原位置上的按钮
         Box(Modifier.fillMaxSize().swallowTouches { settling && !scope.canUseOpeningPage(type) }) {
@@ -204,14 +298,20 @@ internal fun RootPageShade(depth: () -> Float) {
 /** 从卡片长大的页，飞在半空的那一块画在这里。盖在所有页面上面。 */
 @Composable
 fun ExpandOverlay(screenCornerPx: Float) {
-    if (ExpandOrigins.contentTransition.value != null) {
+    val active = ExpandOrigins.contentTransition.value
+    if (active != null) {
         // 自适应刷新率下没人声明就按低档出帧：转场在跑时每帧重画这一层，替整段转场要高帧率
         Box(
             Modifier.fillMaxSize().preferredFrameRate(FrameRateCategory.High)
                 .drawBehind { ExpandOrigins.contentTransition.value?.progress },
         )
     }
-    OriginContentOverlay(screenCornerPx, LayerColors.card)
+    val overlayColor = if (active?.origin?.let { ExpandOrigins.isTransparentOrigin(it) } == true) {
+        Color.Transparent
+    } else {
+        LayerColors.card
+    }
+    OriginContentOverlay(screenCornerPx, overlayColor)
 }
 
 internal fun Modifier.swallowTouches(active: () -> Boolean): Modifier = pointerInput(Unit) {

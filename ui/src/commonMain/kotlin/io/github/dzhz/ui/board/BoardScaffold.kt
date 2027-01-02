@@ -64,6 +64,7 @@ import io.github.dzhz.ui.controls.Glyphs
 import io.github.dzhz.ui.feedback.overScrollVertical
 import io.github.dzhz.ui.motion.windowMotionScale
 import io.github.dzhz.ui.glass.GlassPageBackdrop
+import io.github.dzhz.ui.glass.liveSource
 import io.github.dzhz.ui.glass.LocalWallpaperGlass
 import io.github.dzhz.ui.glass.SampleForGlassBar
 import io.github.dzhz.ui.head.HeadImage
@@ -76,7 +77,11 @@ import io.github.dzhz.ui.nav.RecedingContent
 import io.github.dzhz.ui.nav.recede
 import io.github.dzhz.ui.overlay.DialogButtons
 import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.page.LocalPageTransitionRunning
 import io.github.dzhz.ui.page.LocalPageVisible
+import io.github.dzhz.ui.page.LocalTabPreparation
+import io.github.dzhz.ui.glass.base.BoardPreDrawSample
+import io.github.dzhz.ui.glass.base.LocalBoardPreDrawObserver
 import io.github.dzhz.ui.glass.base.LocalBoardPreparation
 import io.github.dzhz.ui.platform.BackHandler
 import io.github.dzhz.ui.surface.CardLight
@@ -212,12 +217,49 @@ fun BoardScaffold(
     val editing = board.editing
     val motion = board.motion
     val preparation = LocalBoardPreparation.current
-    if (preparation != null) {
+    val preDrawObserver = LocalBoardPreDrawObserver.current
+    val tabs = LocalTabPreparation.current
+    val touching = if (preparation != null || preDrawObserver != null || tabs != null) remember { mutableStateOf(false) } else null
+    if (touching != null) {
         val visible = LocalPageVisible.current
-        LaunchedEffect(board, visible, preparation) {
-            preparation {
-                visible.value && !board.scroll.isScrollInProgress && !board.session.draggingTile && !board.ghostSettling
+        val transition = LocalPageTransitionRunning.current
+        val canInteract = rememberUpdatedState(enabled)
+        val latestPage = rememberUpdatedState(page)
+        val latestCorner = rememberUpdatedState(look.corner)
+        val busy = remember(board, touching) {
+            {
+                touching.value || board.scroll.isScrollInProgress || board.session.draggingTile ||
+                    board.ghostSettling || board.editing.on
             }
+        }
+        val idle = remember(visible, transition, canInteract, busy) {
+            { visible.value && !transition.value && canInteract.value && !busy() }
+        }
+        if (tabs != null) DisposableEffect(tabs, visible, busy) {
+            val remove = tabs.observe { visible.value && busy() }
+            onDispose { remove() }
+        }
+        if (preparation != null) LaunchedEffect(visible, transition, preparation, idle) {
+            preparation(idle)
+        }
+        if (preDrawObserver != null) DisposableEffect(preDrawObserver, board, density, idle) {
+            val sample = BoardPreDrawSample(
+                backdrop = { latestPage.value.liveSource() },
+                cardBounds = {
+                    val root = board.session.rootCoords?.takeIf { it.isAttached }
+                    if (root == null) null
+                    else {
+                        val tiles = board.liveLayout.groups.firstOrNull()?.tiles
+                        val tile = tiles?.firstOrNull { it.faceKey == "weather" } ?: tiles?.firstOrNull()
+                        val coords = tile?.let { board.session.tileCoords[it.id] }?.takeIf { it.isAttached }
+                        coords?.let { root.localBoundingBoxOf(it, clipBounds = false) }
+                    }
+                },
+                cornerPx = { with(density) { latestCorner.value.toPx() } },
+                idle = idle,
+            )
+            val remove = preDrawObserver.observe(sample)
+            onDispose { remove() }
         }
     }
     val session = board.session
@@ -250,7 +292,10 @@ fun BoardScaffold(
     }
     LaunchedEffect(Unit) { board.holdReorder(haptic) }
 
-    val gestures = board.gestureModifier(searching = !enabled, collapsible = topInset > 0.dp, barBottomPx = with(density) { topInset.toPx() }, haptic)
+    val gestures = board.gestureModifier(
+        searching = !enabled, collapsible = topInset > 0.dp, barBottomPx = with(density) { topInset.toPx() },
+        haptic = haptic, touching = touching,
+    )
     if (page != null) BoardBarSampling(page, board)
     Box(Modifier.pageRoot(board, gestures).then(head?.rootModifier ?: Modifier)) {
         Box(Modifier.matchParentSize().then(page?.recordInto(Modifier) ?: Modifier)) {
@@ -443,7 +488,7 @@ private fun GroupItem(env: BoardEnv, index: Int, group: BoardGroup, first: Boole
                     ?: (it.positionInRoot().y - board.session.pageOrigin.y)
                 board.groupTops[group.id] = top
                 // 进到视口下方一屏以内就记下（只增不减），这一组才组合真内容
-                if (top < staging.nearLimitPx && group.id !in staging.nearGroups) staging.nearGroups += group.id
+                if (top < staging.nearLimitPx() && group.id !in staging.nearGroups) staging.nearGroups += group.id
             },
     ) {
         Spacer(Modifier.height(gap))
@@ -504,7 +549,7 @@ private class GroupStaging(
     val composed: MutableIntState,
     /** 进过视口附近（下方一屏以内）的组；首屏以外的组只在这里面才组合真内容。 */
     val nearGroups: SnapshotStateSet<String>,
-    val nearLimitPx: Float,
+    val nearLimitPx: () -> Float,
     val windowHeight: Int,
     val columnWidth: () -> Float,
 )
@@ -558,7 +603,23 @@ private fun rememberGroupStaging(
     }
     val bands = rememberBoardScrollBands(scroll, window.height)
     val columnWidth = rememberBoardColumnWidth(board.session, estimatedBoardWidth, metrics)
-    return GroupStaging(bands, firstGroups, composed, near, window.height * 2f, window.height, columnWidth)
+    val predictor = remember { BoardScrollPredictor() }
+    val nearLimitPx = remember(window.height) { androidx.compose.runtime.mutableFloatStateOf(window.height * 2f) }
+    val readNearLimit = remember(nearLimitPx) { { nearLimitPx.floatValue } }
+    val clockStart = remember { kotlin.time.TimeSource.Monotonic.markNow() }
+    LaunchedEffect(scroll, window.height) {
+        predictor.reset()
+        nearLimitPx.floatValue = predictor.lookahead(window.height).belowPx
+        snapshotFlow { scroll.value to scroll.isScrollInProgress }.collect { (offset, inProgress) ->
+            if (!inProgress) {
+                predictor.reset()
+            } else {
+                predictor.update(offset, clockStart.elapsedNow().inWholeNanoseconds, window.height)
+            }
+            nearLimitPx.floatValue = predictor.lookahead(window.height).belowPx
+        }
+    }
+    return GroupStaging(bands, firstGroups, composed, near, readNearLimit, window.height, columnWidth)
 }
 
 /**

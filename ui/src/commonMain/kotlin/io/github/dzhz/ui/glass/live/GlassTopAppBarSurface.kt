@@ -43,6 +43,7 @@ fun GlassTopAppBarSurface(
     backgroundAlpha: () -> Float = { 1f },
     topExtension: () -> Dp = { 0.dp },
     blockTouches: Boolean = true,
+    sharedTransition: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current.density
@@ -59,7 +60,7 @@ fun GlassTopAppBarSurface(
     // （容器顶上那一截由 LocalContainerTopInset 让出）。所以底色从上沿就是最浓，不按位置猜
     val bandColor = DzhzTheme.colors.card
     val tint = Modifier.mobileTopBarTint(bandColor, fadeHeight)
-    SharedTransitionScope { overlayModifier ->
+    val layoutBody: @Composable (Modifier, SharedTransitionScope?) -> Unit = { overlayModifier, overlayScope ->
         Layout(
             modifier = modifier.then(overlayModifier)
                 // 空白处也参与命中，挡住下层正文，栏内控件照常自己处理事件
@@ -79,7 +80,7 @@ fun GlassTopAppBarSurface(
                 Box {
                     CompositionLocalProvider(
                         LocalGlassToolbarBackdrop provides destination,
-                        LocalGlassToolbarOverlay provides this@SharedTransitionScope,
+                        LocalGlassToolbarOverlay provides overlayScope,
                         content = content,
                     )
                 }
@@ -99,5 +100,13 @@ fun GlassTopAppBarSurface(
                 topBar.placeRelative(0, 0)
             }
         }
+    }
+    if (sharedTransition) {
+        SharedTransitionScope { overlayModifier ->
+            layoutBody(overlayModifier, this@SharedTransitionScope)
+        }
+    } else {
+        // 标准详情页无搜索展开等共享转场槽位，跳过 LookaheadScope 双遍测量。
+        layoutBody(Modifier, null)
     }
 }

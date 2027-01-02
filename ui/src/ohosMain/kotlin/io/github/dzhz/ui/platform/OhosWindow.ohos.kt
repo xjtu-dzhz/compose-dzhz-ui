@@ -27,16 +27,14 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.window.SystemBarProperties
 import androidx.compose.ui.window.setWindowSystemBarProperties
 import androidx.compose.ui.platform.LocalDensity
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import io.github.dzhz.ui.glass.base.BoardPreparation
 import io.github.dzhz.ui.glass.base.LocalBoardPreparation
+import io.github.dzhz.ui.glass.base.LocalPreparationBudget
+import io.github.dzhz.ui.glass.base.PreparationBudget
 import io.github.dzhz.ui.glass.base.idlePrograms
-import io.github.dzhz.ui.glass.base.prepareGlassPrograms
+import io.github.dzhz.ui.glass.base.rememberBoardPreparation
 import io.github.dzhz.ui.nav.ExpandOrigins
-import kotlinx.coroutines.flow.collectLatest
 import io.github.dzhz.ui.adaptive.LocalWindowCreasePx
 import io.github.dzhz.ui.background.clearWallpaperCaches
 import io.github.dzhz.ui.input.InputProfile
@@ -212,18 +210,16 @@ fun ProvideOhosWindow(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val density = LocalDensity.current.density
-    val preparation = remember<BoardPreparation>(window, lifecycle, privacy, density, refreshRate) {
-        { idle ->
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                val ready = {
-                    !memoryPressure && privacy.canShowWindow && ExpandOrigins.contentTransition.value == null && idle()
-                }
-                idlePrograms.withOwner {
-                    snapshotFlow(ready).collectLatest { if (it) prepareGlassPrograms(density, refreshRate, ready) }
-                }
-            }
-        }
+    val available = remember(window, privacy) {
+        { !memoryPressure && privacy.canShowWindow && ExpandOrigins.contentTransition.value == null }
     }
+    val budget = remember(window, lifecycle, privacy) {
+        PreparationBudget(available = {
+            !memoryPressure && privacy.canShowWindow &&
+                lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
+        })
+    }
+    val preparation = rememberBoardPreparation(lifecycle, density, refreshRate, available, budget)
     LifecycleStartEffect(window, privacy) {
         privacy.sync()
         window.setVisible(true)
@@ -234,6 +230,7 @@ fun ProvideOhosWindow(
     CompositionLocalProvider(
         LocalMemoryPressure provides memoryPressure,
         LocalBoardPreparation provides preparation,
+        LocalPreparationBudget provides budget,
         LocalSkikoWindow provides window,
         LocalOhosWindowId provides windowId,
         LocalPrivacyRequests provides privacy,

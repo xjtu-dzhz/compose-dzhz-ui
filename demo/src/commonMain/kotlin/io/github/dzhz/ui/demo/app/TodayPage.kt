@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -28,10 +30,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -41,6 +47,7 @@ import io.github.dzhz.ui.board.BoardCodec
 import io.github.dzhz.ui.board.BoardLook
 import io.github.dzhz.ui.board.BoardScaffold
 import io.github.dzhz.ui.board.BoardTopBar
+import io.github.dzhz.ui.board.CardFace
 import io.github.dzhz.ui.board.rememberBoard
 import io.github.dzhz.ui.controls.AppSlider
 import io.github.dzhz.ui.controls.Icon
@@ -71,10 +78,13 @@ import io.github.dzhz.ui.lists.Legend
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.media.ChartPoint
 import io.github.dzhz.ui.media.RingChart
 import io.github.dzhz.ui.media.RingPart
 import io.github.dzhz.ui.media.TouchChart
+import io.github.dzhz.ui.nav.ExperimentalOpeningCardScrollApi
+import io.github.dzhz.ui.nav.openingCardScroll
 import io.github.dzhz.ui.overlay.AppDropdownMenu
 import io.github.dzhz.ui.overlay.BannerHost
 import io.github.dzhz.ui.overlay.BannerState
@@ -99,6 +109,7 @@ internal val ShowHeads: List<HeadImage> = listOf(HeadImage.Skin(DuskHero), HeadI
 @Composable
 internal fun PrepareDemoCatalog(
     busy: () -> Boolean,
+    headerY: () -> Float?,
     worker: CoroutineDispatcher = Dispatchers.Default,
     prepare: suspend () -> Unit = { prepareDemoCatalog() },
 ) {
@@ -115,7 +126,14 @@ internal fun PrepareDemoCatalog(
     }
     if (busy()) return
     VisiblePageEffect(pauseWhileSettling = true) {
-        delay(90)
+        // 滚到边缘后 ScrollState 已经停下，外层可能仍在回弹。只在空闲检查时读取实际位置。
+        var previous = headerY()
+        while (true) {
+            delay(90)
+            val current = headerY()
+            if (current != null && current == previous) break
+            previous = current
+        }
         withContext(worker) { prepare() }
         ready = true
     }
@@ -142,7 +160,11 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
     var cups by rememberSaveable { mutableIntStateOf(3) }
     var stop by rememberSaveable { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
-    PrepareDemoCatalog(busy = { scroll.isScrollInProgress || board.editing.on || refreshing })
+    var header by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    PrepareDemoCatalog(
+        busy = { scroll.isScrollInProgress || board.editing.on || refreshing },
+        headerY = { header?.takeIf { it.isAttached }?.positionInRoot()?.y },
+    )
     LaunchedEffect(refreshing) { if (refreshing) { delay(1200); refreshing = false } }
     val faces = lifeFaces(
         done, cups,
@@ -157,7 +179,7 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
         pull = { content -> DropRefresh(refreshing, { refreshing = true }, topPadding = status, color = head.ink, content = content) },
         head = head,
         headContent = { width ->
-            HeadContent(head, width, Modifier.padding(horizontal = 16.dp)) {
+            HeadContent(head, width, Modifier.onGloballyPositioned { header = it }.padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(status + BOARD_BAR_HEIGHT))
                 Text(tr("早上好", "Good morning"), Modifier.padding(start = 4.dp), style = Editorial.masthead, color = head.ink)
                 Text(tr("出发去海边的第二天", "Day two at the seaside"), Modifier.padding(start = 4.dp, top = 4.dp), style = DzhzTheme.type.small, color = head.muted)
@@ -195,45 +217,114 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
     BannerHost(banner)
 }
 
+internal val LocalDetailStaged = staticCompositionLocalOf { false }
+internal val LocalDetailAsyncDelayMs = staticCompositionLocalOf { 0 }
+
+/** 详情页首帧分阶段构建独立开关：首帧先画摘要，重图表/列表延后至后续 1-2 帧。 */
+@Composable
+fun WithDetailStaged(enabled: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDetailStaged provides enabled, content = content)
+}
+
+/** 测试用：模拟异步详情内容延迟（默认 0 ms 不启用），验证开合动画不被异步数据阻塞。 */
+@Composable
+fun WithDetailAsyncDelay(delayMs: Int, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDetailAsyncDelayMs provides delayMs.coerceAtLeast(0), content = content)
+}
+
 /** 从卡片放大出来的小页：上面是那一句，下面按内容各不相同。 */
+@OptIn(ExperimentalOpeningCardScrollApi::class)
 @Composable
 internal fun FacePage(key: String, onBack: () -> Unit) {
     val face = lifeFace(key)
     var showing by rememberSaveable(key) { mutableIntStateOf(-1) }
     val tint = face.colors.tint(LocalIsDarkTheme.current)
     val bar = rememberGlassTopAppBarScrollBehavior()
+    val staged = LocalDetailStaged.current && !LocalReducedEffects.current
+    val asyncDelayMs = LocalDetailAsyncDelayMs.current
+    var bodyReady by remember(key, staged) { mutableStateOf(!staged) }
+    var asyncContentReady by remember(key, asyncDelayMs) { mutableStateOf(asyncDelayMs <= 0) }
+    if (asyncDelayMs > 0 && !asyncContentReady) {
+        LaunchedEffect(key, asyncDelayMs) {
+            delay(asyncDelayMs.toLong())
+            asyncContentReady = true
+        }
+    }
+    val contentReady = bodyReady && asyncContentReady
     PageScaffold(face.title, onBack = onBack, scrollBehavior = bar) { padding ->
+        val list = rememberReportedLazyListState()
+        val edge = rememberOverscrollEffect()
+        if (staged && !bodyReady) {
+            LaunchedEffect(key, list) {
+                // 延后 5 帧避开 UP1 Flush 3/4 首帧高峰，同时仍远早于展开落稳。
+                repeat(5) {
+                    if (list.isScrollInProgress) {
+                        bodyReady = true
+                        return@LaunchedEffect
+                    }
+                    withFrameNanos { }
+                }
+                bodyReady = true
+            }
+        }
+        val body = Modifier.fillMaxSize()
+        // 摘要和封面列表可以起滑，图表和滑杆仍用原有的手势判定。
+        val scroll = if (showing >= 0) body else body.openingCardScroll(ShowRoute.Face(key), list, edge) { index ->
+            index == 0 || key == "movie" || key == "book"
+        }
         LazyColumn(
-            Modifier.fillMaxSize(), rememberReportedLazyListState(), PaddingValues(start = 16.dp, end = 16.dp, top = padding.top + 4.dp, bottom = 32.dp),
+            scroll,
+            list, PaddingValues(start = 16.dp, end = 16.dp, top = padding.top + 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
+            overscrollEffect = edge,
         ) {
             item {
-                SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(face.icon, tint, size = 56.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(face.stat ?: face.title, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
-                            face.statDetail?.let { Text(it, color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }
-                        }
-                    }
-                }
+                if (key == "weather") WeatherSummary(face, tint)
+                else FaceSummary(face, tint)
             }
-            when (key) {
-                "bill" -> item { Spending() }
-                "steps", "weather" -> item { Week(key == "steps", tint) }
-                "light" -> item { Lights() }
-                "movie" -> items(face.lines.size) { i ->
-                    CoverCard(face.lines[i].text, { showing = i }, Modifier.fillMaxWidth().height(120.dp))
+            if (!contentReady) {
+                val placeholderHeight = when (key) {
+                    "bill" -> 320.dp
+                    "steps", "weather" -> 240.dp
+                    "light" -> 220.dp
+                    "movie" -> (120.dp * face.lines.size.coerceAtLeast(1))
+                    "book" -> 360.dp
+                    else -> if (face.lines.isNotEmpty()) 160.dp else 0.dp
                 }
-                "book" -> items(3) { i -> CoverCard(listOf(tr("海边的夏天", "Summer by the Sea"), tr("山里来信", "Letters from the Hills"), tr("末班车", "The Last Train"))[i], {}, Modifier.fillMaxWidth().height(120.dp)) }
-                else -> if (face.lines.isNotEmpty()) item {
-                    SolidCard(Modifier.fillMaxWidth()) { for (line in face.lines) ListRow(line.text, trailing = { Text(line.detail.orEmpty(), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }) }
+                if (placeholderHeight > 0.dp) {
+                    item { Spacer(Modifier.fillMaxWidth().height(placeholderHeight)) }
+                }
+            } else {
+                when (key) {
+                    "bill" -> item { Spending() }
+                    "steps", "weather" -> item { Week(key == "steps", tint) }
+                    "light" -> item { Lights() }
+                    "movie" -> items(face.lines.size) { i ->
+                        CoverCard(face.lines[i].text, { showing = i }, Modifier.fillMaxWidth().height(120.dp))
+                    }
+                    "book" -> items(3) { i -> CoverCard(listOf(tr("海边的夏天", "Summer by the Sea"), tr("山里来信", "Letters from the Hills"), tr("末班车", "The Last Train"))[i], {}, Modifier.fillMaxWidth().height(120.dp)) }
+                    else -> if (face.lines.isNotEmpty()) item {
+                        SolidCard(Modifier.fillMaxWidth()) { for (line in face.lines) ListRow(line.text, trailing = { Text(line.detail.orEmpty(), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }) }
+                    }
                 }
             }
         }
     }
     if (key == "movie") RoundDialog(face.lines.getOrNull(showing), { showing = -1 }, title = { it.text }, summary = { it.detail }) {
         DialogButtons(tr("好", "OK"), { showing = -1 })
+    }
+}
+
+@Composable
+internal fun FaceSummary(face: CardFace, tint: Color) {
+    SolidCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(face.icon, tint, size = 56.dp)
+            Column(Modifier.weight(1f)) {
+                Text(face.stat ?: face.title, style = DzhzTheme.type.title, fontWeight = FontWeight.SemiBold)
+                face.statDetail?.let { Text(it, color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }
+            }
+        }
     }
 }
 

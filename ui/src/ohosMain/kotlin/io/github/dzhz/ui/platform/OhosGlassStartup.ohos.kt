@@ -1,7 +1,7 @@
 package io.github.dzhz.ui.platform
 
-import io.github.dzhz.ui.glass.base.SharedRuntimeShaders
 import io.github.dzhz.ui.glass.base.idlePrograms
+import io.github.dzhz.ui.glass.base.needsStartupProgram
 import io.github.dzhz.ui.glass.base.startupGlassSources
 import io.github.dzhz.ui.glass.live.topBarGradientSources
 import kotlinx.coroutines.CompletableDeferred
@@ -23,7 +23,7 @@ class OhosGlassStartup : AutoCloseable {
         withTimeoutOrNull(2_000) {
             if (skiaLowMemory) return@withTimeoutOrNull
             idlePrograms.withOwner {
-                val needed = { source: String -> !skiaLowMemory && !SharedRuntimeShaders.containsProgram(source) }
+                val needed = { source: String -> !skiaLowMemory && needsStartupProgram(source) }
                 idlePrograms.startupBatch(startupGlassSources(), needed)
                 val scale = density.await()
                 idlePrograms.startupBatch(topBarGradientSources(scale), needed)

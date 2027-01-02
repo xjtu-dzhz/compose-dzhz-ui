@@ -4,5 +4,10 @@ function io.github.dzhz.ui.demo.updateWindowMotion
 function io.github.dzhz.ui.demo.updateWindowEnvironment
 function io.github.dzhz.ui.demo.disposeHostWindow
 function io.github.dzhz.ui.demo.setHostMemoryPressure
+function io.github.dzhz.ui.demo.setWindowColdLaunch
+function io.github.dzhz.ui.demo.isXComponentFrameRateEnabled
+function io.github.dzhz.ui.demo.coldLaunchHoldMs
+function io.github.dzhz.ui.demo.preDrawCompletedSteps
+function io.github.dzhz.ui.demo.coldHoldActualMs
 function androidx.compose.export.ui.arkui.*
 function org.jetbrains.compose.ohos.generated.*

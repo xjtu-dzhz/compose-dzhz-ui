@@ -22,6 +22,7 @@ import io.github.dzhz.ui.glass.base.RuntimeShader
 import io.github.dzhz.ui.glass.base.RuntimeShaderEffect
 import io.github.dzhz.ui.glass.base.overlayOnSource
 import io.github.dzhz.ui.glass.live.drawFloatingSource
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -31,6 +32,11 @@ import org.jetbrains.skia.Bitmap
 
 @OptIn(ExperimentalComposeUiApi::class)
 class GlassSourceOverlayTest {
+    @BeforeTest fun initializeDesktopGraphics() {
+        // 两个用例都在创建场景之前使用图形 API，需要先注册桌面实现。
+        ImageComposeScene(1, 1, Density(1f)) {}.close()
+    }
+
     @Test fun onlyAnOpaqueBackingCanSkipTheLiveBackdrop() {
         var samples = 0
         fun pixel(backing: Color?): Color {

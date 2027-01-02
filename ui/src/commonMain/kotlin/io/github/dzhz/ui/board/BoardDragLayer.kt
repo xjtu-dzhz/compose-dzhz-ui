@@ -3,6 +3,7 @@ package io.github.dzhz.ui.board
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -12,6 +13,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
@@ -358,6 +360,22 @@ private fun refreshReleaseState(
     return releaseProgress to (releaseProgress - progress) / (time - lastTime)
 }
 
+// 沿用捏合识别器本就监听的第一次按下。过滚动阈值前也让空闲准备让路，系统取消时同样复位。
+private suspend fun PointerInputScope.awaitBoardGestures(
+    touching: MutableState<Boolean>?,
+    gesture: suspend AwaitPointerEventScope.() -> Unit,
+) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        touching?.value = true
+        try {
+            gesture()
+        } finally {
+            touching?.value = false
+        }
+    }
+}
+
 /**
  * 双指手势（做法同 Launcher3 7.1 的 PinchToOverviewListener）：
  * 常规态双指向内捏 = 进编辑态；编辑态双指向外张 = 保存并退出编辑态，进度跟手。
@@ -373,6 +391,7 @@ internal fun Modifier.pinchToToggleEdit(
     enabled: Boolean,
     /** 当前是否处于可见编辑态：决定检测向内捏（进入）还是向外张（退出）。 */
     editing: Boolean,
+    touching: MutableState<Boolean>?,
     /** 读取当前屏幕实际显示进度，用于双指接管正在回弹的弹簧时平滑续接。 */
     currentProgress: () -> Float = { if (editing) 1f else 0f },
     /** 常规态第二根手指落下（还不知道是不是捏合）：让页面趁画面静止先把编辑态备好。 */
@@ -388,9 +407,8 @@ internal fun Modifier.pinchToToggleEdit(
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentOnEnd by rememberUpdatedState(onEnd)
     if (!enabled) return this
-    return pointerInput("pinchToToggleEdit", editing) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    return pointerInput("pinchToToggleEdit", editing, touching) {
+        awaitBoardGestures(touching) {
             val spanSlop = viewConfiguration.touchSlop * 2
             var start = 0f
             var started = false
@@ -423,7 +441,7 @@ internal fun Modifier.pinchToToggleEdit(
                                 commit = false
                             }
                         } else if (pressed.isEmpty()) {
-                            return@awaitEachGesture
+                            return@awaitBoardGestures
                         } else {
                             start = 0f
                         }

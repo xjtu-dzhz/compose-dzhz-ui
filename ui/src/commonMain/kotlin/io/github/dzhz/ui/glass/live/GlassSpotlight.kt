@@ -328,7 +328,7 @@ private class SpotlightState(
 }
 
 // COUI SpotLight.AGSL_SOURCE, 保留厂商光照和噪声计算。
-private const val SpotlightShader = """
+internal const val SpotlightShader = """
 uniform vec4 u_lightPosAndHeight;
 uniform vec4 u_lightColorAndAmbient;
 uniform vec4 u_lightingParams;

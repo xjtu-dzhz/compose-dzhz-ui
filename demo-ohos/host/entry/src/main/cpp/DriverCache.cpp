@@ -1,6 +1,7 @@
 #include "ProgramCache.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <GLES3/gl3.h>
 #define LOG_DOMAIN 0x0000
 #define LOG_TAG "UiPrograms"
 #include <hilog/log.h>
@@ -87,8 +88,18 @@ bool attach(const std::string &file, std::string &version) {
         const auto delay = std::min(128ms, 8ms * (1 << std::min(attempt, 4)));
         if (cache.wake.wait_for(lock, delay, [] { return cache.stopped; })) return false;
     }
-    if ((" " + std::string(extensions) + " ").find(" EGL_ANDROID_blob_cache ") == std::string::npos)
+    if ((" " + std::string(extensions) + " ").find(" EGL_ANDROID_blob_cache ") == std::string::npos) {
+        const char *vendor = eglQueryString(display, EGL_VENDOR);
+        const char *api = eglQueryString(display, EGL_VERSION);
+        const std::string padded = " " + std::string(extensions) + " ";
+        const bool fence = padded.find(" EGL_KHR_fence_sync ") != std::string::npos;
+        const bool presTime = padded.find(" EGL_ANDROID_presentation_time ") != std::string::npos;
+        const bool frameTs = padded.find(" EGL_ANDROID_get_frame_timestamps ") != std::string::npos;
+        OH_LOG_INFO(LOG_APP,
+                    "EGL caps vendor=%{public}s version=%{public}s fence=%{public}d presTime=%{public}d frameTs=%{public}d",
+                    vendor ? vendor : "null", api ? api : "null", fence ? 1 : 0, presTime ? 1 : 0, frameTs ? 1 : 0);
         return skip("extension-missing", EGL_SUCCESS);
+    }
     auto install = reinterpret_cast<PFNEGLSETBLOBCACHEFUNCSANDROIDPROC>(
         eglGetProcAddress("eglSetBlobCacheFuncsANDROID"));
     const char *vendor = eglQueryString(display, EGL_VENDOR);
@@ -164,4 +175,23 @@ void TrimDriverCache(bool low) {
 void ReportDriverCache() {
     OH_LOG_INFO(LOG_APP, "EGL blob queries=%{public}u copies=%{public}u restoredCopies=%{public}u stores=%{public}u",
                 cache.queries.load(), cache.copies.load(), cache.restoredCopies.load(), cache.stores.load());
+}
+
+void ProbeGlesCapabilities() noexcept {
+    static std::atomic<bool> probed{false};
+    if (probed.load(std::memory_order_relaxed)) return;
+    if (eglGetCurrentContext() == EGL_NO_CONTEXT) return;
+    bool expected = false;
+    if (!probed.compare_exchange_strong(expected, true)) return;
+    try {
+        const char *renderer = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+        const char *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
+        const char *exts = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
+        GLint numFormats = 0;
+        glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &numFormats);
+        const bool hasProgBin = exts && (" " + std::string(exts) + " ").find(" GL_OES_get_program_binary ") != std::string::npos;
+        OH_LOG_INFO(LOG_APP,
+                    "GLES caps renderer=%{public}s version=%{public}s progBinFormats=%{public}d oesProgBin=%{public}d",
+                    renderer ? renderer : "null", version ? version : "null", int(numFormats), hasProgBin ? 1 : 0);
+    } catch (...) { /* Diagnostic read-only probe. Never disrupt rendering. */ }
 }

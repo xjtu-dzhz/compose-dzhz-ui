@@ -291,6 +291,8 @@ fun GlassPageTopAppBar(
      * 钉死小标题想让字号和「大标题收起后」一致时传 `GlassTopAppBarDefaults.titleOnlyCollapsedSize`。
      */
     titleSize: TextUnit? = null,
+    /** 无搜索栏等共享元素槽位的标准详情页可传 false 跳过 LookaheadScope 双遍测量。 */
+    sharedTransition: Boolean = true,
 ) {
     val dark = LocalIsDarkTheme.current
     val backdrop = pageBackdrop.liveSource()
@@ -307,7 +309,7 @@ fun GlassPageTopAppBar(
     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
     val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
     val resolvedTitleColor = titleColor.takeOrElse { DzhzTheme.colors.ink }
-    val backgroundAlpha by scrollBehavior.backgroundAlphaState()
+    val backgroundAlphaState = scrollBehavior.backgroundAlphaState()
     val subtitleColor = DzhzTheme.colors.muted
     // 顶栏底色：玻璃页传进来的 color 是 Transparent（表面自己铺模糊 + 叠色），经典风格是不透明底色。
     val scrimColor = if (color == Color.Unspecified || color.alpha == 0f) {
@@ -352,6 +354,7 @@ fun GlassPageTopAppBar(
                 navigationIcon = navigationIcon,
                 actions = actions,
                 bottomContent = bottomContent,
+                sharedTransition = sharedTransition,
             )
         }
         return
@@ -359,7 +362,7 @@ fun GlassPageTopAppBar(
     GlassPageBar(
         pinned = pinned,
         backdrop = backdrop,
-        backgroundAlpha = { backgroundAlpha },
+        backgroundAlpha = { backgroundAlphaState.value },
         colors = GlassTopAppBarDefaults.colors(
             backgroundColor = scrimColor,
             titleColor = resolvedTitleColor,
@@ -373,6 +376,7 @@ fun GlassPageTopAppBar(
         navigationIcon = navigationIcon,
         actions = actions,
         bottomContent = bottomContent,
+        sharedTransition = sharedTransition,
     )
 }
 
@@ -393,6 +397,7 @@ private fun GlassPageBar(
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
     backgroundAlpha: () -> Float = { 1f },
+    sharedTransition: Boolean = true,
 ) {
     // bottomContent（分段控件、分类胶囊）放进玻璃表面里：底色从标题一直铺到它下沿再淡出，
     // 它采的是顶栏那层背景（和顶栏圆钮同一个源），和标题是一整块。放在表面外面的话，
@@ -412,6 +417,7 @@ private fun GlassPageBar(
             backdrop = backdrop,
             bottomContent = bottomContent,
             backgroundAlpha = backgroundAlpha,
+            sharedTransition = sharedTransition,
         )
     } else {
         LargeTopAppBar(
@@ -427,6 +433,7 @@ private fun GlassPageBar(
             backdrop = backdrop,
             bottomContent = bottomContent,
             backgroundAlpha = backgroundAlpha,
+            sharedTransition = sharedTransition,
         )
     }
 }
@@ -470,43 +477,56 @@ private fun GlassPageTitle(
     // 在大字号单行省略场景下不收缩（如「用户协议与免责声明」「WebDAV 云端备份」）。
     // 宽度上限是顶栏给的固定值（展开、收起两端都放得下），折叠过程中不变，字号不会逐帧跳。
     val titleText: @Composable () -> Unit = {
-        val textMeasurer = rememberTextMeasurer()
         val decorated = rememberDecoratedText(title)
-        val density = LocalDensity.current
-        BoxWithConstraints {
-            val maxWidthPx = constraints.maxWidth
-            val fittedStyle = remember(title, decorated, titleStyle, maxWidthPx, density.density, density.fontScale, textMeasurer) {
-                val maxSize = titleStyle.fontSize
-                if (!maxSize.isSp || !constraints.hasBoundedWidth || maxWidthPx <= 0) {
-                    titleStyle
-                } else {
-                    val maxSp = maxSize.value
-                    val minSp = minOf(maxSp * 0.6f, maxOf(18f, maxSp * 0.5f))
-                    var chosen = maxSp
-                    val fitConstraints = Constraints(maxWidth = maxWidthPx)
-                    while (chosen > minSp) {
-                        val candidate = titleStyle.copy(fontSize = chosen.sp)
-                        val result = textMeasurer.measureLine(title, decorated, candidate, softWrap = false, constraints = fitConstraints)
-                        if (!result.didOverflowWidth && result.size.width <= maxWidthPx) break
-                        chosen = (chosen - 1f).coerceAtLeast(minSp)
-                    }
-                    if (chosen == maxSp) titleStyle else {
-                        val scaledLineHeight = if (titleStyle.lineHeight.isSp) {
-                            (titleStyle.lineHeight.value * chosen / maxSp).sp
-                        } else titleStyle.lineHeight
-                        titleStyle.copy(fontSize = chosen.sp, lineHeight = scaledLineHeight)
-                    }
-                }
-            }
+        // 短纯文本标题（如「天气」「账单」「步数」）跳过嵌套 BoxWithConstraints 与 TextMeasurer 测量循环。
+        if (title.length <= 4 && decorated == null) {
             DecoratedBasicText(
                 text = title,
-                decorated = decorated,
-                style = fittedStyle,
+                decorated = null,
+                style = titleStyle,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { contentDescription = decorated?.text?.text ?: title },
+                modifier = Modifier.semantics { contentDescription = title },
             )
+        } else {
+            val textMeasurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            BoxWithConstraints {
+                val maxWidthPx = constraints.maxWidth
+                val fittedStyle = remember(title, decorated, titleStyle, maxWidthPx, density.density, density.fontScale, textMeasurer) {
+                    val maxSize = titleStyle.fontSize
+                    if (!maxSize.isSp || !constraints.hasBoundedWidth || maxWidthPx <= 0) {
+                        titleStyle
+                    } else {
+                        val maxSp = maxSize.value
+                        val minSp = minOf(maxSp * 0.6f, maxOf(18f, maxSp * 0.5f))
+                        var chosen = maxSp
+                        val fitConstraints = Constraints(maxWidth = maxWidthPx)
+                        while (chosen > minSp) {
+                            val candidate = titleStyle.copy(fontSize = chosen.sp)
+                            val result = textMeasurer.measureLine(title, decorated, candidate, softWrap = false, constraints = fitConstraints)
+                            if (!result.didOverflowWidth && result.size.width <= maxWidthPx) break
+                            chosen = (chosen - 1f).coerceAtLeast(minSp)
+                        }
+                        if (chosen == maxSp) titleStyle else {
+                            val scaledLineHeight = if (titleStyle.lineHeight.isSp) {
+                                (titleStyle.lineHeight.value * chosen / maxSp).sp
+                            } else titleStyle.lineHeight
+                            titleStyle.copy(fontSize = chosen.sp, lineHeight = scaledLineHeight)
+                        }
+                    }
+                }
+                DecoratedBasicText(
+                    text = title,
+                    decorated = decorated,
+                    style = fittedStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { contentDescription = decorated?.text?.text ?: title },
+                )
+            }
         }
     }
     if (subtitle == null) {

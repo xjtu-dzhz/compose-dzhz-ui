@@ -1,5 +1,7 @@
 package io.github.dzhz.ui.glass
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -16,15 +18,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import io.github.dzhz.ui.nav.LocalReturnPreparation
 import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.feedback.LocalPageRefresh
 import io.github.dzhz.ui.feedback.PageRefresh
 import io.github.dzhz.ui.feedback.RefreshActionButton
 import io.github.dzhz.ui.input.LocalInputProfile
-import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.page.AppPageScaffoldContent
 
 /** 顶栏那几个槽里判断「这一页是玻璃吗」用的（正文拿 `page.glass`，槽里读这个）。 */
 val LocalPageGlassPresent = staticCompositionLocalOf { false }
@@ -82,13 +87,47 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: PageGlass?) {
         // 交了才上滑收。**与有没有返回键无关**：自己画导航按钮的页没有 onBack，也可以钉住。
         pinned = spec.pinned,
         titleSize = spec.titleSize,
+        sharedTransition = spec.actions != null || spec.bottomContent != null || spec.navigationIcon != null,
         navigationIcon = {
             val custom = spec.navigationIcon
             if (custom != null) {
                 custom()
             } else {
                 val back = spec.onBack
-                if (back != null) BackButton(back)
+                if (back != null) {
+                    val returnPrep = LocalReturnPreparation.current
+                    if (returnPrep == null) {
+                        BackButton(back)
+                    } else {
+                        Box(
+                            Modifier.pointerInput(returnPrep) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    val rev = returnPrep.onBackArrowPress()
+                                    if (rev != null) returnPrep.markReady(rev)
+                                    var inside = true
+                                    var lifted = false
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        inside = ch.position.x in 0f..size.width.toFloat() &&
+                                            ch.position.y in 0f..size.height.toFloat()
+                                        if (ch.isConsumed || !inside) break
+                                        if (!ch.pressed) {
+                                            lifted = true
+                                            break
+                                        }
+                                    }
+                                    if (!lifted || !inside) {
+                                        returnPrep.onBackArrowCancel()
+                                    }
+                                }
+                            },
+                        ) {
+                            BackButton(back)
+                        }
+                    }
+                }
             }
         },
         actions = {
@@ -153,8 +192,7 @@ fun PageScaffold(
     val glass = rememberPageGlass().takeIf { showTopBar }
     // 页面没交折叠行为也备一份：钉住的顶栏不折叠，但起不起雾（玻璃底、往下延伸的那截渐隐）
     // 要看正文有没有压到栏下面。没有这一份，雾就一直满着，盖住不滚动的正文顶部
-    val ownBehavior = rememberGlassTopAppBarScrollBehavior()
-    val behavior = scrollBehavior ?: ownBehavior
+    val behavior = scrollBehavior ?: rememberGlassTopAppBarScrollBehavior()
     val pointer = LocalInputProfile.current.isPointer
     val refresh = remember(pointer) { if (pointer) PageRefresh() else null }
     // 顶栏那几个槽（尤其是 bottomContent）要在正文的 `page ->` 作用域外面求值，
@@ -173,20 +211,20 @@ fun PageScaffold(
         titleModifier = titleModifier,
         refresh = refresh,
     )
-    AppPageScaffold(
+    AppPageScaffoldContent(
         modifier = modifier,
         contentWindowInsets = contentWindowInsets,
         // 底部让位在这里加，页面里不用再加
-        snackbarHost = { Box(Modifier.tabContentBottomPadding()) { snackbarHost?.invoke() } },
-        topBar = {
-            if (showTopBar) {
+        snackbarHost = snackbarHost?.let { host -> { Box(Modifier.tabContentBottomPadding()) { host() } } },
+        topBar = if (showTopBar) {
+            {
                 CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
                     ShellTopBar(spec, glass)
                 }
             }
-        },
-        bottomBar = { bottomBar?.invoke() },
-        floatingActionButton = { floatingActionButton?.invoke() },
+        } else null,
+        bottomBar = bottomBar,
+        floatingActionButton = floatingActionButton,
         recedeBody = false,
     ) { padding ->
         val top = padding.glassTop(glass)

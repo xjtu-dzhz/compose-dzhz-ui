@@ -58,6 +58,7 @@ import io.github.dzhz.ui.glass.base.RuntimeShader
 import io.github.dzhz.ui.glass.base.asComposeShader
 import io.github.dzhz.ui.glass.base.isRuntimeShaderSupported
 import io.github.dzhz.ui.glass.base.movedFrom
+import io.github.dzhz.ui.glass.base.sharedShader
 import io.github.dzhz.ui.glass.base.toLinearShader
 import io.github.dzhz.ui.page.LocalPageTransitionRunning
 import io.github.dzhz.ui.page.PageSignal
@@ -442,9 +443,11 @@ internal suspend fun runWallpaperCaptures(
 val wallpaperGlassSupported: Boolean by lazy { isRuntimeShaderSupported() }
 
 /** 全进程一份：每次画之前设好参数再取快照，录下来的是当时那份，几张卡共用不会串。 */
-private object WallpaperGlassShader {
+internal object WallpaperGlassShader {
     private var shader: GlassProgram? = null
     private var failed = false
+
+    val needsProgram: Boolean get() = shader == null && !failed && wallpaperGlassSupported
 
     /** 换了背景快照，下次全部参数重写一遍。 */
     fun invalidate() { shader?.invalidate() }
@@ -452,7 +455,8 @@ private object WallpaperGlassShader {
     fun obtain(): GlassProgram? {
         if (failed || !wallpaperGlassSupported) return null
         shader?.let { return it }
-        return runCatching { GlassProgram(RuntimeShader(WallpaperGlassShaderString)) }
+        // 只领取预编译的程序。记录上次 uniform 的可变 builder 仍由这个 GlassProgram 独占。
+        return runCatching { GlassProgram(sharedShader(WallpaperGlassShaderString)) }
             .onFailure { failed = true }
             .getOrNull()
             ?.also { shader = it }
@@ -641,7 +645,7 @@ fun liquidGlassFill(dark: Boolean): Color = Color.White.copy(alpha = if (dark) 0
  * - 提饱和度、叠卡面那层白，最后加一道细高光（左上、右下两角最亮）。
  * 参数对照 backdrop 库示例（Kyant0/AndroidLiquidGlass）：轻糊、强折射、细高光、几乎不铺白。
  */
-private const val WallpaperGlassShaderString = """
+internal const val WallpaperGlassShaderString = """
 uniform shader frost;
 uniform shader front;
 uniform float frontAlpha;

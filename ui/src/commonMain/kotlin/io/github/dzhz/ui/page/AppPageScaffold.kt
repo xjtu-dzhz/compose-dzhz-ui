@@ -55,6 +55,30 @@ fun AppPageScaffold(
     containerColor: Color = pageBackgroundColor,
     recedeBody: Boolean = true,
     content: @Composable (PaddingValues) -> Unit,
+) = AppPageScaffoldContent(
+    modifier = modifier,
+    topBar = topBar,
+    bottomBar = bottomBar,
+    floatingActionButton = floatingActionButton,
+    snackbarHost = snackbarHost,
+    contentWindowInsets = contentWindowInsets,
+    containerColor = containerColor,
+    recedeBody = recedeBody,
+    content = content,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AppPageScaffoldContent(
+    modifier: Modifier = Modifier,
+    topBar: (@Composable () -> Unit)? = null,
+    bottomBar: (@Composable () -> Unit)? = null,
+    floatingActionButton: (@Composable () -> Unit)? = null,
+    snackbarHost: (@Composable () -> Unit)? = null,
+    contentWindowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+    containerColor: Color = pageBackgroundColor,
+    recedeBody: Boolean = true,
+    content: @Composable (PaddingValues) -> Unit,
 ) {
     val taken = remember { MutableWindowInsets() }
     val insets = remember(contentWindowInsets) { contentWindowInsets.exclude(taken) }
@@ -81,32 +105,38 @@ fun AppPageScaffold(
                 val inside = loose.offset(-left - right, -bottom)
                 fun slot(name: ScaffoldSlot, body: @Composable () -> Unit): Measurable = subcompose(name) { Box { body() } }.first()
 
-                val top = slot(ScaffoldSlot.Top, topBar).measure(loose)
-                val dock = slot(ScaffoldSlot.Bottom, bottomBar).measure(loose)
-                val action = slot(ScaffoldSlot.Action, floatingActionButton).measure(inside)
-                val note = slot(ScaffoldSlot.Note, snackbarHost).measure(inside)
+                val top = topBar?.let { slot(ScaffoldSlot.Top, it).measure(loose) }
+                val dock = bottomBar?.let { slot(ScaffoldSlot.Bottom, it).measure(loose) }
+                val action = floatingActionButton?.let { slot(ScaffoldSlot.Action, it).measure(inside) }
+                val note = snackbarHost?.let { slot(ScaffoldSlot.Note, it).measure(inside) }
+
+                val topHeight = top?.height ?: 0
+                val dockHeight = dock?.height ?: 0
+                val actionHeight = action?.height ?: 0
 
                 // 悬浮按钮在底栏上面，提示条又在它上面
-                val floor = if (dock.height > 0) dock.height else bottom
+                val floor = if (dockHeight > 0) dockHeight else bottom
                 val gap = 12.dp.roundToPx()
-                val actionTop = floor + if (action.height > 0) action.height + gap else 0
+                val actionTop = floor + if (actionHeight > 0) actionHeight + gap else 0
 
                 val bare = insets.asPaddingValues(this)
                 room.now = PaddingValues.Absolute(
                     left = bare.calculateLeftPadding(layoutDirection),
-                    top = if (top.height > 0) top.height.toDp() else bare.calculateTopPadding(),
+                    top = if (topHeight > 0) topHeight.toDp() else bare.calculateTopPadding(),
                     right = bare.calculateRightPadding(layoutDirection),
-                    bottom = if (dock.height > 0) dock.height.toDp() else bare.calculateBottomPadding(),
+                    bottom = if (dockHeight > 0) dockHeight.toDp() else bare.calculateBottomPadding(),
                 )
                 val body = slot(ScaffoldSlot.Body) { if (recedeBody) RecedingBody { content(room) } else content(room) }.measure(loose)
 
                 layout(width, height) {
                     body.place(0, 0)
-                    top.place(0, 0)
-                    note.place((width - note.width + left - right) / 2, height - actionTop - note.height)
-                    dock.place(0, height - dock.height)
-                    val end = layoutDirection == LayoutDirection.Ltr
-                    action.place(if (end) width - right - gap - action.width else left + gap, height - actionTop)
+                    top?.place(0, 0)
+                    note?.place((width - note.width + left - right) / 2, height - actionTop - note.height)
+                    dock?.place(0, height - dockHeight)
+                    if (action != null) {
+                        val end = layoutDirection == LayoutDirection.Ltr
+                        action.place(if (end) width - right - gap - action.width else left + gap, height - actionTop)
+                    }
                 }
             }
         }

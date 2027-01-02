@@ -8,6 +8,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -107,6 +108,8 @@ object ExpandOrigins {
         val origin: Origin, progress: Float, full: Size, val popping: Boolean,
         /** 窗口的弹簧，卡片和圆钮同一种。 */
         internal val motion: CardMotion,
+        /** 每次新建转场单调递增，供异步内容生产方做精确版本交接。 */
+        internal val transitionEpoch: Long = 0L,
     ) {
         var progress by mutableFloatStateOf(progress)
             internal set
@@ -157,6 +160,39 @@ object ExpandOrigins {
         /** 返回的页面已经缩到看不见，原位上只剩卡片，余下的只是卡面停稳前的最后一小段。 */
         internal val landed: Boolean get() = returningToCard && grown <= CardZoom.PAGE_GONE
 
+        // 只处理能用原卡内容重画的卡片。头图、录制画面和圆钮有自己的交接。
+        private val customFace: Boolean
+            get() = !origin.round && !origin.recorded && origin.snapshot != null && origin.source?.ownFace == true &&
+                origin.source.headerHeight == null
+
+        internal val landingFace: Boolean
+            get() = returningToCard && overlayReady && !ending && !lost && customFace
+
+        // 刚换向的那一帧可能还没追到落点。先用已知位置，不在测量阶段查询根坐标。
+        private val faceDistance: Float get() = awayFrom(origin.fallbackBounds)
+
+        // 原卡开始跟随时，详情不能再从上方正在淡出的替身里透出来。
+        internal val faceAlignment: Float
+            get() {
+                if (!landingFace) return 0f
+                // 远处只少量修正，越接近交接，文字越贴合原卡的实际缩放。
+                val distance = faceDistance.coerceAtLeast(1f)
+                return (1f - smooth((distance - 1f) / 3f)) / distance
+            }
+
+        internal fun detailAlpha(ordinary: Float): Float =
+            if (landingFace) ordinary * smooth((faceDistance - 1f) / 0.4f) else ordinary
+
+        internal fun coverAlpha(ordinary: Float): Float =
+            if (landingFace) maxOf(
+                if (reversingFace) CardZoom.veilAlpha(grown) else ordinary,
+                1f - smooth((faceDistance - 1.4f) / 0.6f),
+            ) else ordinary
+
+        // 导航深度与弹簧进度不同。开合用同一条曲线，刚点开就返回时原卡也不会突然亮一下。
+        internal fun faceScrim(depth: Float): Float =
+            if (landingFace || (!popping && customFace)) depth * smooth((grown - 0.04f) / 0.44f) else depth
+
         /**
          * 返回时飞着的那一块离原位还有多远：1 以上 = 还远，0 = 就在原位。大小差到 [NEAR_SIZE]、位置差到短边的 [NEAR_SHIFT] 各算 1，取大的。
          * 小于 1 起由真元素自己接着飞（见 [ExpandOrigins.follow]），叠加层的替身同时淡出。
@@ -179,9 +215,24 @@ object ExpandOrigins {
             return maxOf(size, shift)
         }
 
+        // 极早反向时弹簧仍有向外的速度。替身已在原位盖住原卡，继续保持不透明直到越过交接区，
+        // 或在尚未飞出交接区就折返时从峰值平滑淡出，避免 1→0→再亮 的闪烁。
+        internal var reversingNearOrigin = false
+        internal var nearPeak = 0f
+        private var nearFading = false
+
+        // 展开未淡完就返回时沿用展开的卡面曲线，避免切换曲线时卡面突然消失。
+        internal var reversingFace = false
+
         /** 叠加层的替身还剩几成：真卡片接手后在它上面淡掉，贴近原位之前就退完。 */
         internal val standIn: Float
             get() {
+                if (reversingNearOrigin && landingFace) {
+                    if (!nearFading) return 1f
+                    val floor = minOf(STAND_IN_GONE, nearPeak * 0.5f)
+                    val t = ((away - floor) / (nearPeak - floor).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
+                    return smooth(t)
+                }
                 val t = ((away - STAND_IN_GONE) / (1f - STAND_IN_GONE)).coerceIn(0f, 1f)
                 return smooth(t)
             }
@@ -219,6 +270,15 @@ object ExpandOrigins {
                         return
                     }
                     m.advance(frameNanos, live ?: origin.fallbackBounds, CardMotion.Mode.Pop, scale)
+                    if (reversingNearOrigin) {
+                        val distance = faceDistance
+                        when {
+                            distance >= 1f -> reversingNearOrigin = false
+                            !nearFading && distance >= nearPeak -> nearPeak = distance
+                            else -> nearFading = true
+                        }
+                    }
+                    if (reversingFace && CardZoom.veilAlpha(grown) <= 0f) reversingFace = false
                 }
             }
             tick = ++ticks
@@ -255,6 +315,9 @@ object ExpandOrigins {
         internal val restoringPage: Boolean
             get() = held && endRequested && !ending && !origin.round && window != Rect(Offset.Zero, full)
 
+        /** 编程返回预种状态：在导航库把 d 推到 < 0 之前避免被 atRest 提前收尾。 */
+        internal var pendingPop = false
+
         /** 距上次上报过了几帧：叠加层每帧加一，上报时清零（见 [OriginContentOverlay]）。 */
         internal var framesSinceReport = 0
 
@@ -274,6 +337,12 @@ object ExpandOrigins {
         internal val coveredFromOriginState = mutableStateOf(false)
         internal var armed: Pair<String, Origin>? = null
         internal var pending by mutableStateOf<Origin?>(null)
+        internal var pendingRouteId: String? = null
+        internal var viewportSize: Size = Size.Zero
+        internal var lastFrameNanos: Long = Long.MIN_VALUE
+        internal var nextEpoch = 0L
+        internal val transparentCounts = mutableStateMapOf<KClass<out PageRoute>, Int>()
+        internal val hostTopProviders = mutableListOf<() -> String?>()
 
         /**
          * 按页面类型记。转场是按类型注册的（`entry<T>(transition = …)`），拿不到具体的路由值；
@@ -370,7 +439,10 @@ object ExpandOrigins {
 
     /** 这一页停稳在栈顶（d = 0）：它的转场到此结束。 */
     internal fun atRest(origin: Origin): Frame {
-        if (scope.pending === origin) scope.pending = null
+        if (scope.pending === origin) {
+            scope.pending = null
+            scope.pendingRouteId = null
+        }
         if (origin.gone) return Frame.Hide
         val current = contentState.value?.takeIf { it.origin === origin } ?: return Frame.Draw
         clearContent()
@@ -392,7 +464,10 @@ object ExpandOrigins {
     /** 正在进出的那一页每帧上报（绘制阶段）。 */
     internal fun report(origin: Origin, progress: Float, full: Size, popping: Boolean, running: Boolean, held: Boolean, pull: Offset? = null): Frame {
         val pendingOpen = scope.pending === origin
-        if (pendingOpen) scope.pending = null
+        if (pendingOpen) {
+            scope.pending = null
+            scope.pendingRouteId = null
+        }
         if (origin.gone) return Frame.Hide
         val current = contentState.value
         if (!running) {
@@ -413,19 +488,30 @@ object ExpandOrigins {
             }
             // 被顶掉的那次返回还没落地：这一页的内容正被它压着往后退，接着从那个深度回来，不先跳回原大
             val receded = if (popping && current?.returningToCard == true && !current.ending) current.grown else 0f
-            ContentTransition(origin, progress, full, popping, motion).also {
+            ContentTransition(origin, progress, full, popping, motion, ++scope.nextEpoch).also {
                 it.receded = if (carried != null) carried.receded else receded
                 if (carried != null) {
                     it.overlayReady = carried.overlayReady
                     it.layers = carried.layers
+                    if (popping && !held && !carried.popping && it.landingFace) {
+                        // 叠加层已经就绪且离开原位时，不管离原位多近都不能在换向那一帧突然撤掉替身。
+                        val distance = it.awayFrom(origin.fallbackBounds)
+                        if (carried.overlayReady && distance > 0f && distance < 1f) {
+                            it.reversingNearOrigin = true
+                            it.nearPeak = distance
+                        }
+                        it.reversingFace = CardZoom.veilAlpha(it.grown) > 0f
+                    }
                 }
                 contentState.value = it
             }
         } else {
             current.progress = progress
             current.full = full
+            current.pendingPop = false
             // 报了结束又接着动（返回手势反悔后重来）：撤销那次结束
             current.endRequested = false
+            if (held) current.reversingNearOrigin = false
             current
         }
         live.lastRaw = progress
@@ -512,6 +598,98 @@ object ExpandOrigins {
      * 否则把这个类型的旧起点清掉，免得从搜索进同一页时从上次那一格飞出来。
      * 上一次转场还挂着就当场收掉（不在绘制阶段，不必等下一帧换手），不和新转场交错。
      */
+    /** 可独立开关的首帧时钟种子（Cfix），默认关闭以便 A/B 对照。 */
+    var seedFirstFrameEnabled: Boolean = false
+
+    /** 可独立开关的底页模糊半径离散量化，默认关闭以便 A/B 对照。 */
+    var quantizeBlurEnabled: Boolean = false
+
+    /** 记录与 withFrameNanos 同域的最近帧时间戳，供预种 CardMotion 首步推进。 */
+    internal fun noteFrameNanos(nowNanos: Long) {
+        if (nowNanos > 0L) scope.lastFrameNanos = nowNanos
+    }
+
+    /** 同步记录导航宿主视口尺寸，供 [onPush] 预种转场叠加层。 */
+    internal fun updateViewportSize(size: Size) {
+        scope.viewportSize = if (size.width > 0f && size.height > 0f) size else Size.Zero
+    }
+
+    /** 登记已挂载导航宿主的栈顶路由读取器，供嵌套宿主安全判定预种转场是否被弹出。 */
+    internal fun registerHostTop(provider: () -> String?): () -> Unit {
+        val target = scope
+        target.hostTopProviders += provider
+        return { target.hostTopProviders.remove(provider) }
+    }
+
+    /** 预种后尚未挂载目标页就被立即弹出时，同步取消预种转场，避免空跑或双画。 */
+    internal fun cancelPendingIfPopped(): Boolean {
+        val pendingId = scope.pendingRouteId ?: return false
+        val providers = scope.hostTopProviders
+        if (providers.isEmpty() || providers.any { it() == pendingId }) return false
+        scope.pendingRouteId = null
+        val pendingOrigin = scope.pending
+        val current = contentState.value
+        if (current != null && !current.popping && !current.ending && current.origin === pendingOrigin) {
+            scope.pending = null
+            if (!current.overlayReady) {
+                current.origin.gone = true
+                contentState.value = null
+                return true
+            }
+            val reversed = ContentTransition(
+                current.origin, progress = 0f, current.full, popping = true,
+                current.motion, ++scope.nextEpoch,
+            ).also {
+                it.receded = current.receded
+                it.overlayReady = true
+                it.layers = current.layers
+                it.endRequested = true
+                if (it.landingFace) {
+                    val distance = it.awayFrom(current.origin.fallbackBounds)
+                    if (distance > 0f && distance < 1f) {
+                        it.reversingNearOrigin = true
+                        it.nearPeak = distance
+                    }
+                    it.reversingFace = CardZoom.veilAlpha(it.grown) > 0f
+                }
+            }
+            contentState.value = reversed
+            return false
+        }
+        return false
+    }
+
+    /** 编程返回时预种返回转场，与打开预种对称，省去等待导航库推进 d < 0 的空帧。 */
+    fun onPop(route: PageRoute) {
+        if (contentState.value != null) return
+        val origin = byType[route::class] ?: return
+        if (origin.gone || origin.round || origin.snapshot == null) return
+        val full = scope.viewportSize
+        if (full.width <= 0f || full.height <= 0f) return
+        contentState.value = ContentTransition(
+            origin, progress = 1f, full, popping = true,
+            CardMotion(Rect(0f, 0f, full.width, full.height)), ++scope.nextEpoch,
+        ).also {
+            it.pendingPop = true
+        }
+    }
+
+    internal fun acquireTransparent(type: KClass<out PageRoute>) {
+        scope.transparentCounts[type] = (scope.transparentCounts[type] ?: 0) + 1
+    }
+
+    internal fun releaseTransparent(type: KClass<out PageRoute>) {
+        val next = (scope.transparentCounts[type] ?: 0) - 1
+        if (next <= 0) scope.transparentCounts.remove(type)
+        else scope.transparentCounts[type] = next
+    }
+
+    internal fun isTransparent(type: KClass<out PageRoute>): Boolean =
+        (scope.transparentCounts[type] ?: 0) > 0
+
+    internal fun isTransparentOrigin(origin: Origin): Boolean =
+        scope.byType.any { (type, registered) -> registered === origin && isTransparent(type) }
+
     fun onPush(route: PageRoute, aboveRoot: Boolean) {
         interrupt()
         val a = armed
@@ -520,7 +698,23 @@ object ExpandOrigins {
         if (fromOrigin) {
             byType[route::class] = a.second
             scope.pending = a.second
-        } else byType.remove(route::class)
+            val full = scope.viewportSize
+            if (!a.second.round && a.second.snapshot != null && full.width > 0f && full.height > 0f) {
+                scope.pendingRouteId = route.id
+                val motion = CardMotion(pressed(a.second)).also {
+                    if (seedFirstFrameEnabled && scope.lastFrameNanos > 0L) it.seedFirstFrame(scope.lastFrameNanos)
+                }
+                contentState.value = ContentTransition(
+                    a.second, 0f, full, popping = false,
+                    motion, ++scope.nextEpoch,
+                )
+            } else {
+                scope.pendingRouteId = null
+            }
+        } else {
+            byType.remove(route::class)
+            scope.pendingRouteId = null
+        }
         if (aboveRoot) coveredFromOriginState.value = fromOrigin
     }
 
@@ -531,6 +725,7 @@ object ExpandOrigins {
      */
     internal fun interrupt() {
         scope.pending = null
+        scope.pendingRouteId = null
         val current = contentState.value ?: return
         if (current.returningToCard) current.origin.gone = true
         contentState.value = null
@@ -553,6 +748,9 @@ object ExpandOrigins {
         armed = null
         byType.clear()
         coveredFromOriginState.value = false
+        scope.viewportSize = Size.Zero
+        scope.lastFrameNanos = Long.MIN_VALUE
+        scope.transparentCounts.clear()
     }
 
     /** 从压栈到叠加层第一次绘制之间，只有被点的卡片沿用松手时的缩放。 */
@@ -644,13 +842,18 @@ val TabPageTransition: PageTransition by lazy { navGraphicsTransition(motion = E
  * 导航库在栈顶那一页换了之后才读 [PageTransition.motion]（压栈时 [ExpandOrigins.onPush] 已经记好起点），
  * 所以这里按此刻有没有起点现给：没起点的走 [PageSlideMotion]，和页内二级页同一条安卓标准曲线。
  */
-fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTransition {
+fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float, transparent: Boolean = false): PageTransition {
     // 导航库这一次实际拿去跑的时钟：起点后来被清掉（切了 tab）时，返回仍按压栈那会儿的时钟画
     var clock: NavMotion = ExpandMotion
     val base = navGraphicsTransition(
         // 右滑返回由 [swipeBack] 发给系统的返回分发器，导航库自己那条会跳过页内的上一级
         dismissDirection = NavSwipeDirection.None,
         motion = ExpandMotion,
+        scrim = { scope ->
+            val depth = scope.relativeDepth.coerceIn(0f, 1f)
+            val active = ExpandOrigins.contentTransition.value
+            if (active != null && active.origin === ExpandOrigins.originOf(type)) active.faceScrim(depth) else depth
+        },
     ) { scope ->
         val d = scope.relativeDepth
         val origin = ExpandOrigins.originOf(type)
@@ -671,6 +874,9 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         // 那不是这一页的手势，不能当成「手指按着这一页」——否则收着的卡面会改去跟导航进度，被拉回去放大一截
         val ownGesture = scope.gesture != null && scope.role != NavRole.Outgoing
         if (d > 0f) {
+            val active = ExpandOrigins.contentTransition.value
+            val keepBehind = transparent || ExpandOrigins.isTransparent(type) ||
+                (active != null && active.pendingPop && active.origin === origin)
             if (origin == null) {
                 // 和 NavTransitions.MiuixDefault 一样：被盖住时往前缘视差四分之一屏宽，略微变淡；
                 // 程序跳转时和上面那页同一条曲线
@@ -687,11 +893,24 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
                 // 各乘一遍再叠，贴片边界就是一圈矩形断层，打开、返回二级页时底栏阴影被截成方块。
                 alpha = 1f - 0.1f * cover
             } else {
+                // 不透明详情页已铺满全屏且完全不透明时提前剔除底页模糊绘制，保留透明详情与返回路径。
+                val fullyOccluded = !keepBehind && active != null && active.origin === origin &&
+                    !active.popping && !active.held && !active.ending &&
+                    active.grown >= 0.995f &&
+                    CardZoom.pageAlpha(active.grown, false) >= 1f &&
+                    abs(active.window.left) < 0.5f && abs(active.window.top) < 0.5f &&
+                    abs(active.window.right - active.full.width) < 0.5f &&
+                    abs(active.window.bottom - active.full.height) < 0.5f
+                if (fullyOccluded) {
+                    renderEffect = null
+                    alpha = 0f
+                    return@navGraphicsTransition
+                }
                 // 底页保留原来的模糊、缩放和压暗。被完全遮住时无需计算模糊。
-                if (d < 1f) blurBehind(Recede.behind(d))
+                if (d < 1f || keepBehind) blurBehind(Recede.behind(d.coerceAtMost(1f)))
             }
-            // 完全被盖住：这一页不用画了
-            if (d >= 1f) alpha = 0f
+            // 完全被盖住：这一页不用画了；透明详情下方仍须保留底页。
+            if (d >= 1f && !keepBehind) alpha = 0f
             return@navGraphicsTransition
         }
         if (origin == null) {
@@ -710,12 +929,15 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         }
         // 停稳在栈顶：在动的是别的页（上面刚压进来或刚退走一页），这一页原样画
         if (d >= 0f) {
-            if (ExpandOrigins.atRest(origin) == ExpandOrigins.Frame.Hide) {
-                alpha = 0f
-                return@navGraphicsTransition
-            }
             val tail = ExpandOrigins.contentTransition.value
-            if (tail?.origin !== origin || !tail.restoringPage) return@navGraphicsTransition
+            val prePopping = tail?.origin === origin && tail.pendingPop
+            if (!prePopping) {
+                if (ExpandOrigins.atRest(origin) == ExpandOrigins.Frame.Hide) {
+                    alpha = 0f
+                    return@navGraphicsTransition
+                }
+                if (tail?.origin !== origin || !tail.restoringPage) return@navGraphicsTransition
+            }
         }
         // 已经出屏
         if (d <= -1f) {
@@ -745,6 +967,7 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         // 内容交接和展开同时开始，不单独停在起点等待淡入。
         // 窗口由这一次转场自己的弹簧给（和叠加层读的是同一份）；没登记上（另一张卡正在飞）就按进度直线走
         val live = ExpandOrigins.contentTransition.value?.takeIf { it.origin === origin }
+        val effectivePopping = popping || live?.pendingPop == true
         if (live != null && d < 0f) {
             // 取消弹簧会把最后一小段直接报成 0。在剩余 0.8% 以内提前接手，让四边以零速度到位。
             live.aligningCancel = scope.settle?.phase == NavSettlePhase.Cancel && p >= 0.992f
@@ -771,8 +994,9 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         // 逐条绘制指令调透明度，避免整页先进离屏缓冲再合成。
         alpha = if (origin.snapshot != null) {
             // 卡片贴近原位时是透明玻璃，页面不能垫在下面透出来：面板底色铺满后才出现（见 CardZoom）
-            CardZoom.pageAlpha(grown, popping)
-        } else if (popping) {
+            val ordinary = CardZoom.pageAlpha(grown, effectivePopping)
+            live?.detailAlpha(ordinary) ?: ordinary
+        } else if (effectivePopping) {
             ((p - POP_FADE_END) / (POP_FADE_START - POP_FADE_END)).coerceIn(0f, 1f)
         } else {
             val fade = (p / ORIGIN_FADE_END).coerceIn(0f, 1f)
@@ -808,7 +1032,7 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
             compositingStrategy = if (blurred) CompositingStrategy.Auto else modulateUnlessHidden(alpha)
         }
         // 缩回去的页看不见以后，还要等导航时钟走完才撤，点击仍按图层的位置命中。移出屏幕，不再压着原卡
-        if (popping && !byHand && alpha <= 0f) translationX = -2f * full.width
+        if (effectivePopping && !byHand && alpha <= 0f) translationX = -2f * full.width
     }
     return object : PageTransition by base {
         override val motion: top.yukonga.miuix.kmp.nav.transition.NavMotion
@@ -832,8 +1056,8 @@ internal class CardLayers {
     private var clipShape: RoundRectIn? = null
 
     fun transform(scale: Float, offset: Offset): RenderEffect? {
-        // 首次收起从全屏原位开始。完全重合时无需创建滤镜和离屏缓冲，亚像素位移仍须保留。
-        if (scale == 1f && offset == Offset.Zero) return null
+        // 首次收起或尾段与全屏原位对齐（误差 < 0.25px）时跳过全屏 Offscreen 滤镜拷贝。
+        if (abs(scale - 1f) < 1e-4f && abs(offset.x) < 0.25f && abs(offset.y) < 0.25f) return null
         if (sampleScale != scale || sampleOffset != offset) {
             sampleEffect = cardPageTransform(scale, offset)
             sampleScale = scale
@@ -864,7 +1088,7 @@ internal class CardLayers {
 
 /** 底下那页整页糊掉，和上面那页拉开层次。[behind] 见 [Recede]。页面仍然铺满，糊到屏幕边也不露底。 */
 private fun GraphicsLayerScope.blurBehind(behind: Float) {
-    val blur = Recede.blur(behind).toPx()
+    val blur = (if (ExpandOrigins.quantizeBlurEnabled) Recede.quantizedBlur(behind) else Recede.blur(behind)).toPx()
     clip = true
     renderEffect = if (blur > 0.5f) {
         ExpandOrigins.contentTransition.value?.layers?.behindBlur(blur) ?: BlurEffect(blur, blur, TileMode.Clamp)

@@ -3,6 +3,8 @@ package io.github.dzhz.ui.board
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -16,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.feedback.DropRefresh
 import io.github.dzhz.ui.feedback.LocalPull
+import io.github.dzhz.ui.glass.base.BoardPreparation
+import io.github.dzhz.ui.glass.base.LocalBoardPreparation
 import io.github.dzhz.ui.head.HeadContent
 import io.github.dzhz.ui.head.HeadImage
 import io.github.dzhz.ui.head.HeadState
@@ -25,6 +29,7 @@ import io.github.dzhz.ui.input.InputScene
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -37,6 +42,53 @@ class BoardScrollTimingTest {
     private val faces = layout.groups.associate {
         val id = it.tiles.single().faceKey
         id to CardFace(id, SoftIcons.Add.outline, id, colors = CardColors.of(Color.Blue), onClick = { clicks++ })
+    }
+
+    @Test fun idleWorkYieldsOnDownAndResumesAfterReleaseCancellationOrInertia() {
+        val scroll = ScrollState(0)
+        val enabled = mutableStateOf(true)
+        lateinit var idle: () -> Boolean
+        val observe: BoardPreparation = { check -> idle = check }
+        InputScene.run(InputProfile.Touch, {
+            CompositionLocalProvider(LocalBoardPreparation provides observe) {
+                BoardScaffold(rememberBoard(layout, {}, scroll = scroll), faces, BoardLook(), enabled = enabled.value)
+            }
+        }) {
+            advance(900)
+            val start = assertNotNull(find("page1"))
+            assertTrue(idle())
+            touchDown(start)
+            assertFalse(idle())
+            assertFalse(scroll.isScrollInProgress)
+            touchUp(start)
+            advance(300)
+            assertTrue(idle())
+            assertEquals(1, clicks)
+
+            // 覆盖层使手势节点在抬手前退出。恢复时不能留下按住的标记。
+            touchDown(start)
+            enabled.value = false
+            advance(64)
+            assertFalse(idle())
+            touchUp(start)
+            enabled.value = true
+            advance(300)
+            assertTrue(idle())
+
+            val before = clicks
+            touchDown(start)
+            for (i in 1..8) {
+                touchMove(start - Offset(0f, 16f * i))
+                assertFalse(idle())
+            }
+            assertTrue(scroll.value > 0)
+            touchUp(start - Offset(0f, 128f))
+            assertTrue(scroll.isScrollInProgress)
+            assertFalse(idle())
+            advance(2_000)
+            assertTrue(idle())
+            assertEquals(before, clicks)
+        }
     }
 
     @Test fun topOverscrollStretchesTheHeadPictureAndReleasesItWithTheContent() {
