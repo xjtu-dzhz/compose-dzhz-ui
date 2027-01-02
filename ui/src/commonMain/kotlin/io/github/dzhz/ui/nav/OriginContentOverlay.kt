@@ -40,7 +40,10 @@ import kotlin.math.roundToInt
 
 /** 源卡片与目的页共用形变窗口；位置、裁剪、透明度只在绘制阶段更新。 */
 @Composable
-fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
+fun OriginContentOverlay(
+    screenCornerPx: Float,
+    windowColor: Color,
+) {
     val transition = ExpandOrigins.contentTransition.value ?: return
     // 换手放在帧开头（帧回调里，绘制之前）：导航库在绘制阶段报的结束只记了一笔，这里下一帧才切 ending，
     // 原卡「放出来」和叠加层「不画」在同一帧的绘制里同时生效，中间没有空帧。之后再盖两帧才撤
@@ -63,6 +66,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
             while (true) {
                 // 在帧回调里推进。只取时间戳再等协程恢复，绘制可能已经用上一帧的窗口画完了。
                 live = androidx.compose.runtime.withFrameNanos { now ->
+                    if (ExpandOrigins.cancelPendingIfPopped()) return@withFrameNanos null
                     val active = ExpandOrigins.contentTransition.value?.takeIf { it.motion === transition.motion }
                         ?: return@withFrameNanos null
                     active.overlayReady = true
