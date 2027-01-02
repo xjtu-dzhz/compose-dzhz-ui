@@ -70,6 +70,8 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: Color) {
                     active.advance(now, scale.value)
                     active
                 } ?: return@LaunchedEffect
+                // 同一根弹簧刚换了一次转场（退场途中又打开）：收尾要看新的那次，按旧的退出就没人再推它了
+                if (ExpandOrigins.contentTransition.value !== live) continue
                 if (live.lost) break
                 // 导航库不报转场结束，收尾动画每帧都会上报：连着几帧没人报，就是没人会来收尾的残留。
                 // 手势按着不动时没人上报是正常的，但久到离谱也照样收掉，不让卡面一直盖在页面上

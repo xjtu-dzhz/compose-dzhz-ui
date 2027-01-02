@@ -100,6 +100,9 @@ object ExpandOrigins {
 
         /** 这一页已经退回去了：导航库事后再让它画，一律不画（见 [ExpandOrigins.atRest]）。 */
         internal var gone = false
+
+        /** 从这里打开的是哪一页。同一类页面叠着两层时，下面那层不能认上面那层的起点。 */
+        internal var routeId: String? = null
     }
 
     /** 一次内容交接。进度仅在图层读，逐帧更新不重组源卡片。 */
@@ -516,6 +519,7 @@ object ExpandOrigins {
      * 不对外：起点一律经元素的锚点登记，藏 / 交还才会和转场对得上。
      */
     internal fun arm(routeId: String, origin: Origin) {
+        origin.routeId = routeId
         armed = routeId to origin
     }
 
@@ -706,7 +710,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
             if (d >= 1f) alpha = 0f
             return@navGraphicsTransition
         }
-        if (origin == null) {
+        val page = scope.entryKey as? PageRoute
+        if (origin == null || page != null && page.id != origin.routeId) {
             // 默认转场的进出场：从后缘整屏滑入、滑出。取整到整像素，避免圆角边缘在小数位置上闪一条细线
             val t = (-d).coerceIn(0f, 1f)
             val offset = when {

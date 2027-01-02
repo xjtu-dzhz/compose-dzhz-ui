@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -390,7 +391,7 @@ class BoardExpandTest {
                     BoardScaffold(rememberBoard(layout, {}), listOf(left, right).associate { it.id to face(it) }, BoardLook())
                 }
                 page<TestPage.Detail>(expand(TestPage.Detail::class)) {
-                    Box(Modifier.fillMaxSize().background(if (it == left) Color.Green else Color.Red))
+                    Box(Modifier.fillMaxSize().background(if (it == left) Color.Green else Color.Red).clickable { detailClicks++ })
                 }
             }
         }) {
@@ -408,6 +409,10 @@ class BoardExpandTest {
                 if (stack.size == 1) continue
                 reopened++
                 assertEquals(shown, centerColor(), "返回后第 $wait 帧重新打开，页面没有画出来")
+                assertEquals(null, ExpandOrigins.contentTransition.value, "返回后第 $wait 帧重新打开，转场没有收尾")
+                val before = detailClicks
+                tap(Offset(200f, 400f))
+                assertEquals(before + 1, detailClicks, "返回后第 $wait 帧重新打开，页面点不了")
                 stack.removeAt(stack.lastIndex)
                 advance(900)
             }
@@ -424,6 +429,36 @@ class BoardExpandTest {
     @Test fun theSamePageReopensOnEveryFrameOfItsReturn() = reopeningOnEveryFrame(LeftTile, Color.Green)
 
     @Test fun anotherPageOfTheSameTypeOpensOnEveryFrameOfTheReturn() = reopeningOnEveryFrame(RightTile, Color.Red)
+
+    /** 同一类页面叠着两层，上面那层从下面那层的卡片打开：返回后下面那层照样要画。 */
+    @Test fun thePageBelowOfTheSameTypeIsShownAfterReturning() {
+        val below = TestPage.Detail("below")
+        val above = TestPage.Detail("above")
+        lateinit var open: () -> Unit
+        InputScene.run(InputProfile.Touch, {
+            PageHost(stack, {}) { expand ->
+                rootPage<TestPage.Main>(stack) { Box(Modifier.fillMaxSize()) }
+                page<TestPage.Detail>(expand(TestPage.Detail::class)) {
+                    Box(Modifier.fillMaxSize().background(if (it == below) Color.Green else Color.Red)) {
+                        val card = rememberZoomOrigin(12.dp)
+                        if (it == below) open = { card.open(above) { ExpandOrigins.onPush(above, aboveRoot = false); stack.add(above) } }
+                        Box(Modifier.size(120.dp).then(card.modifier))
+                    }
+                }
+            }
+        }) {
+            advance(200)
+            ExpandOrigins.onPush(below, aboveRoot = true)
+            stack.add(below)
+            advance(1000)
+            open()
+            advance(1000)
+            assertEquals(Color.Red, centerColor())
+            stack.removeAt(stack.lastIndex)
+            advance(1000)
+            assertEquals(Color.Green, centerColor())
+        }
+    }
 
     /** 压栈时没登记到这个窗口（别的窗口还在前台），留下的是上一次的起点：照样要画出来。 */
     @Test fun aPagePushedWithoutRegisteringIsStillShown() = board(2f, 2f) {
