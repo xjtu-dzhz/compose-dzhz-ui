@@ -240,7 +240,8 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
         val edge = rememberOverscrollEffect()
         if (staged && !bodyReady) {
             LaunchedEffect(key, list) {
-                repeat(2) {
+                // 延后 5 帧避开 UP1 Flush 3/4 首帧高峰，同时仍远早于展开落稳。
+                repeat(5) {
                     if (list.isScrollInProgress) {
                         bodyReady = true
                         return@LaunchedEffect

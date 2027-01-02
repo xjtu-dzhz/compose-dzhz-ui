@@ -39,6 +39,7 @@ import io.github.dzhz.ui.platform.setOhosLowMemory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.initMainHandler
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 
@@ -58,6 +59,14 @@ private val touches = mutableMapOf<Int, WindowCallback>()
 private val firstDraws = mutableMapOf<Int, WindowCallback>()
 private val startups = mutableMapOf<Int, OhosGlassStartup>()
 private val coldLaunches = mutableMapOf<Int, Boolean>()
+private var lastPreDrawSteps = 0
+private var lastColdHoldMs = 0
+
+@CName("PreDrawCompletedSteps")
+fun preDrawCompletedSteps(): Int = lastPreDrawSteps
+
+@CName("ColdHoldActualMs")
+fun coldHoldActualMs(): Int = lastColdHoldMs
 
 @CName("SetWindowColdLaunch")
 fun setWindowColdLaunch(windowId: Int, cold: Boolean) {
@@ -123,6 +132,8 @@ fun mainController(
 ): napi_value {
     initMainHandler(env)
     ExpandOrigins.seedFirstFrameEnabled = OPEN_FIRST_FRAME_SEED
+    lastPreDrawSteps = 0
+    lastColdHoldMs = 0
     firstDraws.remove(windowId)?.close()
     val ready = WindowCallback(env, onFirstDraw).also { firstDraws[windowId] = it }
     val drawn = CompletableDeferred<Unit>()
@@ -151,7 +162,9 @@ fun mainController(
             try {
                 drawn.await()
                 if (holdMs > 0) {
+                    val mark = TimeSource.Monotonic.markNow()
                     withTimeoutOrNull(holdMs.toLong()) { preDrawSettled.await() }
+                    lastColdHoldMs = mark.elapsedNow().inWholeMilliseconds.toInt()
                 }
                 revealed = true
                 if (firstDraws[windowId] === ready) ready.call()
@@ -178,6 +191,7 @@ fun mainController(
             ) {
                 WithOhosGlassPreDraw(
                     mode = BOARD_PRE_DRAW_MODE,
+                    report = { msg -> if ("result=submitted" in msg) lastPreDrawSteps++ },
                     holdUnderCover = { holdMs > 0 && !revealed },
                     onSettled = { if (!preDrawSettled.isCompleted) preDrawSettled.complete(Unit) },
                 ) { preDrawModifier ->

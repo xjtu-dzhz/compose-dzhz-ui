@@ -169,4 +169,30 @@ class GlassPreDrawPlanTest {
         PreDrawSettleTracker { offCount++ }.onModeOff()
         assertEquals(1, offCount)
     }
+
+    @Test
+    fun inFrameSteppingCompletesAllSixUnderCoverAndSettlesOnce() {
+        var settledCount = 0
+        val tracker = PreDrawSettleTracker { settledCount++ }
+        val plan = BoardPreDrawPlan(5, 3.0f, "minimal6", overrunLimitNs = 2_000_000L)
+        // 首帧源图层尚未就绪时未开始 step，也不提前 settle。
+        tracker.onBatchEnded(stopped = false, hasMore = plan.hasMore(), contextClosed = false, underCover = false)
+        assertEquals(0, settledCount)
+        assertEquals(0, plan.currentIndex())
+
+        // 随后 6 帧在遮罩下逐帧完成 6 个裁片（即使单步 30 ms 超 2 ms 预算）。
+        repeat(6) { expected ->
+            val step = assertNotNull(plan.beginStep(5, 3.0f))
+            assertEquals(expected, step)
+            plan.finishStep(finished = true, submitNs = 30_000_000L, bypassOverrun = true)
+            if (expected < 5) {
+                assertTrue(plan.hasMore())
+                assertEquals(0, settledCount)
+            }
+        }
+        assertFalse(plan.hasMore())
+        tracker.onBatchEnded(stopped = false, hasMore = plan.hasMore(), contextClosed = false, underCover = true)
+        tracker.onLeaveComposition()
+        assertEquals(1, settledCount)
+    }
 }

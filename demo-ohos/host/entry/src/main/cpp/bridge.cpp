@@ -286,6 +286,8 @@ napi_value getColdLaunchHoldMs(napi_env env, napi_callback_info info) {
 
 napi_value probeGlesCapabilities(napi_env env, napi_callback_info info) {
     ProbeGlesCapabilities();
+    OH_LOG_INFO(LOG_APP, "predraw mode_hold=%{public}d actualHoldMs=%{public}d steps=%{public}d",
+        ColdLaunchHoldMs(), ColdHoldActualMs(), PreDrawCompletedSteps());
     return nullptr;
 }
 

@@ -7,10 +7,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -33,8 +35,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.dzhz.ui.glass.base.BOARD_PRE_DRAW_BYTES
-import io.github.dzhz.ui.glass.base.BOARD_PRE_DRAW_HEIGHT
-import io.github.dzhz.ui.glass.base.BOARD_PRE_DRAW_WIDTH
 import io.github.dzhz.ui.glass.base.BoardPreDrawObserver
 import io.github.dzhz.ui.glass.base.BoardPreDrawPatch
 import io.github.dzhz.ui.glass.base.BoardPreDrawPatchKind
@@ -47,10 +47,8 @@ import io.github.dzhz.ui.glass.base.PreparationBudget
 import io.github.dzhz.ui.glass.base.QuietPreDraw
 import io.github.dzhz.ui.glass.base.computeBoardPreDrawPatches
 import io.github.dzhz.ui.nav.ExpandOrigins
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.skia.DirectContext
 import org.jetbrains.skia.FilterTileMode
@@ -65,13 +63,9 @@ import org.jetbrains.skia.Surface
 import org.jetbrains.skia.impl.use
 import org.jetbrains.skiko.currentNanoTime
 import platform.egl.EGL_DRAW
-import platform.egl.eglClientWaitSync
-import platform.egl.eglCreateSync
-import platform.egl.eglDestroySync
 import platform.egl.eglGetCurrentContext
 import platform.egl.eglGetCurrentDisplay
 import platform.egl.eglGetCurrentSurface
-import platform.gles3.glFlush
 
 /**
  * 看板首页小区域 GPU 预绘的可独立开关入口。
@@ -79,10 +73,11 @@ import platform.gles3.glFlush
  * 放在 ProvideOhosWindow 内，把传入的修饰符挂在窗口根节点上。
  * - `off`（默认）：严格零开销透传，不登记观察器、不订阅帧、不创建资源。
  * - `single`：64×48 单裁片预绘（正文区域轻缩放）。
- * - `minimal4`：64×48 四项最小指令集（正文、抗锯齿矩形、非对称圆角、纯色垫底），按真实卡片几何动态计算位置。
+ * - `minimal4`：64×48 四项最小指令集（正文、抗锯齿矩形、非对称圆角、纯色垫底）。
+ * - `minimal6`：在 `minimal4` 基础上补齐 `BlurBehind` 与 `PageTransform` 两条滤镜管线。
  *
- * 仅从 BoardScaffold 显式提供的 page.liveSource 读取有效已记录层，不使用全局猜测；
- * 仅在自然首帧后的静止间隙借用已绑定的同一 EGL 上下文，不调用 eglMakeCurrent 或 glFinish。
+ * 鸿蒙 CPF 仅在帧绘制回调内持有绑定的 EGL 上下文，因此预绘严格在 `drawWithContent` 同步执行
+ * （每帧最多提交 1 个裁片，不调用 `eglMakeCurrent` 或 `glFinish`）。
  */
 @Composable
 fun WithOhosGlassPreDraw(
@@ -118,6 +113,8 @@ fun WithOhosGlassPreDraw(
     val settleTracker = remember { PreDrawSettleTracker { latestOnSettled.value() } }
     val low = LocalMemoryPressure.current
     val budget = LocalPreparationBudget.current
+    // 仅在 drawWithContent 绘制阶段读取，触发绘制失效而不触发外层重组。
+    var preDrawTick by remember { mutableIntStateOf(0) }
     val sources = remember { mutableStateListOf<BoardPreDrawSample>() }
     val observer = remember {
         BoardPreDrawObserver { sample ->
@@ -160,16 +157,24 @@ fun WithOhosGlassPreDraw(
         }
         runner.firstDraw.await()
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            runner.run(
-                context = context,
-                currentGeneration = { latestGeneration.value },
-                currentDensity = { latestDensity.value },
-                refreshRate = { rate.value },
-                holdUnderCover = { latestHoldUnderCover.value() },
-                onBatchEnded = { stopped, hasMore, closed, underCover ->
-                    settleTracker.onBatchEnded(stopped, hasMore, closed, underCover)
-                },
-                log = { latestReport.value("mode=$normalized generation=$generation density=$density $it") },
+            withTimeoutOrNull(3_000) {
+                while (runner.hasMore() && !context.isClosed) {
+                    if (latestHoldUnderCover.value()) {
+                        // 冷启遮罩期间逐帧驱动一次 drawWithContent 提交 1 个裁片，触摸或超时即止。
+                        withFrameNanos { preDrawTick++ }
+                    } else {
+                        delay(24)
+                        if (runner.hasMore() && !context.isClosed) {
+                            withFrameNanos { preDrawTick++ }
+                        }
+                    }
+                }
+            }
+            settleTracker.onBatchEnded(
+                stopped = runner.isStopped(),
+                hasMore = runner.hasMore(),
+                contextClosed = context.isClosed,
+                underCover = latestHoldUnderCover.value(),
             )
         }
     }
@@ -186,9 +191,21 @@ fun WithOhosGlassPreDraw(
             }
         }
     }.drawWithContent {
+        // 订阅绘制驱动脉冲，不触发组合阶段重跑。
+        preDrawTick
         drawContent()
         if (context != null && !low && size.width > 0f && size.height > 0f) {
-            runner.afterDraw()
+            runner.onFrameDrawn(
+                context = context,
+                currentGeneration = latestGeneration.value,
+                currentDensity = latestDensity.value,
+                refreshRate = rate.value,
+                underCover = latestHoldUnderCover.value(),
+                onBatchEnded = { stopped, hasMore, closed, cover ->
+                    settleTracker.onBatchEnded(stopped, hasMore, closed, cover)
+                },
+                log = { latestReport.value("mode=$normalized generation=$generation density=$density $it") },
+            )
         }
     }
     CompositionLocalProvider(LocalBoardPreDrawObserver provides observer) { content(modifier) }
@@ -205,158 +222,107 @@ private class BoardPreDrawRunner(
     val firstDraw = CompletableDeferred<Unit>()
     private val quiet = QuietPreDraw()
     private var stopped = false
-    private var stillBound: (() -> Boolean)? = null
+
+    fun hasMore(): Boolean = !stopped && plan.hasMore()
+
+    fun isStopped(): Boolean = stopped
 
     fun stop(reason: String) {
         stopped = true
-        stillBound = null
         plan.interrupt(reason)
     }
 
-    fun afterDraw() {
-        if (stopped) return
-        val display = eglGetCurrentDisplay()
-        val egl = eglGetCurrentContext()
-        val surface = eglGetCurrentSurface(EGL_DRAW)
-        stillBound = if (display != null && egl != null && surface != null) {
-            {
-                eglGetCurrentDisplay() == display &&
-                    eglGetCurrentContext() == egl &&
-                    eglGetCurrentSurface(EGL_DRAW) == surface
-            }
-        } else {
-            null
-        }
-        quiet.onDraw(ChoreographerManager.getCurFrameTimeNs(), currentNanoTime())
-        if (!firstDraw.isCompleted) firstDraw.complete(Unit)
-    }
-
-    private fun eligible(currentGeneration: Int, currentDensity: Float, refreshRate: Float): Boolean {
-        if (stopped || !canDraw() || !plan.canRun(currentGeneration, currentDensity)) return false
-        val frame = ChoreographerManager.getCurFrameTimeNs()
-        return quiet.eligible(false, frame, currentNanoTime(), refreshRate) && stillBound?.invoke() == true
-    }
-
-    suspend fun run(
+    /**
+     * 在 drawWithContent 的 drawContent() 之后同步执行（当前线程持有绑定的 EGL 上下文）。
+     * 每帧最多提交 1 个裁片，绝不调用 eglMakeCurrent 或 glFinish。
+     */
+    fun onFrameDrawn(
         context: DirectContext,
-        currentGeneration: () -> Int,
-        currentDensity: () -> Float,
-        refreshRate: () -> Float,
-        holdUnderCover: () -> Boolean,
+        currentGeneration: Int,
+        currentDensity: Float,
+        refreshRate: Float,
+        underCover: Boolean,
         onBatchEnded: (stopped: Boolean, hasMore: Boolean, contextClosed: Boolean, underCover: Boolean) -> Unit,
         log: (String) -> Unit,
     ) {
-        snapshotFlow { canDraw() && pickSource() != null }.collectLatest { ready ->
-            if (!ready || !plan.hasMore() || stopped) return@collectLatest
-            try {
-                withTimeoutOrNull(3_000) {
-                // 等待主队列完成自然首帧交接后再计时，不借慢首帧凑静止时长。
-                delay(1)
-                if (stopped || context.isClosed) return@withTimeoutOrNull
-                quiet.onDraw(ChoreographerManager.getCurFrameTimeNs(), currentNanoTime())
-                while (!stopped && !context.isClosed && plan.hasMore()) {
-                    val underCover = holdUnderCover()
-                    while (!underCover && !stopped && !context.isClosed && !eligible(currentGeneration(), currentDensity(), refreshRate())) {
-                        if (!plan.hasMore() || !canDraw()) return@withTimeoutOrNull
-                        delay(24)
-                    }
-                    if (stopped || context.isClosed || !plan.hasMore()) return@withTimeoutOrNull
-                    val sample = pickSource() ?: return@withTimeoutOrNull
-                    val layer = sample.backdrop()?.recordedLayer() ?: return@withTimeoutOrNull
-                    val patches = computeBoardPreDrawPatches(
-                        mode = mode,
-                        sourceWidth = layer.size.width,
-                        sourceHeight = layer.size.height,
-                        cardBounds = sample.cardBounds(),
-                        cornerPx = sample.cornerPx(),
-                    )
-                    val step = plan.beginStep(currentGeneration(), currentDensity()) ?: return@withTimeoutOrNull
-                    val patch = patches.getOrNull(step)
-                    if (patch == null) {
-                        plan.finishStep(finished = false, submitNs = 0L)
-                        return@withTimeoutOrNull
-                    }
-                    val permit = budget?.request(PreparationBudget.Part.Home, BOARD_PRE_DRAW_BYTES)
-                    if (budget != null && permit == null) {
-                        plan.cancelStep()
-                        log("step=$step kind=${patch.kind} result=occupied")
-                        return@withTimeoutOrNull
-                    }
-                    var finished = false
-                    var submitNs = 0L
-                    var outcome = "unbound"
-                    val bypass = holdUnderCover()
-                    try {
-                        val bound = stillBound
-                        if (bound == null || !bound()) return@withTimeoutOrNull
-                        if (!waitFenceZeroTimeout(bound) { !stopped && !context.isClosed && canDraw() }) {
-                            outcome = "queue-busy"
-                            return@withTimeoutOrNull
-                        }
-                        if (!canDraw() || !bound() || layer.isReleased || permit?.valid() == false) {
-                            outcome = "superseded"
-                            return@withTimeoutOrNull
-                        }
-                        if (permit?.beginGpu() == false) {
-                            outcome = "gpu-busy"
-                            return@withTimeoutOrNull
-                        }
-                        val start = currentNanoTime()
-                        submitPatch(context, layer, patch, density)
-                        submitNs = currentNanoTime() - start
-                        finished = waitFenceZeroTimeout(bound) { !stopped && !context.isClosed }
-                        outcome = when {
-                            !finished -> "in-flight"
-                            !bypass && submitNs > 2_000_000L -> "overrun"
-                            else -> "submitted"
-                        }
-                    } catch (cancelled: CancellationException) {
-                        outcome = "cancelled"
-                        throw cancelled
-                    } catch (_: Exception) {
-                        outcome = "surface-failed"
-                    } catch (failure: Error) {
-                        if (failure::class != Error::class) throw failure
-                        outcome = "shader-failed"
-                    } finally {
-                        val overrun = !bypass && submitNs > 2_000_000L
-                        permit?.release(overrun = overrun)
-                        plan.finishStep(finished = finished, submitNs = submitNs, bypassOverrun = bypass)
-                        log("step=$step kind=${patch.kind} cover=$bypass bytes=$BOARD_PRE_DRAW_BYTES result=$outcome submitNs=$submitNs")
-                    }
-                    if (!finished || (!bypass && submitNs > 2_000_000L)) return@withTimeoutOrNull
-                    // 冷启动遮罩下连续提交加速预热；首页可见后给输入和自然帧让路。
-                    if (!holdUnderCover()) delay(16)
-                }
-                }
-            } finally {
-                onBatchEnded(stopped, plan.hasMore(), context.isClosed, holdUnderCover())
-            }
-        }
-    }
-}
+        val frameNs = ChoreographerManager.getCurFrameTimeNs()
+        val nowNs = currentNanoTime()
+        quiet.onDraw(frameNs, nowNs)
+        if (!firstDraw.isCompleted) firstDraw.complete(Unit)
 
-private suspend fun waitFenceZeroTimeout(
-    stillBound: () -> Boolean,
-    stillValid: () -> Boolean,
-): Boolean {
-    val display = eglGetCurrentDisplay() ?: return false
-    // EGL_SYNC_FENCE：仅做零等待轮询，绝不阻塞 UI 线程，绝不调用 glFinish。
-    val sync = eglCreateSync(display, 0x30F9u, null) ?: return false
-    try {
-        glFlush()
-        repeat(8) {
-            delay(2)
-            if (!stillValid() || !stillBound()) return false
-            when (eglClientWaitSync(display, sync, 0, 0uL)) {
-                0x30F6 -> return true // EGL_CONDITION_SATISFIED
-                0x30F5 -> Unit // EGL_TIMEOUT_EXPIRED
-                else -> return false
-            }
+        if (stopped || context.isClosed || !plan.hasMore()) {
+            onBatchEnded(stopped, plan.hasMore(), context.isClosed, underCover)
+            return
         }
-        return false
-    } finally {
-        eglDestroySync(display, sync)
+        if (eglGetCurrentDisplay() == null || eglGetCurrentContext() == null || eglGetCurrentSurface(EGL_DRAW) == null) {
+            return
+        }
+        if (!canDraw()) return
+
+        val sample = pickSource() ?: return
+        val layer = sample.backdrop()?.recordedLayer() ?: return
+        if (layer.isReleased) return
+
+        // 首页已揭开后的空闲预绘仍遵循安静帧门槛；冷启遮罩期间直接逐帧提交。
+        if (!underCover && !quiet.eligible(false, frameNs, nowNs, refreshRate)) return
+
+        val patches = computeBoardPreDrawPatches(
+            mode = mode,
+            sourceWidth = layer.size.width,
+            sourceHeight = layer.size.height,
+            cardBounds = sample.cardBounds(),
+            cornerPx = sample.cornerPx(),
+        )
+        val step = plan.beginStep(currentGeneration, currentDensity) ?: run {
+            if (!plan.hasMore()) onBatchEnded(stopped, false, context.isClosed, underCover)
+            return
+        }
+        val patch = patches.getOrNull(step)
+        if (patch == null) {
+            plan.finishStep(finished = false, submitNs = 0L)
+            onBatchEnded(stopped, plan.hasMore(), context.isClosed, underCover)
+            return
+        }
+        val permit = budget?.request(PreparationBudget.Part.Home, BOARD_PRE_DRAW_BYTES)
+        if (budget != null && permit == null) {
+            plan.cancelStep()
+            log("step=$step kind=${patch.kind} cover=$underCover result=occupied")
+            return
+        }
+        if (!canDraw() || layer.isReleased || permit?.valid() == false) {
+            plan.cancelStep()
+            permit?.release()
+            return
+        }
+        if (permit?.beginGpu() == false) {
+            plan.cancelStep()
+            permit.release()
+            return
+        }
+
+        var finished = false
+        var submitNs = 0L
+        var outcome = "surface-failed"
+        try {
+            val start = currentNanoTime()
+            submitPatch(context, layer, patch, density)
+            submitNs = currentNanoTime() - start
+            finished = true
+            outcome = if (!underCover && submitNs > 2_000_000L) "overrun" else "submitted"
+        } catch (_: Exception) {
+            outcome = "surface-failed"
+        } catch (failure: Error) {
+            if (failure::class != Error::class) throw failure
+            outcome = "shader-failed"
+        } finally {
+            val overrun = !underCover && submitNs > 2_000_000L
+            permit?.release(overrun = overrun)
+            plan.finishStep(finished = finished, submitNs = submitNs, bypassOverrun = underCover)
+            log("step=$step kind=${patch.kind} cover=$underCover bytes=$BOARD_PRE_DRAW_BYTES result=$outcome submitNs=$submitNs")
+        }
+        if (!plan.hasMore() || stopped || context.isClosed) {
+            onBatchEnded(stopped, plan.hasMore(), context.isClosed, underCover)
+        }
     }
 }
 

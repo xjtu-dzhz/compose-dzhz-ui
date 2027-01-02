@@ -79,11 +79,14 @@ class DetailStagedTest {
     }
 
     @Test
-    fun enabledDefersChartUntilAfterTwoFrames() = runCase(staged = true) { texts, advanceFrame ->
+    fun enabledDefersChartPastFlush3AndRendersAfterFiveFrames() = runCase(staged = true) { texts, advanceFrame ->
         val first = texts()
         assertFalse(first.any { it.contains("这周气温") }, "Expected chart deferred on frame 0, got: $first")
-        repeat(4) { advanceFrame() }
+        repeat(2) { advanceFrame() }
+        val mid = texts()
+        assertFalse(mid.any { it.contains("这周气温") }, "Expected chart still deferred past Flush 3 (frame 2), got: $mid")
+        repeat(5) { advanceFrame() }
         val later = texts()
-        assertTrue(later.any { it.contains("这周气温") }, "Expected chart ready after 2 frames, got: $later")
+        assertTrue(later.any { it.contains("这周气温") }, "Expected chart ready after 5 frames, got: $later")
     }
 }
