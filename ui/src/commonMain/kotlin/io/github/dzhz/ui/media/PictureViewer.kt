@@ -25,6 +25,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +40,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
@@ -85,8 +88,18 @@ fun PictureViewer(
     if (open) present = true
     val calm = LocalReducedEffects.current
     val closed by rememberUpdatedState(onClosed)
+    // 底下那条工具还看得见多少；拖着图时它已经收起
+    val tools = remember { Animatable(1f) }
+    val dragging = remember { mutableStateOf(false) }
     LaunchedEffect(open) {
-        if (open) grown.animateTo(1f, if (calm) tween(120) else spring(0.88f, 260f, 0.001f)) else if (present) {
+        if (open) {
+            dragging.value = false
+            tools.snapTo(1f)
+            grown.animateTo(1f, if (calm) tween(120) else spring(0.88f, 260f, 0.001f))
+        } else if (present) {
+            // 工具先消失，图片再往回收；拖着关的不用等
+            val fade = launch { tools.animateTo(0f, tween(TOOLS_FADE_MS)) }
+            if (!dragging.value) fade.join()
             grown.animateTo(0f, if (calm) tween(120) else spring(1f, 340f, 0.001f))
             present = false
             closed()
@@ -101,20 +114,20 @@ fun PictureViewer(
     thumb?.CoverWhile { grown.value > 0.001f }
     val host = rememberOverlayHost()
     val body: @Composable BoxScope.() -> Unit = {
-        Viewer(open, grown, pager, thumb, ratio(at), { host?.originInWindow ?: Offset.Zero }, onDismiss, description, onSave?.let { save -> { save(at) } }, saving, picture)
+        Viewer(open, grown, tools, dragging, pager, thumb, ratio(at), { host?.originInWindow ?: Offset.Zero }, onDismiss, description, onSave?.let { save -> { save(at) } }, saving, picture)
     }
     if (!OverlayLayer(interactive = open, zIndex = 5f, onBack = onDismiss, content = body)) Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) { Box(Modifier.fillMaxSize(), content = body) }
 }
 
 @Composable
 private fun BoxScope.Viewer(
-    open: Boolean, grown: Animatable<Float, AnimationVector1D>, pager: PagerState, thumb: ElementAnchor?, ratio: Float?, origin: () -> Offset,
+    open: Boolean, grown: Animatable<Float, AnimationVector1D>, tools: Animatable<Float, AnimationVector1D>, drag: MutableState<Boolean>, pager: PagerState, thumb: ElementAnchor?, ratio: Float?, origin: () -> Offset,
     onDismiss: () -> Unit, description: String, onSave: (() -> Unit)?, saving: Boolean, picture: @Composable (Int, Modifier) -> Unit,
 ) {
     val words = LocalUiWords.current
     val scope = rememberCoroutineScope()
     val pulled = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    var dragging by remember { mutableStateOf(false) }
+    var dragging by drag
     LaunchedEffect(open) { if (!open) pulled.animateTo(Offset.Zero, spring(1f, 340f)) }
     fun drop(height: Float) = (abs(pulled.value.y) / height.coerceAtLeast(1f)).coerceIn(0f, 1f)
     Spacer(Modifier.matchParentSize().drawBehind { drawRect(Color.Black, alpha = grown.value.coerceIn(0f, 1f) * (1f - 1.5f * drop(size.height)).coerceIn(0.1f, 1f)) })
@@ -167,13 +180,16 @@ private fun BoxScope.Viewer(
                         if (!change.pressed) break
                     }
                     if (!taken) return@awaitEachGesture
+                    if (moved.y > size.height * 0.14f || speed.calculateVelocity().y > 900.dp.toPx()) return@awaitEachGesture onDismiss()
                     dragging = false
-                    if (moved.y > size.height * 0.14f || speed.calculateVelocity().y > 900.dp.toPx()) onDismiss() else scope.launch { pulled.animateTo(Offset.Zero, spring(0.82f, 340f)) }
+                    scope.launch { pulled.animateTo(Offset.Zero, spring(0.82f, 340f)) }
                 }
             },
     ) {
         HorizontalPager(pager, Modifier.matchParentSize(), userScrollEnabled = pager.pageCount > 1) { page -> ZoomableBox(Modifier.fillMaxSize(), key = page, onTap = onDismiss) { zoom -> picture(page, zoom) } }
     }
+    val toolsGone by remember { derivedStateOf { tools.value <= 0f } }
+    if (toolsGone) return
     // 底下永远是黑的，工具条固定用深色
     ProvideColors(DzhzColors.Dark) {
         CompositionLocalProvider(LocalIsDarkTheme provides true) {
@@ -182,8 +198,11 @@ private fun BoxScope.Viewer(
                     onSave?.let { FloatingTool(Glyphs.Save, words.save, busy = saving, onClick = it) },
                     FloatingTool(Glyphs.Close, words.close, onClick = onDismiss),
                 ),
-                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp), visible = open && !dragging,
+                Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = tools.value; compositingStrategy = CompositingStrategy.ModulateAlpha }.navigationBarsPadding().padding(bottom = 24.dp), visible = open && !dragging,
             )
         }
     }
 }
+
+/** 关闭时工具条淡出要多久，演完图片才动。 */
+private const val TOOLS_FADE_MS = 90
