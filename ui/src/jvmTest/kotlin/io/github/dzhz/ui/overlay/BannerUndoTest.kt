@@ -1,6 +1,12 @@
 package io.github.dzhz.ui.overlay
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import io.github.dzhz.ui.surface.Touch
@@ -75,6 +81,22 @@ class BannerUndoTest {
             assertNull(find("再按一次退出"))
             touchDown(undo); touchUp(undo); advance(300)
             assertEquals(listOf("撤"), done)
+        }
+    }
+
+    /** 窗口失去焦点（退到桌面）时，限时的那条马上没了，能反悔的那条还在。 */
+    @Test fun countdownLeavesWithTheWindow() {
+        val state = BannerState()
+        val window = object : WindowInfo {
+            override var isWindowFocused by mutableStateOf(true)
+        }
+        run({ CompositionLocalProvider(LocalWindowInfo provides window) { BannerHost(state) } }) {
+            state.undoable("已删除") {}
+            state.countdown("再按一次退出", 2000); advance(700)
+            assertNotNull(find("再按一次退出"))
+            window.isWindowFocused = false; advance(50)
+            assertNull(find("再按一次退出"))
+            assertNotNull(find("已删除"))
         }
     }
 

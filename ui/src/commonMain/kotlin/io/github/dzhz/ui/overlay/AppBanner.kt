@@ -60,6 +60,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -143,8 +144,15 @@ class BannerState {
         waiting?.let { waiting = null; undo.show(it) }
     }
 
-    /** [millis] 毫秒内再做一次才算数的（再按一次退出）：没有按钮，也从顶上来，边上的线走完就过期。 */
+    /** [millis] 毫秒内再做一次才算数的（再按一次退出）：没有按钮，也从顶上来，边上的线走完就过期；窗口失去焦点时提前过期。 */
     fun countdown(text: String, millis: Long) = notice.show(BannerData(text, millis = millis, timed = true))
+
+    /** 窗口要走了：限时的那条直接拿掉，不演收起，免得留在退场的画面上。 */
+    internal fun expireCountdown() {
+        if (notice.data?.timed != true) return
+        notice.open = false
+        notice.data = null
+    }
 }
 
 /** 一句话停多久：短的 2.2 秒，字多就久一点，最多 5 秒。 */
@@ -157,6 +165,8 @@ internal fun readingMillis(text: String, detail: String? = null): Long =
  */
 @Composable
 fun BannerHost(state: BannerState, modifier: Modifier = Modifier, bottomPadding: Dp? = null) = AboveOverlays {
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(state, focused) { if (!focused) state.expireCountdown() }
     Box(modifier.fillMaxSize()) {
         Banner(state.notice, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp), side = -1f) {}
         val keys = WindowInsets.ime.asPaddingValues().calculateBottomPadding()

@@ -48,7 +48,7 @@ banner.undoable("已删除") { restore(photo) }
 
 ## 倒计时
 
-「再按一次退出」这类限时再做一次才算数的，用 `countdown`。它没有按钮，线走完就收起。
+「再按一次退出」这类限时再做一次才算数的，用 `countdown`。它没有按钮，线走完就收起；窗口失去焦点时立刻消失，不留在退场的画面上。
 
 ```kotlin
 banner.countdown("再按一次退出", millis = 2000)

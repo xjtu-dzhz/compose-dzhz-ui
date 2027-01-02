@@ -48,7 +48,7 @@ Repeated actions with the same text merge into one message with a count, and Und
 
 ## Countdown
 
-Use `countdown` when the same action must be repeated within a time limit, such as pressing back twice to exit. It has no button and leaves when the line runs out.
+Use `countdown` when the same action must be repeated within a time limit, such as pressing back twice to exit. It has no button and leaves when the line runs out, or at once when the window loses focus.
 
 ```kotlin
 banner.countdown("Press again to exit", millis = 2000)
