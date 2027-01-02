@@ -63,9 +63,9 @@ internal class InputScene private constructor(
     }
 
     /** 走一帧，取回整张画面的像素（BGRA）。 */
-    fun framePixels(): ByteArray {
-        clock.scheduler.advanceTimeBy(16)
-        now += 16
+    fun framePixels(ms: Long = 16): ByteArray {
+        clock.scheduler.advanceTimeBy(ms)
+        now += ms
         val pixels = scene.render(now * 1_000_000).use { image -> org.jetbrains.skia.Bitmap.makeFromImage(image).use { checkNotNull(it.readPixels()) } }
         clock.scheduler.runCurrent()
         return pixels

@@ -157,6 +157,48 @@ object ExpandOrigins {
         /** 返回的页面已经缩到看不见，原位上只剩卡片，余下的只是卡面停稳前的最后一小段。 */
         internal val landed: Boolean get() = returningToCard && grown <= CardZoom.PAGE_GONE
 
+        // 只处理能用原卡内容重画的卡片。头图、录制画面和圆钮有自己的交接。
+        private val customFace: Boolean
+            get() = !origin.round && !origin.recorded && origin.snapshot != null && origin.source?.ownFace == true &&
+                origin.source.headerHeight == null
+
+        internal val landingFace: Boolean
+            get() = returningToCard && overlayReady && !ending && !lost && customFace
+
+        // 与 away 同源帧初落点坐标，确保 60 Hz 慢帧下详情清零、遮罩收口与替身交接严格同拍。
+        private val handoffDistance: Float get() = awayFrom(origin.landing ?: origin.fallbackBounds)
+
+        // 原卡开始跟随时，详情不能再从上方正在淡出的替身里透出来。
+        internal val faceAlignment: Float
+            get() {
+                if (!landingFace) return 0f
+                // 远处只少量修正，越接近交接，文字越贴合原卡的实际缩放。
+                val distance = handoffDistance.coerceAtLeast(1f)
+                return (1f - smooth((distance - 1f) / 3f)) / distance
+            }
+
+        // 在 away < 1f 放出底页真卡与淡出替身之前，提前把详情层严格清零，杜绝慢帧文字叠印。
+        internal fun detailAlpha(ordinary: Float): Float =
+            if (landingFace) ordinary * smooth((handoffDistance - 1.35f) / 0.65f) else ordinary
+
+        // 详情开始退场前先拉满替身不透明度，确保交接区全程由不透明替身严密覆盖。
+        internal fun coverAlpha(ordinary: Float): Float =
+            if (landingFace) maxOf(
+                if (reversingFace) CardZoom.veilAlpha(grown) else ordinary,
+                1f - smooth((handoffDistance - 1.8f) / 0.8f),
+            ) else ordinary
+
+        // 放出真卡（handoffDistance <= 1f）之前把压暗遮罩收口为 0，避免真卡露面时短暂闪暗。
+        internal fun faceScrim(depth: Float): Float = when {
+            landingFace -> depth * smooth((handoffDistance - 1.0f) / 0.8f) * smooth((grown - 0.04f) / 0.44f)
+            !popping && customFace -> depth * smooth((grown - 0.04f) / 0.44f)
+            else -> depth
+        }
+
+        // 底页模糊与压暗同步在交接前归零，避免锐利替身叠在模糊真卡上。
+        internal fun behindFade(): Float =
+            if (landingFace) smooth((handoffDistance - 1.0f) / 0.6f) else 1f
+
         /**
          * 返回时飞着的那一块离原位还有多远：1 以上 = 还远，0 = 就在原位。大小差到 [NEAR_SIZE]、位置差到短边的 [NEAR_SHIFT] 各算 1，取大的。
          * 小于 1 起由真元素自己接着飞（见 [ExpandOrigins.follow]），叠加层的替身同时淡出。
@@ -179,9 +221,24 @@ object ExpandOrigins {
             return maxOf(size, shift)
         }
 
+        // 极早反向时弹簧仍有向外的速度。替身已在原位盖住原卡，继续保持不透明直到越过交接区，
+        // 或在尚未飞出交接区就折返时从峰值平滑淡出，避免 1→0→再亮 的闪烁。
+        internal var reversingNearOrigin = false
+        internal var nearPeak = 0f
+        private var nearFading = false
+
+        // 展开未淡完就返回时沿用展开的卡面曲线，避免切换曲线时卡面突然消失。
+        internal var reversingFace = false
+
         /** 叠加层的替身还剩几成：真卡片接手后在它上面淡掉，贴近原位之前就退完。 */
         internal val standIn: Float
             get() {
+                if (reversingNearOrigin && landingFace) {
+                    if (!nearFading) return 1f
+                    val floor = minOf(STAND_IN_GONE, nearPeak * 0.5f)
+                    val t = ((away - floor) / (nearPeak - floor).coerceAtLeast(1e-4f)).coerceIn(0f, 1f)
+                    return smooth(t)
+                }
                 val t = ((away - STAND_IN_GONE) / (1f - STAND_IN_GONE)).coerceIn(0f, 1f)
                 return smooth(t)
             }
@@ -219,6 +276,15 @@ object ExpandOrigins {
                         return
                     }
                     m.advance(frameNanos, live ?: origin.fallbackBounds, CardMotion.Mode.Pop, scale)
+                    if (reversingNearOrigin) {
+                        val distance = handoffDistance
+                        when {
+                            distance >= 1f -> reversingNearOrigin = false
+                            !nearFading && distance >= nearPeak -> nearPeak = distance
+                            else -> nearFading = true
+                        }
+                    }
+                    if (reversingFace && CardZoom.veilAlpha(grown) <= 0f) reversingFace = false
                 }
             }
             tick = ++ticks
@@ -418,6 +484,14 @@ object ExpandOrigins {
                 if (carried != null) {
                     it.overlayReady = carried.overlayReady
                     it.layers = carried.layers
+                    if (popping && !held && !carried.popping && it.landingFace) {
+                        val distance = it.awayFrom(origin.landing ?: origin.fallbackBounds)
+                        if (carried.overlayReady && distance > 0f && distance < 1f) {
+                            it.reversingNearOrigin = true
+                            it.nearPeak = distance
+                        }
+                        it.reversingFace = CardZoom.veilAlpha(it.grown) > 0f
+                    }
                 }
                 contentState.value = it
             }
@@ -426,6 +500,7 @@ object ExpandOrigins {
             current.full = full
             // 报了结束又接着动（返回手势反悔后重来）：撤销那次结束
             current.endRequested = false
+            if (held) current.reversingNearOrigin = false
             current
         }
         live.lastRaw = progress
@@ -651,6 +726,11 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         // 右滑返回由 [swipeBack] 发给系统的返回分发器，导航库自己那条会跳过页内的上一级
         dismissDirection = NavSwipeDirection.None,
         motion = ExpandMotion,
+        scrim = { scope ->
+            val depth = scope.relativeDepth.coerceIn(0f, 1f)
+            val active = ExpandOrigins.contentTransition.value
+            if (active != null && active.origin === ExpandOrigins.originOf(type)) active.faceScrim(depth) else depth
+        },
     ) { scope ->
         val d = scope.relativeDepth
         val origin = ExpandOrigins.originOf(type)
@@ -771,7 +851,8 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         // 逐条绘制指令调透明度，避免整页先进离屏缓冲再合成。
         alpha = if (origin.snapshot != null) {
             // 卡片贴近原位时是透明玻璃，页面不能垫在下面透出来：面板底色铺满后才出现（见 CardZoom）
-            CardZoom.pageAlpha(grown, popping)
+            val ordinary = CardZoom.pageAlpha(grown, popping)
+            live?.detailAlpha(ordinary) ?: ordinary
         } else if (popping) {
             ((p - POP_FADE_END) / (POP_FADE_START - POP_FADE_END)).coerceIn(0f, 1f)
         } else {
@@ -789,7 +870,10 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float): PageTr
         } else null
         transformOrigin = TransformOrigin(0f, 0f)
         clip = true
-        if (sampled != null && live != null) {
+        if (alpha <= 0f) {
+            renderEffect = null
+            compositingStrategy = CompositingStrategy.Auto
+        } else if (sampled != null && live != null) {
             scaleX = 1f
             scaleY = 1f
             translationX = 0f
@@ -864,7 +948,8 @@ internal class CardLayers {
 
 /** 底下那页整页糊掉，和上面那页拉开层次。[behind] 见 [Recede]。页面仍然铺满，糊到屏幕边也不露底。 */
 private fun GraphicsLayerScope.blurBehind(behind: Float) {
-    val blur = Recede.blur(behind).toPx()
+    val fade = ExpandOrigins.contentTransition.value?.behindFade() ?: 1f
+    val blur = Recede.blur(behind).toPx() * fade
     clip = true
     renderEffect = if (blur > 0.5f) {
         ExpandOrigins.contentTransition.value?.layers?.behindBlur(blur) ?: BlurEffect(blur, blur, TileMode.Clamp)
