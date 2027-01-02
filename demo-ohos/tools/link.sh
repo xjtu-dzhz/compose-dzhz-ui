@@ -4,20 +4,26 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 target=OhosArm64
 mode=Release
+extra=()
 if [[ $# == 1 && $1 == --simulator ]]; then
     target=OhosX64
     mode=Debug
+    extra+=(-PohosSimulator=true)
+elif [[ $# == 1 && $1 == --debug ]]; then
+    target=OhosArm64
+    mode=Debug
+    extra+=(-PohosBuildType=debug)
 elif [[ $# != 0 ]]; then
-    echo "用法: $0 [--simulator]" >&2
+    echo "用法: $0 [--simulator|--debug]" >&2
     exit 2
 fi
 source demo-ohos/tools/konan.sh
-if [[ -z ${ORG_GRADLE_PROJECT_teamRepository:-} ]]; then
+if [[ -z ${ORG_GRADLE_PROJECT_teamRepository:-} && ! -d demo-ohos/build/team-maven ]]; then
     python3 demo-ohos/tools/team-libs.py
 fi
 args=(-p demo-ohos --console=plain "-Pkotlin.native.home=$CPF_KOTLIN_NATIVE_HOME")
 if [[ ${CI:-} == true ]]; then args+=(--no-daemon); fi
-if [[ $target == OhosX64 ]]; then args+=(-PohosSimulator=true); fi
+args+=("${extra[@]}")
 # 编译和链接分两个进程，编译占的内存先还回去，链接才够用
 compile=(":client:compileKotlin$target")
 if [[ ${CI:-} == true ]]; then compile+=(":rive:compileKotlin$target"); fi

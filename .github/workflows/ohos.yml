@@ -4,6 +4,15 @@ name: 鸿蒙
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "ARM64 构建模式（release 用于发版与性能，debug 用于快速全链路验证）"
+        required: false
+        type: choice
+        default: release
+        options:
+          - release
+          - debug
   pull_request:
     branches: [main]
     paths:
@@ -66,6 +75,18 @@ jobs:
             ~/.cache/cpf-konan/*.tar.gz
             ~/.konan/dependencies
           key: ohos-konan-${{ hashFiles('demo-ohos/tools/konan.sh') }}
+      - name: 缓存团队鸿蒙 Maven 依赖
+        uses: actions/cache@v6
+        with:
+          path: demo-ohos/build/team-maven
+          key: ohos-team-maven-${{ hashFiles('demo-ohos/tools/team-libs.py', 'demo-ohos/tools/konan.sh') }}
+      - name: 缓存 ohpm 依赖
+        uses: actions/cache@v6
+        with:
+          path: ~/.ohpm
+          key: ohos-ohpm-${{ hashFiles('demo-ohos/host/**/oh-package*.json5') }}
+          restore-keys: |
+            ohos-ohpm-
       - name: 取 SDK 缓存
         id: sdk
         uses: actions/cache/restore@v6
@@ -87,10 +108,20 @@ jobs:
           "$RUNNER_TEMP/test-program-cache"
           source demo-ohos/tools/sdk.sh
           node --test demo-ohos/tools/test-host.cjs
-      - name: 编译、链接 libkn.so
-        run: bash demo-ohos/tools/link.sh
-      - name: 打包并检查 HAP
-        run: bash demo-ohos/tools/package.sh
+      - name: 选择构建模式
+        id: mode
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" || "${{ inputs.build_mode }}" == "debug" ]]; then
+            echo "flag=--debug" >> "$GITHUB_OUTPUT"
+            echo "label=debug" >> "$GITHUB_OUTPUT"
+          else
+            echo "flag=" >> "$GITHUB_OUTPUT"
+            echo "label=release" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 编译、链接 libkn.so（${{ steps.mode.outputs.label }}）
+        run: bash demo-ohos/tools/link.sh ${{ steps.mode.outputs.flag }}
+      - name: 打包并检查 HAP（${{ steps.mode.outputs.label }}）
+        run: bash demo-ohos/tools/package.sh ${{ steps.mode.outputs.flag }}
       - name: 内存和磁盘
         if: always()
         run: free -h; df -h .
