@@ -77,6 +77,9 @@ internal object RoundSheetGeometry {
     const val INSET_DP = 8f
     private const val MEDIUM_RATIO = 0.56f
 
+    /** 最高一档离顶不到这么多时，边距随它一点点收掉。 */
+    private const val TOP_RAMP_DP = 64f
+
     /** 刚拉过头时手指走一步面板走几成。小一些，快速一抬面板也不会跟着猛窜。 */
     private const val RUBBER = 0.32f
 
@@ -103,11 +106,10 @@ internal object RoundSheetGeometry {
      */
     fun frame(rise: Float, detents: RoundSheetDetents, bottom: Float, left: Float, width: Float, density: Float): RoundSheetFrame {
         val lowest = detents.lowest
-        val expansion = when {
-            !detents.reachesTop -> 0f
-            detents.large - lowest <= 1f -> 1f
-            else -> ((rise - lowest) / (detents.large - lowest)).coerceIn(0f, 1f)
-        }
+        // 离顶还有一段时就开始收边距。等碰到顶才收的话，内容慢慢长高的最后一下，整块会突然变宽
+        val nearTop = if (detents.reachesTop) 1f else (1f - detents.headroom / (TOP_RAMP_DP * density)).coerceIn(0f, 1f)
+        val pulled = if (detents.large - lowest <= 1f) 1f else ((rise - lowest) / (detents.large - lowest)).coerceIn(0f, 1f)
+        val expansion = nearTop * pulled
         val inset = INSET_DP * density * (1f - expansion)
         val scale = max(0.01f, (width - inset * 2f) / width)
         val natural = rise.coerceIn(lowest, detents.large)

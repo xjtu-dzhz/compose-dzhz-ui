@@ -27,6 +27,24 @@ class RoundSheetGeometryTest {
         assertEquals(100f, full.top, 0.5f)
     }
 
+    /** 内容一点点长到顶：边距跟着收，每一步都不跳。 */
+    @Test
+    fun growingToTheTopNeverJumps() {
+        for (halfFirst in listOf(false, true)) {
+            var last: RoundSheetFrame? = null
+            for (content in 1700..2310 step 2) {
+                val d = RoundSheetGeometry.detents(content.toFloat(), 2300f, halfFirst)
+                val f = frame(d.large, d)
+                last?.let {
+                    assertTrue(kotlin.math.abs(f.inset - it.inset) < 1f, "内容高 $content 时边距从 ${it.inset} 变成 ${f.inset}")
+                    assertTrue(kotlin.math.abs(f.top - it.top) < 4f, "内容高 $content 时上沿从 ${it.top} 变成 ${f.top}")
+                }
+                last = f
+            }
+            assertEquals(0f, last!!.inset)
+        }
+    }
+
     /** 往上拉过头：大小不变，整块上移；铺满的没有余地。 */
     @Test
     fun pullingPastTheTopLiftsThePanelWhole() {
