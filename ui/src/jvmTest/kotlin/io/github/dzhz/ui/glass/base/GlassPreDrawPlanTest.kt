@@ -98,4 +98,75 @@ class GlassPreDrawPlanTest {
         assertEquals("input", inputPlan.stopReason)
         assertNull(inputPlan.beginStep(1, 3.5f))
     }
+
+    @Test
+    fun minimal6AddsBlurAndPageTransformAndSupportsCoverBypass() {
+        val patches = computeBoardPreDrawPatches("minimal6", 1280, 2832, Rect(56f, 1100f, 632f, 1650f), 96f)
+        assertEquals(
+            listOf(
+                BoardPreDrawPatchKind.Body,
+                BoardPreDrawPatchKind.RectEdge,
+                BoardPreDrawPatchKind.RRectEdge,
+                BoardPreDrawPatchKind.RRectFlat,
+                BoardPreDrawPatchKind.BlurBehind,
+                BoardPreDrawPatchKind.PageTransform,
+            ),
+            patches.map { it.kind },
+        )
+
+        val coverPlan = BoardPreDrawPlan(3, 3.5f, "minimal6", overrunLimitNs = 2_000_000L)
+        repeat(6) { step ->
+            assertEquals(step, coverPlan.beginStep(3, 3.5f))
+            // 冷启动遮罩期间允许单步着色器编译超过 2 ms，不提前中断剩余管线。
+            coverPlan.finishStep(finished = true, submitNs = 25_000_000L, bypassOverrun = true)
+        }
+        assertFalse(coverPlan.hasMore())
+        assertEquals("completed", coverPlan.stopReason)
+    }
+
+    @Test
+    fun settleTrackerWaitsForContextAndIsIdempotent() {
+        var settledCount = 0
+        val tracker = PreDrawSettleTracker { settledCount++ }
+        // 首次组合 context 尚为 null 时不提前放行遮罩。
+        tracker.onEnvironment(hasContext = false, lowMemory = false, validDensity = true)
+        assertEquals(0, settledCount)
+        // 尚未完成且不在遮罩下退出时不提前放行。
+        tracker.onBatchEnded(stopped = false, hasMore = true, contextClosed = false, underCover = false)
+        assertEquals(0, settledCount)
+        // 预绘完成仅触发一次。
+        tracker.onBatchEnded(stopped = false, hasMore = false, contextClosed = false, underCover = false)
+        tracker.onLeaveComposition()
+        tracker.onUserInput()
+        assertEquals(1, settledCount)
+
+        // 低内存或无效密度立即放行。
+        var lowCount = 0
+        PreDrawSettleTracker { lowCount++ }.onEnvironment(hasContext = false, lowMemory = true, validDensity = true)
+        assertEquals(1, lowCount)
+        var badDensityCount = 0
+        PreDrawSettleTracker { badDensityCount++ }.onEnvironment(hasContext = true, lowMemory = false, validDensity = false)
+        assertEquals(1, badDensityCount)
+
+        // 用户输入立即放行且幂等。
+        var inputCount = 0
+        val inputTracker = PreDrawSettleTracker { inputCount++ }
+        inputTracker.onUserInput()
+        inputTracker.onUserInput()
+        assertEquals(1, inputCount)
+
+        // 遮罩下提前退出 batch 也立即放行，避免白等超时上限。
+        var coverExitCount = 0
+        PreDrawSettleTracker { coverExitCount++ }
+            .onBatchEnded(stopped = false, hasMore = true, contextClosed = false, underCover = true)
+        assertEquals(1, coverExitCount)
+
+        // 离开组合兜底放行；off 模式立即放行。
+        var leaveCount = 0
+        PreDrawSettleTracker { leaveCount++ }.onLeaveComposition()
+        assertEquals(1, leaveCount)
+        var offCount = 0
+        PreDrawSettleTracker { offCount++ }.onModeOff()
+        assertEquals(1, offCount)
+    }
 }

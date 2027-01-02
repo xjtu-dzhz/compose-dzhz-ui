@@ -42,6 +42,7 @@ import io.github.dzhz.ui.glass.base.BoardPreDrawPlan
 import io.github.dzhz.ui.glass.base.BoardPreDrawSample
 import io.github.dzhz.ui.glass.base.LocalBoardPreDrawObserver
 import io.github.dzhz.ui.glass.base.LocalPreparationBudget
+import io.github.dzhz.ui.glass.base.PreDrawSettleTracker
 import io.github.dzhz.ui.glass.base.PreparationBudget
 import io.github.dzhz.ui.glass.base.QuietPreDraw
 import io.github.dzhz.ui.glass.base.computeBoardPreDrawPatches
@@ -52,10 +53,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.skia.DirectContext
+import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.ImageFilter
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.RRect
 import org.jetbrains.skia.Rect
+import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.impl.use
 import org.jetbrains.skiko.currentNanoTime
@@ -83,15 +88,19 @@ import platform.gles3.glFlush
 fun WithOhosGlassPreDraw(
     mode: String = "off",
     report: (String) -> Unit = {},
+    holdUnderCover: () -> Boolean = { false },
+    onSettled: () -> Unit = {},
     content: @Composable (Modifier) -> Unit,
 ) {
     val normalized = when (mode) {
         "off", "false", "" -> "off"
         "single", "true" -> "single"
         "minimal4" -> "minimal4"
+        "minimal6" -> "minimal6"
         else -> error("Unknown boardPreDraw mode: $mode")
     }
     if (normalized == "off") {
+        onSettled()
         content(Modifier)
         return
     }
@@ -104,6 +113,9 @@ fun WithOhosGlassPreDraw(
     val latestGeneration = rememberUpdatedState(generation)
     val latestDensity = rememberUpdatedState(density)
     val latestReport = rememberUpdatedState(report)
+    val latestHoldUnderCover = rememberUpdatedState(holdUnderCover)
+    val latestOnSettled = rememberUpdatedState(onSettled)
+    val settleTracker = remember { PreDrawSettleTracker { latestOnSettled.value() } }
     val low = LocalMemoryPressure.current
     val budget = LocalPreparationBudget.current
     val sources = remember { mutableStateListOf<BoardPreDrawSample>() }
@@ -126,11 +138,24 @@ fun WithOhosGlassPreDraw(
             pickSource = { sources.firstOrNull { it.idle() && it.backdrop()?.recordedLayer() != null } },
         )
     }
-    DisposableEffect(runner) { onDispose { runner.stop("dispose") } }
+    DisposableEffect(Unit) {
+        onDispose { settleTracker.onLeaveComposition() }
+    }
+    DisposableEffect(runner) {
+        onDispose { runner.stop("dispose") }
+    }
     LaunchedEffect(runner, low) {
-        if (context == null || low || density <= 0f || !density.isFinite()) {
-            runner.stop(if (low) "low-memory" else "no-context")
-            latestReport.value("skip mode=$normalized context=${context != null} low=$low generation=$generation")
+        val validDensity = density > 0f && density.isFinite()
+        if (low || !validDensity) {
+            runner.stop(if (low) "low-memory" else "invalid-density")
+            latestReport.value("skip mode=$normalized context=${context != null} low=$low density=$density generation=$generation")
+            settleTracker.onEnvironment(context != null, low, validDensity)
+            return@LaunchedEffect
+        }
+        if (context == null) {
+            // 首帧组合时 Skia DirectContext 尚未创建，不提前 settle；由 Main.ohos.kt 的硬上限兜底。
+            runner.stop("no-context")
+            latestReport.value("skip mode=$normalized context=false low=false generation=$generation")
             return@LaunchedEffect
         }
         runner.firstDraw.await()
@@ -140,6 +165,10 @@ fun WithOhosGlassPreDraw(
                 currentGeneration = { latestGeneration.value },
                 currentDensity = { latestDensity.value },
                 refreshRate = { rate.value },
+                holdUnderCover = { latestHoldUnderCover.value() },
+                onBatchEnded = { stopped, hasMore, closed, underCover ->
+                    settleTracker.onBatchEnded(stopped, hasMore, closed, underCover)
+                },
                 log = { latestReport.value("mode=$normalized generation=$generation density=$density $it") },
             )
         }
@@ -152,6 +181,7 @@ fun WithOhosGlassPreDraw(
                 if (event.type == PointerEventType.Press || event.type == PointerEventType.Scroll) {
                     budget?.onUserInput()
                     runner.stop("input")
+                    settleTracker.onUserInput()
                 }
             }
         }
@@ -212,17 +242,21 @@ private class BoardPreDrawRunner(
         currentGeneration: () -> Int,
         currentDensity: () -> Float,
         refreshRate: () -> Float,
+        holdUnderCover: () -> Boolean,
+        onBatchEnded: (stopped: Boolean, hasMore: Boolean, contextClosed: Boolean, underCover: Boolean) -> Unit,
         log: (String) -> Unit,
     ) {
         snapshotFlow { canDraw() && pickSource() != null }.collectLatest { ready ->
             if (!ready || !plan.hasMore() || stopped) return@collectLatest
-            withTimeoutOrNull(3_000) {
+            try {
+                withTimeoutOrNull(3_000) {
                 // 等待主队列完成自然首帧交接后再计时，不借慢首帧凑静止时长。
                 delay(1)
                 if (stopped || context.isClosed) return@withTimeoutOrNull
                 quiet.onDraw(ChoreographerManager.getCurFrameTimeNs(), currentNanoTime())
                 while (!stopped && !context.isClosed && plan.hasMore()) {
-                    while (!stopped && !context.isClosed && !eligible(currentGeneration(), currentDensity(), refreshRate())) {
+                    val underCover = holdUnderCover()
+                    while (!underCover && !stopped && !context.isClosed && !eligible(currentGeneration(), currentDensity(), refreshRate())) {
                         if (!plan.hasMore() || !canDraw()) return@withTimeoutOrNull
                         delay(24)
                     }
@@ -251,6 +285,7 @@ private class BoardPreDrawRunner(
                     var finished = false
                     var submitNs = 0L
                     var outcome = "unbound"
+                    val bypass = holdUnderCover()
                     try {
                         val bound = stillBound
                         if (bound == null || !bound()) return@withTimeoutOrNull
@@ -272,7 +307,7 @@ private class BoardPreDrawRunner(
                         finished = waitFenceZeroTimeout(bound) { !stopped && !context.isClosed }
                         outcome = when {
                             !finished -> "in-flight"
-                            submitNs > 2_000_000L -> "overrun"
+                            !bypass && submitNs > 2_000_000L -> "overrun"
                             else -> "submitted"
                         }
                     } catch (cancelled: CancellationException) {
@@ -284,15 +319,18 @@ private class BoardPreDrawRunner(
                         if (failure::class != Error::class) throw failure
                         outcome = "shader-failed"
                     } finally {
-                        val overrun = submitNs > 2_000_000L
+                        val overrun = !bypass && submitNs > 2_000_000L
                         permit?.release(overrun = overrun)
-                        plan.finishStep(finished = finished, submitNs = submitNs)
-                        log("step=$step kind=${patch.kind} bytes=$BOARD_PRE_DRAW_BYTES result=$outcome submitNs=$submitNs")
+                        plan.finishStep(finished = finished, submitNs = submitNs, bypassOverrun = bypass)
+                        log("step=$step kind=${patch.kind} cover=$bypass bytes=$BOARD_PRE_DRAW_BYTES result=$outcome submitNs=$submitNs")
                     }
-                    if (!finished || submitNs > 2_000_000L) return@withTimeoutOrNull
-                    // 给后续输入和自然帧让路后再继续下一项。
-                    delay(16)
+                    if (!finished || (!bypass && submitNs > 2_000_000L)) return@withTimeoutOrNull
+                    // 冷启动遮罩下连续提交加速预热；首页可见后给输入和自然帧让路。
+                    if (!holdUnderCover()) delay(16)
                 }
+                }
+            } finally {
+                onBatchEnded(stopped, plan.hasMore(), context.isClosed, holdUnderCover())
             }
         }
     }
@@ -339,7 +377,9 @@ private fun submitPatch(
         canvas.save()
         try {
             when (patch.kind) {
-                BoardPreDrawPatchKind.Body -> Unit
+                BoardPreDrawPatchKind.Body,
+                BoardPreDrawPatchKind.BlurBehind,
+                BoardPreDrawPatchKind.PageTransform -> Unit
                 BoardPreDrawPatchKind.RectEdge -> {
                     canvas.clipRect(Rect.makeXYWH(0.25f, 0.25f, widthPx - 0.5f, heightPx - 0.5f), true)
                 }
@@ -355,18 +395,61 @@ private fun submitPatch(
                     )
                 }
             }
-            if (patch.kind == BoardPreDrawPatchKind.RRectFlat) {
-                Paint().use { paint ->
-                    paint.color = 0xff63542a.toInt()
-                    canvas.drawRect(Rect.makeXYWH(-5f, -4f, widthPx * 0.91f, heightPx + 7f), paint)
+            when (patch.kind) {
+                BoardPreDrawPatchKind.RRectFlat -> {
+                    Paint().use { paint ->
+                        paint.color = 0xff63542a.toInt()
+                        canvas.drawRect(Rect.makeXYWH(-5f, -4f, widthPx * 0.91f, heightPx + 7f), paint)
+                    }
                 }
-            } else {
-                canvas.translate(-source.size.width * patch.offsetXRatio, -source.size.height * patch.offsetYRatio)
-                CanvasDrawScope().draw(
-                    Density(density), LayoutDirection.Ltr, canvas.asComposeCanvas(),
-                    Size(widthPx, heightPx),
-                ) {
-                    scale(patch.scale, patch.scale, pivot = Offset.Zero) { drawLayer(source) }
+                BoardPreDrawPatchKind.BlurBehind -> {
+                    ImageFilter.makeBlur(12f, 12f, FilterTileMode.CLAMP).use { filter ->
+                        Paint().use { paint ->
+                            paint.imageFilter = filter
+                            canvas.saveLayer(Rect.makeWH(widthPx, heightPx), paint)
+                            try {
+                                canvas.translate(-source.size.width * patch.offsetXRatio, -source.size.height * patch.offsetYRatio)
+                                CanvasDrawScope().draw(
+                                    Density(density), LayoutDirection.Ltr, canvas.asComposeCanvas(),
+                                    Size(widthPx, heightPx),
+                                ) {
+                                    scale(patch.scale, patch.scale, pivot = Offset.Zero) { drawLayer(source) }
+                                }
+                            } finally {
+                                canvas.restore()
+                            }
+                        }
+                    }
+                }
+                BoardPreDrawPatchKind.PageTransform -> {
+                    val matrix = Matrix33.makeScale(patch.scale, patch.scale)
+                        .makeConcat(Matrix33.makeTranslate(0.35f, 0.25f))
+                    ImageFilter.makeMatrixTransform(matrix, SamplingMode.LINEAR, null).use { filter ->
+                        Paint().use { paint ->
+                            paint.imageFilter = filter
+                            canvas.saveLayer(Rect.makeWH(widthPx, heightPx), paint)
+                            try {
+                                canvas.translate(-source.size.width * patch.offsetXRatio, -source.size.height * patch.offsetYRatio)
+                                CanvasDrawScope().draw(
+                                    Density(density), LayoutDirection.Ltr, canvas.asComposeCanvas(),
+                                    Size(widthPx, heightPx),
+                                ) {
+                                    drawLayer(source)
+                                }
+                            } finally {
+                                canvas.restore()
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    canvas.translate(-source.size.width * patch.offsetXRatio, -source.size.height * patch.offsetYRatio)
+                    CanvasDrawScope().draw(
+                        Density(density), LayoutDirection.Ltr, canvas.asComposeCanvas(),
+                        Size(widthPx, heightPx),
+                    ) {
+                        scale(patch.scale, patch.scale, pivot = Offset.Zero) { drawLayer(source) }
+                    }
                 }
             }
         } finally {

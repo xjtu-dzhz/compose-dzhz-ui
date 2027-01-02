@@ -15,6 +15,6 @@ set_target_properties(entry PROPERTIES SKIP_BUILD_RPATH TRUE)
 target_include_directories(entry PRIVATE include)
 # Compose 初始化时从 libkn.so 调用 OH_ResourceManager_*。入口本身没有直接引用，
 # 需要保留 librawfile 的加载依赖，否则窗口还没绘制就会在 setContext 中崩溃。
-target_link_libraries(entry PRIVATE libace_napi.z.so libEGL.so libhilog_ndk.z.so
+target_link_libraries(entry PRIVATE libace_napi.z.so libace_ndk.z.so libEGL.so libGLESv3.so libhilog_ndk.z.so
     -Wl,--push-state,--no-as-needed librawfile.z.so -Wl,--pop-state
     "${ENTRY}/libs/${CMAKE_OHOS_ARCH_ABI}/libkn.so" compose::skikobridge libc++_shared.so)

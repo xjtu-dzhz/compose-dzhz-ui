@@ -36,6 +36,7 @@ import io.github.dzhz.ui.platform.WithOhosGlassPreDraw
 import io.github.dzhz.ui.platform.setOhosLowMemory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.initMainHandler
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 
@@ -54,6 +55,18 @@ private val protections = mutableMapOf<Int, OhosWindowPrivacy>()
 private val touches = mutableMapOf<Int, WindowCallback>()
 private val firstDraws = mutableMapOf<Int, WindowCallback>()
 private val startups = mutableMapOf<Int, OhosGlassStartup>()
+private val coldLaunches = mutableMapOf<Int, Boolean>()
+
+@CName("SetWindowColdLaunch")
+fun setWindowColdLaunch(windowId: Int, cold: Boolean) {
+    if (cold) coldLaunches[windowId] = true else coldLaunches.remove(windowId)
+}
+
+@CName("IsXComponentFrameRateEnabled")
+fun isXComponentFrameRateEnabled(): Boolean = XCOMP_FRAME_RATE_ENABLED
+
+@CName("ColdLaunchHoldMs")
+fun coldLaunchHoldMs(): Int = COLD_LAUNCH_HOLD_MS
 
 @CName("UpdateWindowEnvironment")
 fun updateWindowEnvironment(
@@ -74,6 +87,7 @@ fun updateWindowEnvironment(
 fun disposeHostWindow(windowId: Int, destroyed: Boolean) {
     firstDraws.remove(windowId)?.close()
     startups.remove(windowId)?.close()
+    coldLaunches.remove(windowId)
     if (destroyed) protections.remove(windowId)?.close()
     touches.remove(windowId)?.close()
     environments.remove(windowId)
@@ -109,6 +123,9 @@ fun mainController(
     firstDraws.remove(windowId)?.close()
     val ready = WindowCallback(env, onFirstDraw).also { firstDraws[windowId] = it }
     val drawn = CompletableDeferred<Unit>()
+    val preDrawSettled = CompletableDeferred<Unit>()
+    val holdMs = if (COLD_LAUNCH_HOLD_MS > 0 && BOARD_PRE_DRAW_MODE != "off" && coldLaunches[windowId] == true) COLD_LAUNCH_HOLD_MS else 0
+    var revealed = false
     startups.remove(windowId)?.close()
     val startup = OhosGlassStartup().also { startups[windowId] = it }
     val owner = if (windowId >= 0) protections.getOrPut(windowId) { OhosWindowPrivacy(windowId) } else null
@@ -126,12 +143,17 @@ fun mainController(
                 if (startups[windowId] === startup) startups.remove(windowId)
             }
         }
-        // 首次组合或帧回调都可能早于实际绘制。等非空首页完成 drawContent，再在 UI 协程里通知宿主。
+        // 首次组合或帧回调都可能早于实际绘制。等非空首页完成 drawContent，再按需在冷启动遮罩下短上限预热后通知宿主。
         LaunchedEffect(ready) {
             try {
                 drawn.await()
+                if (holdMs > 0) {
+                    withTimeoutOrNull(holdMs.toLong()) { preDrawSettled.await() }
+                }
+                revealed = true
                 if (firstDraws[windowId] === ready) ready.call()
             } finally {
+                revealed = true
                 if (firstDraws[windowId] === ready) firstDraws.remove(windowId)
                 ready.close()
             }
@@ -151,7 +173,11 @@ fun mainController(
                 windowId, motion?.refreshRate ?: 0f, motion?.shortSideDp ?: 0f, motion?.touchExploration ?: false,
                 environment = (environments[windowId] ?: OhosWindowEnvironment()).copy(privacy = owner),
             ) {
-                WithOhosGlassPreDraw(mode = BOARD_PRE_DRAW_MODE) { preDrawModifier ->
+                WithOhosGlassPreDraw(
+                    mode = BOARD_PRE_DRAW_MODE,
+                    holdUnderCover = { holdMs > 0 && !revealed },
+                    onSettled = { if (!preDrawSettled.isCompleted) preDrawSettled.complete(Unit) },
+                ) { preDrawModifier ->
                     Box(Modifier.fillMaxSize().then(preDrawModifier).drawWithContent {
                         drawContent()
                         if (!drawn.isCompleted && size.width > 0f && size.height > 0f) drawn.complete(Unit)

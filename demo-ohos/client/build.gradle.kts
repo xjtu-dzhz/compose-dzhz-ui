@@ -21,12 +21,25 @@ val boardPreDrawMode = when (val raw = providers.gradleProperty("boardPreDraw").
     "off", "false" -> "off"
     "single", "true" -> "single"
     "minimal4" -> "minimal4"
-    else -> error("Invalid -PboardPreDraw=$raw. Expected one of: off, false, true, single, minimal4")
+    "minimal6" -> "minimal6"
+    else -> error("Invalid -PboardPreDraw=$raw. Expected one of: off, false, true, single, minimal4, minimal6")
+}
+val coldLaunchHoldMs = providers.gradleProperty("coldLaunchHoldMs").orElse("0").get().toIntOrNull()?.also {
+    require(it in setOf(0, 250, 400, 600)) {
+        "Invalid -PcoldLaunchHoldMs=$it. Expected one of: 0, 250, 400, 600"
+    }
+} ?: error("Invalid -PcoldLaunchHoldMs: must be an integer")
+val xcompFrameRateEnabled = when (val raw = providers.gradleProperty("xcompFrameRate").orElse("off").get()) {
+    "off", "false" -> false
+    "on", "true" -> true
+    else -> error("Invalid -PxcompFrameRate=$raw. Expected one of: off, false, on, true")
 }
 val generatedTrialConfigDir = layout.buildDirectory.dir("generated/trialConfig/kotlin")
 val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("weatherPressMode", weatherPressMode)
     inputs.property("boardPreDrawMode", boardPreDrawMode)
+    inputs.property("coldLaunchHoldMs", coldLaunchHoldMs)
+    inputs.property("xcompFrameRateEnabled", xcompFrameRateEnabled)
     outputs.dir(generatedTrialConfigDir)
     doLast {
         val dir = generatedTrialConfigDir.get().asFile.resolve("io/github/dzhz/ui/demo")
@@ -37,6 +50,8 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
             |
             |internal const val WEATHER_PRESS_MODE: String = "$weatherPressMode"
             |internal const val BOARD_PRE_DRAW_MODE: String = "$boardPreDrawMode"
+            |internal const val COLD_LAUNCH_HOLD_MS: Int = $coldLaunchHoldMs
+            |internal const val XCOMP_FRAME_RATE_ENABLED: Boolean = $xcompFrameRateEnabled
             |""".trimMargin() + "\n",
         )
     }
@@ -44,8 +59,18 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
 
 kotlin {
     val simulator = providers.gradleProperty("ohosSimulator").orNull == "true"
+    val ohosBuildType = providers.gradleProperty("ohosBuildType").orElse("release").get().also {
+        require(it in setOf("release", "debug")) {
+            "Invalid -PohosBuildType=$it. Expected one of: release, debug"
+        }
+    }
+    val ohosBackendThreads = providers.gradleProperty("ohosBackendThreads").orElse("1").get().toIntOrNull()?.also {
+        require(it in 1..8) {
+            "Invalid -PohosBackendThreads=$it. Expected integer in 1..8"
+        }
+    } ?: error("Invalid -PohosBackendThreads: must be an integer")
     val target = if (simulator) ohosX64() else ohosArm64()
-    val mode = if (simulator) NativeBuildType.DEBUG else NativeBuildType.RELEASE
+    val mode = if (simulator || ohosBuildType == "debug") NativeBuildType.DEBUG else NativeBuildType.RELEASE
     // 外壳用 hvigor 打包，必须把同一架构、同版 renderer 发布的字体交给它。
     val renderer = "latex-renderer-${target.name.lowercase()}"
     val fonts = configurations.detachedConfiguration(
@@ -63,14 +88,14 @@ kotlin {
         linkerOpts("--icf=safe", "--build-id")
         freeCompilerArgs += listOf("-Xbinary=cExportEntryPointsPath=${file("c_export_entry_points.txt").absolutePath}")
         if (buildType == NativeBuildType.RELEASE) {
-            // 整程序优化要十几 GB 内存，CI 的机器放不下
+            // 整程序优化要十几 GB 内存，CI 默认单线程；本机可通过 -PohosBackendThreads=4 放开多核
             freeCompilerArgs += listOf(
                 "-Xbinary=smallBinary=true",
                 "-Xbinary=codesizeOpt=true",
                 "-Xbinary=llvmOptimizationLevel=Os",
                 "-Xbinary=runtimeAssertionsMode=ignore",
                 "-Xoverride-konan-properties=clangOptFlags.ohos_arm64=-O1 -ffunction-sections -fdata-sections",
-                "-Xbackend-threads=1",
+                "-Xbackend-threads=$ohosBackendThreads",
                 "-Xdisable-phases=GHAPhase,BuildDFG,DevirtualizationAnalysis,PreCodegenInliner,DCEPhase,Devirtualization,EscapeAnalysis,RemoveRedundantCallsToStaticInitializersPhase",
                 "-Xllvm-lto-passes=internalize,globaldce",
             )

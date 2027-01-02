@@ -208,3 +208,58 @@ test('连续改选只播放最新触感，切到后台再回来不补播旧触�
   await hold
   assert.deepEqual(played, ['haptic.effect.soft'])
 })
+
+test('XComponentFrameRate 设置与恢复期望帧率，低 API 及多节点安全跳过', () => {
+  function makeNode(type, id, children = []) {
+    return {
+      getNodeType: () => type,
+      getUniqueId: () => id,
+      isAttached: () => true,
+      getChildrenCount: () => children.length,
+      getChild: i => children[i],
+    }
+  }
+  const calls = []
+  const native = {
+    setXComponentFrameRate: (node, min, max, exp) => { calls.push([node.getUniqueId(), min, max, exp]); return 0 },
+  }
+  const xcomp = makeNode('XComponent', 42)
+  const root = makeNode('Stack', 1, [xcomp])
+  const ctx = { getAttachedFrameNodeById: id => id === 'composeHostRoot' ? root : null }
+  const vote = host('XComponentFrameRate', {
+    '@kit.BasicServicesKit': { deviceInfo: { sdkApiVersion: 26 } },
+    'libentry.so': { default: native },
+  })
+  vote.begin(ctx)
+  assert.deepEqual(calls, [[42, 0, 120, 120]])
+  vote.end(ctx)
+  assert.deepEqual(calls, [[42, 0, 120, 120], [42, 0, 0, 0]])
+
+  // 多 XComponent 节点必须放弃设置，防止误改错目标。
+  const multiCalls = []
+  const multiRoot = makeNode('Stack', 1, [makeNode('XComponent', 1), makeNode('XComponent', 2)])
+  const multiVote = host('XComponentFrameRate', {
+    '@kit.BasicServicesKit': { deviceInfo: { sdkApiVersion: 26 } },
+    'libentry.so': { default: { setXComponentFrameRate: (...a) => { multiCalls.push(a); return 0 } } },
+  })
+  multiVote.begin({ getAttachedFrameNodeById: () => multiRoot })
+  assert.deepEqual(multiCalls, [])
+
+  // API < 12 跳过；API 17 与 26 均生效。
+  const oldCalls = []
+  const oldVote = host('XComponentFrameRate', {
+    '@kit.BasicServicesKit': { deviceInfo: { sdkApiVersion: 11 } },
+    'libentry.so': { default: { setXComponentFrameRate: (...a) => { oldCalls.push(a); return 0 } } },
+  })
+  oldVote.begin(ctx)
+  assert.deepEqual(oldCalls, [])
+
+  const api17Calls = []
+  const api17Vote = host('XComponentFrameRate', {
+    '@kit.BasicServicesKit': { deviceInfo: { sdkApiVersion: 17 } },
+    'libentry.so': { default: { setXComponentFrameRate: (node, min, max, exp) => { api17Calls.push([node.getUniqueId(), min, max, exp]); return 0 } } },
+  })
+  api17Vote.begin(ctx)
+  api17Vote.end(ctx)
+  assert.deepEqual(api17Calls, [[42, 0, 120, 120], [42, 0, 0, 0]])
+})

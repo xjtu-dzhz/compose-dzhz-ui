@@ -19,6 +19,10 @@ internal enum class BoardPreDrawPatchKind {
     RRectEdge,
     /** 同一大半径圆角内的纯色矩形垫底。 */
     RRectFlat,
+    /** 底层模糊路径：覆盖 Recede.blur 对应的 Clamp 高斯模糊滤镜管线。 */
+    BlurBehind,
+    /** 整页矩阵采样路径：覆盖 cardPageTransform 对应的 LINEAR 矩阵滤波管线。 */
+    PageTransform,
 }
 
 internal data class BoardPreDrawPatch(
@@ -45,7 +49,7 @@ internal fun computeBoardPreDrawPatches(
     if (mode == "off" || sourceWidth <= 0 || sourceHeight <= 0) return emptyList()
     val body = BoardPreDrawPatch(BoardPreDrawPatchKind.Body, 0.22f, 0.49f, 0f)
     if (mode == "single") return listOf(body)
-    require(mode == "minimal4") { "Unknown boardPreDraw mode: $mode" }
+    require(mode == "minimal4" || mode == "minimal6") { "Unknown boardPreDraw mode: $mode" }
 
     val maxX = ((sourceWidth - BOARD_PRE_DRAW_WIDTH).coerceAtLeast(0)).toFloat() / sourceWidth
     val maxY = ((sourceHeight - BOARD_PRE_DRAW_HEIGHT).coerceAtLeast(0)).toFloat() / sourceHeight
@@ -65,11 +69,16 @@ internal fun computeBoardPreDrawPatches(
         BOARD_PRE_DRAW_DEFAULT_EDGE_Y.coerceIn(0f, maxY)
     }
     val k = if (cornerPx.isFinite() && cornerPx >= 32f) cornerPx else BOARD_PRE_DRAW_DEFAULT_CORNER_PX
-    return listOf(
+    val base4 = listOf(
         body,
         BoardPreDrawPatch(BoardPreDrawPatchKind.RectEdge, edgeX, edgeY, 0f),
         BoardPreDrawPatch(BoardPreDrawPatchKind.RRectEdge, edgeX, edgeY, k),
         BoardPreDrawPatch(BoardPreDrawPatchKind.RRectFlat, edgeX, edgeY, k),
+    )
+    if (mode == "minimal4") return base4
+    return base4 + listOf(
+        BoardPreDrawPatch(BoardPreDrawPatchKind.BlurBehind, 0.22f, 0.49f, 0f),
+        BoardPreDrawPatch(BoardPreDrawPatchKind.PageTransform, 0.22f, 0.49f, 0f),
     )
 }
 
@@ -90,6 +99,7 @@ internal class BoardPreDrawPlan(
     private var totalPatches = when (mode) {
         "single" -> 1
         "minimal4" -> 4
+        "minimal6" -> 6
         else -> 0
     }
     var stopReason: String? = if (mode == "off") "off" else null
@@ -123,13 +133,13 @@ internal class BoardPreDrawPlan(
         inFlight = false
     }
 
-    fun finishStep(finished: Boolean, submitNs: Long) {
+    fun finishStep(finished: Boolean, submitNs: Long, bypassOverrun: Boolean = false) {
         inFlight = false
         if (!finished) {
             stop("incomplete")
             return
         }
-        if (submitNs > overrunLimitNs) {
+        if (!bypassOverrun && submitNs > overrunLimitNs) {
             stop("overrun")
             return
         }
@@ -149,5 +159,33 @@ internal class BoardPreDrawPlan(
         interrupted = true
         inFlight = false
         stopReason = reason
+    }
+}
+
+/**
+ * 冷启动遮罩下预绘完成信号协调器，确保 onSettled() 最多触发一次（幂等）。
+ * 首次组合时 DirectContext 尚未就绪（!hasContext）绝不提前放行遮罩，避免 400 ms 窗口被跳过。
+ */
+internal class PreDrawSettleTracker(private val onSettled: () -> Unit) {
+    private var settled = false
+
+    fun onModeOff() = settle()
+
+    fun onEnvironment(hasContext: Boolean, lowMemory: Boolean, validDensity: Boolean) {
+        if (lowMemory || !validDensity) settle()
+    }
+
+    fun onUserInput() = settle()
+
+    fun onBatchEnded(stopped: Boolean, hasMore: Boolean, contextClosed: Boolean, underCover: Boolean) {
+        if (stopped || !hasMore || contextClosed || underCover) settle()
+    }
+
+    fun onLeaveComposition() = settle()
+
+    private fun settle() {
+        if (settled) return
+        settled = true
+        onSettled()
     }
 }
