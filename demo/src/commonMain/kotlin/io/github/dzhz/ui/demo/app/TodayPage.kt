@@ -218,11 +218,18 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
 }
 
 internal val LocalDetailStaged = staticCompositionLocalOf { false }
+internal val LocalDetailAsyncDelayMs = staticCompositionLocalOf { 0 }
 
 /** 详情页首帧分阶段构建独立开关：首帧先画摘要，重图表/列表延后至后续 1-2 帧。 */
 @Composable
 fun WithDetailStaged(enabled: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDetailStaged provides enabled, content = content)
+}
+
+/** 测试用：模拟异步详情内容延迟（默认 0 ms 不启用），验证开合动画不被异步数据阻塞。 */
+@Composable
+fun WithDetailAsyncDelay(delayMs: Int, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDetailAsyncDelayMs provides delayMs.coerceAtLeast(0), content = content)
 }
 
 /** 从卡片放大出来的小页：上面是那一句，下面按内容各不相同。 */
@@ -234,7 +241,16 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
     val tint = face.colors.tint(LocalIsDarkTheme.current)
     val bar = rememberGlassTopAppBarScrollBehavior()
     val staged = LocalDetailStaged.current && !LocalReducedEffects.current
+    val asyncDelayMs = LocalDetailAsyncDelayMs.current
     var bodyReady by remember(key, staged) { mutableStateOf(!staged) }
+    var asyncContentReady by remember(key, asyncDelayMs) { mutableStateOf(asyncDelayMs <= 0) }
+    if (asyncDelayMs > 0 && !asyncContentReady) {
+        LaunchedEffect(key, asyncDelayMs) {
+            delay(asyncDelayMs.toLong())
+            asyncContentReady = true
+        }
+    }
+    val contentReady = bodyReady && asyncContentReady
     PageScaffold(face.title, onBack = onBack, scrollBehavior = bar) { padding ->
         val list = rememberReportedLazyListState()
         val edge = rememberOverscrollEffect()
@@ -266,7 +282,7 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
                 if (key == "weather") WeatherSummary(face, tint)
                 else FaceSummary(face, tint)
             }
-            if (!bodyReady) {
+            if (!contentReady) {
                 val placeholderHeight = when (key) {
                     "bill" -> 320.dp
                     "steps", "weather" -> 240.dp

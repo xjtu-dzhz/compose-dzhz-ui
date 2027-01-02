@@ -69,6 +69,23 @@ class PageRecedeTest {
         assertNotSame(behind, layers.behindBlur(32f))
     }
 
+    @Test fun quantizedBlurUsesFixedBucketsMonotonically() {
+        val allowed = (listOf(0.dp) + Recede.BLUR_BUCKETS).toSet()
+        assertEquals(0.dp, Recede.quantizedBlur(0f))
+        assertEquals(24.dp, Recede.quantizedBlur(1f))
+        var prev = -1f
+        val seen = mutableSetOf<androidx.compose.ui.unit.Dp>()
+        for (step in 0..200) {
+            val behind = step / 200f
+            val q = Recede.quantizedBlur(behind)
+            assertTrue(q in allowed, "Unexpected bucket $q at behind=$behind")
+            assertTrue(q.value >= prev, "Non-monotonic $q < $prev at behind=$behind")
+            prev = q.value
+            seen += q
+        }
+        assertTrue(seen.containsAll(Recede.BLUR_BUCKETS), "Expected all buckets to be reachable, saw=$seen")
+    }
+
     @Test fun movingShadeDoesNotRerecordTheUnderlyingPageOrFreezeItsContent() {
         var depth by mutableFloatStateOf(0f)
         var white by mutableFloatStateOf(1f)

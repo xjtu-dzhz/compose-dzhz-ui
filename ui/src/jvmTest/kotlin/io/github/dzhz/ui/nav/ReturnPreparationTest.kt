@@ -68,4 +68,39 @@ class ReturnPreparationTest {
         assertEquals(ReturnPreparation.State.OriginLost, prep.state)
         assertNull(prep.validatedLanding)
     }
+
+    @Test
+    fun allThreeReturnEntriesCoordinateCleanly() {
+        val prep = ReturnPreparation()
+        val o = origin()
+
+        // 1) 系统返回键：详情稳定就绪后直接 consume
+        prep.onDetailState(true, false, o, true)
+        assertTrue(prep.markReady(prep.revision))
+        assertTrue(prep.consumeForReturn())
+        assertEquals(ReturnPreparation.State.Idle, prep.state)
+
+        // 2) 页内返回箭头：按下准备 → 确认提交消费
+        prep.onDetailState(true, false, o, true)
+        val arrowRev = assertNotNull(prep.onBackArrowPress())
+        assertEquals(ReturnPreparation.State.BackArrowPressed, prep.state)
+        assertTrue(prep.markReady(arrowRev))
+        assertTrue(prep.consumeForReturn())
+        assertEquals(ReturnPreparation.State.Idle, prep.state)
+
+        // 3) 边缘侧滑：开始 → 取消作废 → 再次开始并提交
+        prep.onDetailState(true, false, o, true)
+        assertTrue(prep.markReady(prep.revision))
+        prep.onEdgeGestureStart()
+        assertEquals(ReturnPreparation.State.EdgeGestureActive, prep.state)
+        prep.onEdgeGestureCancel()
+        assertEquals(ReturnPreparation.State.Cancelled, prep.state)
+        assertFalse(prep.consumeForReturn())
+
+        prep.onDetailState(true, false, o, true)
+        assertTrue(prep.markReady(prep.revision))
+        prep.onEdgeGestureStart()
+        assertTrue(prep.consumeForReturn())
+        assertEquals(ReturnPreparation.State.Idle, prep.state)
+    }
 }

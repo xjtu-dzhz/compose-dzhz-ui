@@ -56,6 +56,22 @@ val warmLaunchHoldMs = providers.gradleProperty("warmLaunchHoldMs").orElse("0").
         "Invalid -PwarmLaunchHoldMs=$it. Expected one of: 0, 200, 350, 500"
     }
 } ?: error("Invalid -PwarmLaunchHoldMs: must be an integer")
+val blurQuantizeEnabled = when (val raw = providers.gradleProperty("blurQuantize").orElse("off").get()) {
+    "off", "false" -> false
+    "on", "true" -> true
+    else -> error("Invalid -PblurQuantize=$raw. Expected one of: off, false, on, true")
+}
+val frameSchedulerMode = when (val raw = providers.gradleProperty("frameScheduler").orElse("off").get()) {
+    "off", "false" -> "off"
+    "seq", "sequential" -> "seq"
+    "heavy", "heavyfirst", "heavy_first" -> "heavy"
+    else -> error("Invalid -PframeScheduler=$raw. Expected one of: off, seq, heavy")
+}
+val detailAsyncDelayMs = providers.gradleProperty("detailAsyncDelayMs").orElse("0").get().toIntOrNull()?.also {
+    require(it in setOf(0, 50)) {
+        "Invalid -PdetailAsyncDelayMs=$it. Expected one of: 0, 50"
+    }
+} ?: error("Invalid -PdetailAsyncDelayMs: must be an integer")
 val generatedTrialConfigDir = layout.buildDirectory.dir("generated/trialConfig/kotlin")
 val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("weatherPressMode", weatherPressMode)
@@ -66,6 +82,9 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("detailStagedEnabled", detailStagedEnabled)
     inputs.property("coldCardWarmupMode", coldCardWarmupMode)
     inputs.property("warmLaunchHoldMs", warmLaunchHoldMs)
+    inputs.property("blurQuantizeEnabled", blurQuantizeEnabled)
+    inputs.property("frameSchedulerMode", frameSchedulerMode)
+    inputs.property("detailAsyncDelayMs", detailAsyncDelayMs)
     outputs.dir(generatedTrialConfigDir)
     doLast {
         val dir = generatedTrialConfigDir.get().asFile.resolve("io/github/dzhz/ui/demo")
@@ -82,6 +101,9 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
             |internal const val DETAIL_STAGED_ENABLED: Boolean = $detailStagedEnabled
             |internal const val COLD_CARD_WARMUP_MODE: String = "$coldCardWarmupMode"
             |internal const val WARM_LAUNCH_HOLD_MS: Int = $warmLaunchHoldMs
+            |internal const val BLUR_QUANTIZE_ENABLED: Boolean = $blurQuantizeEnabled
+            |internal const val FRAME_SCHEDULER_MODE: String = "$frameSchedulerMode"
+            |internal const val DETAIL_ASYNC_DELAY_MS: Int = $detailAsyncDelayMs
             |""".trimMargin() + "\n",
         )
     }

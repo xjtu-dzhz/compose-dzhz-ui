@@ -601,6 +601,9 @@ object ExpandOrigins {
     /** 可独立开关的首帧时钟种子（Cfix），默认关闭以便 A/B 对照。 */
     var seedFirstFrameEnabled: Boolean = false
 
+    /** 可独立开关的底页模糊半径离散量化，默认关闭以便 A/B 对照。 */
+    var quantizeBlurEnabled: Boolean = false
+
     /** 记录与 withFrameNanos 同域的最近帧时间戳，供预种 CardMotion 首步推进。 */
     internal fun noteFrameNanos(nowNanos: Long) {
         if (nowNanos > 0L) scope.lastFrameNanos = nowNanos
@@ -1085,7 +1088,7 @@ internal class CardLayers {
 
 /** 底下那页整页糊掉，和上面那页拉开层次。[behind] 见 [Recede]。页面仍然铺满，糊到屏幕边也不露底。 */
 private fun GraphicsLayerScope.blurBehind(behind: Float) {
-    val blur = Recede.blur(behind).toPx()
+    val blur = (if (ExpandOrigins.quantizeBlurEnabled) Recede.quantizedBlur(behind) else Recede.blur(behind)).toPx()
     clip = true
     renderEffect = if (blur > 0.5f) {
         ExpandOrigins.contentTransition.value?.layers?.behindBlur(blur) ?: BlurEffect(blur, blur, TileMode.Clamp)

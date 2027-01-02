@@ -32,8 +32,10 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import io.github.dzhz.ui.demo.app.ShowApp
 import io.github.dzhz.ui.demo.app.WithColdCardWarmup
+import io.github.dzhz.ui.demo.app.WithDetailAsyncDelay
 import io.github.dzhz.ui.demo.app.WithDetailStaged
 import io.github.dzhz.ui.demo.app.WithWeatherPress
+import io.github.dzhz.ui.glass.base.WithFramePreparationScheduler
 import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
@@ -139,6 +141,7 @@ fun mainController(
 ): napi_value {
     initMainHandler(env)
     ExpandOrigins.seedFirstFrameEnabled = OPEN_FIRST_FRAME_SEED
+    ExpandOrigins.quantizeBlurEnabled = BLUR_QUANTIZE_ENABLED
     lastPreDrawSteps = 0
     lastColdHoldMs = 0
     firstDraws.remove(windowId)?.close()
@@ -236,15 +239,19 @@ fun mainController(
                         drawContent()
                         if (!drawn.isCompleted && size.width > 0f && size.height > 0f) drawn.complete(Unit)
                     }) {
-                        WithWeatherPress(mode = WEATHER_PRESS_MODE) {
-                            WithDetailStaged(enabled = DETAIL_STAGED_ENABLED) {
-                                WithColdCardWarmup(
-                                    active = { coldCardWarmupActive },
-                                    fastWarm = { fastWarm },
-                                    onStepDrawn = { lastPreDrawSteps++ },
-                                    onFinished = { if (!cardWarmupSettled.isCompleted) cardWarmupSettled.complete(Unit) },
-                                ) {
-                                    ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                        WithFramePreparationScheduler(mode = FRAME_SCHEDULER_MODE, active = revealed) {
+                            WithWeatherPress(mode = WEATHER_PRESS_MODE) {
+                                WithDetailStaged(enabled = DETAIL_STAGED_ENABLED) {
+                                    WithDetailAsyncDelay(delayMs = DETAIL_ASYNC_DELAY_MS) {
+                                        WithColdCardWarmup(
+                                            active = { coldCardWarmupActive },
+                                            fastWarm = { fastWarm },
+                                            onStepDrawn = { lastPreDrawSteps++ },
+                                            onFinished = { if (!cardWarmupSettled.isCompleted) cardWarmupSettled.complete(Unit) },
+                                        ) {
+                                            ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                                        }
+                                    }
                                 }
                             }
                         }

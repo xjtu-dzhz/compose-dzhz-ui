@@ -147,10 +147,19 @@ fun PageHost(
                 if (!nested) it.onSizeChanged { s -> ExpandOrigins.updateViewportSize(Size(s.width.toFloat(), s.height.toFloat())) }
                 else it
             }
-            .swipeBack { backStack.size > 1 && canSwipeBack() },
+            .swipeBack(
+                enabled = { backStack.size > 1 && canSwipeBack() },
+                onStart = { returnPrep?.onEdgeGestureStart() },
+                onCancel = { returnPrep?.onEdgeGestureCancel() },
+                onCommit = { returnPrep?.consumeForReturn() },
+            ),
     ) {
         val scroll = remember(backStack) { OpeningScroll(backStack) }
-        CompositionLocalProvider(LocalHasExpandOverlay provides true, LocalOpeningScroll provides scroll) {
+        CompositionLocalProvider(
+            LocalHasExpandOverlay provides true,
+            LocalOpeningScroll provides scroll,
+            LocalReturnPreparation provides returnPrep,
+        ) {
             NavDisplay(backStack = backStack, onBack = onBack, effects = PageHostEffects) { pages(expand) }
         }
         if (!nested) ExpandOverlay(screenCornerPx)

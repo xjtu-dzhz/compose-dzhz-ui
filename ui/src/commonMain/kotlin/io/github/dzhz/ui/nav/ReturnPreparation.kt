@@ -1,6 +1,9 @@
 package io.github.dzhz.ui.nav
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Rect
+
+internal val LocalReturnPreparation = staticCompositionLocalOf<ReturnPreparation?> { null }
 
 /**
  * 详情页稳定期与返回入口的轻量准备协调器（默认关闭，不触发真实导航或阻塞返回）。

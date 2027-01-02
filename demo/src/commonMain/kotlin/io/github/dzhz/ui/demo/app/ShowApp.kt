@@ -27,7 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.adaptive.LocalIsWideLayout
@@ -136,18 +138,33 @@ fun ShowApp(english: Boolean, dark: Boolean = isSystemInDarkTheme(), dynamicColo
                 LocalGlassLightIntensity provides look.glassLight,
             ) {
                 GlassWindow(glassEffectsSupported) {
+                    var warmupBlurDp by remember { mutableStateOf(0.dp) }
                     Box(Modifier.fillMaxSize()) {
-                        WeatherPressHost { ShowPages(look) }
+                        Box(
+                            Modifier.fillMaxSize().graphicsLayer {
+                                val px = warmupBlurDp.toPx()
+                                if (px > 0.5f) {
+                                    clip = true
+                                    renderEffect = BlurEffect(px, px, TileMode.Clamp)
+                                }
+                            },
+                        ) {
+                            WeatherPressHost { ShowPages(look) }
+                        }
                         val warmup = LocalColdCardWarmup.current
                         if (warmup != null) {
                             val skip = LocalReducedEffects.current || LocalMemoryPressure.current
                             if (skip) {
-                                LaunchedEffect(warmup) { warmup.onFinished() }
+                                LaunchedEffect(warmup) {
+                                    warmupBlurDp = 0.dp
+                                    warmup.onFinished()
+                                }
                             } else {
                                 ColdCardWarmupOverlay(
                                     active = warmup.active(),
                                     screenCornerPx = LocalWindowCornerRadiusPx.current,
                                     fastWarm = warmup.fastWarm(),
+                                    onBehindBlurChanged = { warmupBlurDp = it },
                                     onStepDrawn = warmup.onStepDrawn,
                                     onFinished = warmup.onFinished,
                                 ) {

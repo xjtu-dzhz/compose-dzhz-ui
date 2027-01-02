@@ -12,6 +12,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,6 +36,7 @@ class ColdCardWarmupTest {
                 active = active,
                 screenCornerPx = 96f,
                 fastWarm = fastWarm,
+                onBehindBlurChanged = { state.blurs += it },
                 onStepDrawn = { state.steps++ },
                 onFinished = { state.finishes++ },
             ) {
@@ -65,6 +68,7 @@ class ColdCardWarmupTest {
         var steps = 0
         var finishes = 0
         var detailMounted = false
+        val blurs = mutableListOf<Dp>()
     }
 
     @Test
@@ -73,26 +77,29 @@ class ColdCardWarmupTest {
         assertFalse(state.detailMounted)
         assertEquals(0, state.steps)
         assertEquals(0, state.finishes)
+        assertTrue(state.blurs.isEmpty())
         assertNull(ExpandOrigins.contentTransition.value)
     }
 
     @Test
-    fun activeFullRunsSixStagesUnmountsDetailAndFinishesOnce() = runScene(fastWarm = false) { setActive, advanceFrame, state ->
+    fun activeFullRunsSevenStagesCoveringAllBlurBucketsAndResetsToZero() = runScene(fastWarm = false) { setActive, advanceFrame, state ->
         setActive(true)
         // 第 1 帧触发 LaunchedEffect 切入 OpeningModulate，第 2 帧完成挂载
         advanceFrame()
         advanceFrame()
         assertTrue(state.detailMounted)
         // 推进剩余绘制阶段 + 2 个清理帧（留余量验证幂等）
-        repeat(12) { advanceFrame() }
-        assertEquals(6, state.steps)
+        repeat(14) { advanceFrame() }
+        assertEquals(7, state.steps)
         assertFalse(state.detailMounted)
         assertEquals(1, state.finishes)
+        assertTrue(state.blurs.containsAll(Recede.BLUR_BUCKETS), "Expected all blur buckets, saw=${state.blurs}")
+        assertEquals(0.dp, state.blurs.last())
         assertNull(ExpandOrigins.contentTransition.value)
     }
 
     @Test
-    fun activeFastWarmRunsThreeStagesUnmountsDetailAndFinishesOnce() = runScene(fastWarm = true) { setActive, advanceFrame, state ->
+    fun activeFastWarmRunsThreeStagesUnmountsDetailAndResetsToZero() = runScene(fastWarm = true) { setActive, advanceFrame, state ->
         setActive(true)
         // 第 1 帧触发 LaunchedEffect 切入 OpeningModulate，第 2 帧完成挂载
         advanceFrame()
@@ -103,21 +110,24 @@ class ColdCardWarmupTest {
         assertEquals(3, state.steps)
         assertFalse(state.detailMounted)
         assertEquals(1, state.finishes)
+        assertEquals(listOf(4.dp, 14.dp, 24.dp), state.blurs.filter { it > 0.dp })
+        assertEquals(0.dp, state.blurs.last())
         assertNull(ExpandOrigins.contentTransition.value)
     }
 
     @Test
-    fun cancellingMidwayUnmountsDetailAndFinishesOnce() = runScene { setActive, advanceFrame, state ->
+    fun cancellingMidwayUnmountsDetailResetsBlurAndFinishesOnce() = runScene { setActive, advanceFrame, state ->
         setActive(true)
         advanceFrame()
         advanceFrame()
         assertTrue(state.detailMounted)
-        assertTrue(state.steps in 1..5)
+        assertTrue(state.steps in 1..6)
 
         setActive(false)
         advanceFrame()
         assertFalse(state.detailMounted)
         assertEquals(1, state.finishes)
+        assertEquals(0.dp, state.blurs.last())
         val stepsAfterCancel = state.steps
         repeat(4) { advanceFrame() }
         assertEquals(stepsAfterCancel, state.steps)

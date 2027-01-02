@@ -55,12 +55,33 @@ object Recede {
     private const val DIM = 0.42f
     private val BLUR = 24.dp
 
+    /** 7 档对数平滑离散模糊半径，避免连续浮点半径导致 Skia 高斯模糊核反复重编译 shader。 */
+    val BLUR_BUCKETS: List<Dp> = listOf(2.dp, 4.dp, 7.dp, 10.dp, 14.dp, 18.dp, 24.dp)
+
     fun scale(behind: Float): Float {
         val left = 1f - behind.coerceIn(0f, 1f)
         return lerp(1f, SCALE, 1f - left * left)
     }
 
     fun blur(behind: Float): Dp = BLUR * behind.coerceIn(0f, 1f).let { it * it }
+
+    /** 将连续模糊半径量化到 [BLUR_BUCKETS]（<= 0.5.dp 归零），保持单调非递减。 */
+    fun quantizedBlur(behind: Float): Dp {
+        val raw = blur(behind)
+        if (raw <= 0.5.dp) return 0.dp
+        val rawValue = raw.value
+        var best = BLUR_BUCKETS[0]
+        var bestDiff = kotlin.math.abs(rawValue - best.value)
+        for (i in 1 until BLUR_BUCKETS.size) {
+            val candidate = BLUR_BUCKETS[i]
+            val diff = kotlin.math.abs(rawValue - candidate.value)
+            if (diff < bestDiff) {
+                best = candidate
+                bestDiff = diff
+            }
+        }
+        return best
+    }
 
     /** 压暗的不透明度。 */
     fun dim(behind: Float): Float = DIM * behind.coerceIn(0f, 1f).pow(1.5f)

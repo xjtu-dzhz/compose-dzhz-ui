@@ -1,5 +1,7 @@
 package io.github.dzhz.ui.glass
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -16,8 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import io.github.dzhz.ui.nav.LocalReturnPreparation
 import io.github.dzhz.ui.nav.RecedingBody
 import io.github.dzhz.ui.controls.BackButton
 import io.github.dzhz.ui.feedback.LocalPageRefresh
@@ -89,7 +94,40 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: PageGlass?) {
                 custom()
             } else {
                 val back = spec.onBack
-                if (back != null) BackButton(back)
+                if (back != null) {
+                    val returnPrep = LocalReturnPreparation.current
+                    if (returnPrep == null) {
+                        BackButton(back)
+                    } else {
+                        Box(
+                            Modifier.pointerInput(returnPrep) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    val rev = returnPrep.onBackArrowPress()
+                                    if (rev != null) returnPrep.markReady(rev)
+                                    var inside = true
+                                    var lifted = false
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        inside = ch.position.x in 0f..size.width.toFloat() &&
+                                            ch.position.y in 0f..size.height.toFloat()
+                                        if (ch.isConsumed || !inside) break
+                                        if (!ch.pressed) {
+                                            lifted = true
+                                            break
+                                        }
+                                    }
+                                    if (!lifted || !inside) {
+                                        returnPrep.onBackArrowCancel()
+                                    }
+                                }
+                            },
+                        ) {
+                            BackButton(back)
+                        }
+                    }
+                }
             }
         },
         actions = {
