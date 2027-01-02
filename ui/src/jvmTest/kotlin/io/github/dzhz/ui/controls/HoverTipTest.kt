@@ -1,8 +1,13 @@
 package io.github.dzhz.ui.controls
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
+import io.github.dzhz.ui.glass.FadingBarSurface
 import io.github.dzhz.ui.glass.GlassToolbarActionButton
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
@@ -17,6 +23,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class HoverTipTest {
     @Test fun pressingBeforeTheDelayCancelsTheTipUntilReentry() = InputScene.run(InputProfile.Pointer, {
@@ -53,26 +60,50 @@ class HoverTipTest {
         touchUp(Offset(40f, 120f))
     }
 
+    @Test fun scrollingAfterTheTipStillFlings() {
+        val scroll = ScrollState(0)
+        InputScene.run(InputProfile.Touch, {
+            Column(Modifier.size(300.dp).verticalScroll(scroll)) {
+                Spacer(Modifier.height(200.dp))
+                HoverTip("说明") { Box(Modifier.size(80.dp)) }
+                Spacer(Modifier.height(4000.dp))
+            }
+        }) {
+            touchDown(Offset(40f, 240f)); advance(700)
+            assertNotNull(find("说明"))
+            for (y in 220 downTo 40 step 20) touchMove(Offset(40f, y.toFloat()))
+            touchUp(Offset(40f, 40f))
+            val lifted = scroll.value
+            advance(400)
+            assertNull(find("说明"))
+            assertTrue(lifted > 0 && scroll.value > lifted + 20, "松手时 $lifted，之后 ${scroll.value}")
+        }
+    }
+
     /** 说明取自图标的读屏说明；看过说明的那一下不触发按钮，普通点击照旧。 */
     @Test fun iconButtonsNameThemselvesWithoutFiring() {
-        for (toolbar in listOf(false, true)) {
+        for (kind in listOf("页面里的", "没有玻璃的顶栏", "玻璃顶栏")) {
             var clicks = 0
             var label by mutableStateOf<String?>("删除")
             InputScene.run(InputProfile.Touch, {
                 val icon = @Composable { Icon(SoftIcons.Trash.outline, label) }
                 Box(Modifier.padding(100.dp)) {
-                    if (toolbar) GlassToolbarActionButton({ clicks++ }) { icon() } else AppIconButton({ clicks++ }) { icon() }
+                    when (kind) {
+                        "页面里的" -> AppIconButton({ clicks++ }) { icon() }
+                        "没有玻璃的顶栏" -> GlassToolbarActionButton({ clicks++ }) { icon() }
+                        else -> FadingBarSurface(null, backgroundAlpha = { 0f }) { GlassToolbarActionButton({ clicks++ }) { icon() } }
+                    }
                 }
             }) {
-                val button = Offset(122f, 122f)
+                val button = assertNotNull(find("删除"), kind)
                 touchDown(button); advance(700)
-                assertEquals(2, count("删除"), "图标自己一处，写出来的说明一处")
+                assertEquals(2, count("删除"), "$kind：图标自己一处，写出来的说明一处")
                 touchUp(button); advance(300)
-                assertEquals(0, clicks)
+                assertEquals(0, clicks, kind)
                 assertEquals(1, count("删除"))
 
                 touchDown(button); touchUp(button); advance(300)
-                assertEquals(1, clicks)
+                assertEquals(1, clicks, kind)
 
                 label = null
                 advance(50)

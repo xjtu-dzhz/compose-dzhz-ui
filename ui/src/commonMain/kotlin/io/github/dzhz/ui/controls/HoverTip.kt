@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
@@ -129,8 +130,15 @@ private suspend fun AwaitPointerEventScope.holdForTip(tip: IconTip, down: Pointe
     try {
         while (true) {
             val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return
-            if (!change.pressed) return change.consume()
+            if (!change.pressed) {
+                // 主线程卡住时，计时会先于早就抬起的手指跑完：实际没按够的仍是普通点击
+                if (change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) change.consume()
+                return
+            }
             if (!change.stays()) tip.held = false
+            // 这根手指被列表滚动、拖动排序接走了：之后都归它们，抬手也不能用掉，否则甩不出惯性
+            val settled = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: return
+            if (settled.isConsumed && settled.positionChangedIgnoreConsumed()) return
         }
     } finally {
         tip.held = false
@@ -166,7 +174,7 @@ internal fun IconTipPopup(tip: IconTip) {
                 scaleX = 0.94f + 0.06f * seen.value
                 scaleY = scaleX
             }.floatingSurface(ContinuousCapsule, elevation = 8.dp).padding(horizontal = 12.dp, vertical = 7.dp),
-        ) { Text(label, style = DzhzTheme.type.note, maxLines = 1) }
+        ) { Text(label, style = DzhzTheme.type.note, color = DzhzTheme.colors.ink, maxLines = 1) }
     }
 }
 
