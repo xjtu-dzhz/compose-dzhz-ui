@@ -1,8 +1,10 @@
 package io.github.dzhz.ui.surface
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -23,9 +25,25 @@ data class ContinuousRoundedShape(val radius: Dp) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         if (size.minDimension <= 0f) return Outline.Rectangle(Rect(Offset.Zero, size))
         val r = with(density) { radius.toPx() }
-        return Outline.Generic(Path().apply { addContinuousRoundRect(Rect(Offset.Zero, size), r, r) })
+        return continuousOutline(size, r, r, r, r)
     }
 }
+
+/**
+ * 连续圆角的轮廓，四角从左上起顺时针。
+ *
+ * 系统拿极小的方块和路径求交，判断手指在不在里面；离原点约 8192 像素以外求交总是空的，那一段就点不中。
+ * 所以特别长的改用普通圆角矩形，它按数值比较，多长都准。四角不一样的普通圆角矩形仍会变回路径，长的只好统一取最大的那个。
+ */
+internal fun continuousOutline(size: Size, topStart: Float, topEnd: Float, bottomEnd: Float, bottomStart: Float): Outline {
+    val rect = Rect(Offset.Zero, size)
+    if (size.maxDimension <= PATH_TOUCH_LIMIT) return Outline.Generic(Path().apply { addContinuousRoundRect(rect, topStart, topEnd, bottomEnd, bottomStart) })
+    val r = maxOf(topStart, topEnd, bottomEnd, bottomStart).coerceIn(0f, size.minDimension / 2f)
+    return Outline.Rounded(RoundRect(rect, CornerRadius(r)))
+}
+
+/** 路径形状最长多少像素还点得准，留了一点余量。 */
+private const val PATH_TOUCH_LIMIT = 8000f
 
 /** 胶囊：半径取短边的一半。 */
 val ContinuousCapsule: Shape = ContinuousRoundedShape(10_000.dp)

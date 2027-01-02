@@ -13,11 +13,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -26,7 +23,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.surface.LayerColors
 import io.github.dzhz.ui.surface.LocalInCard
-import io.github.dzhz.ui.surface.addContinuousRoundRect
+import io.github.dzhz.ui.surface.continuousOutline
 import io.github.dzhz.ui.theme.Corners
 import kotlin.math.roundToInt
 
@@ -72,5 +69,5 @@ fun ExpandList(items: List<ExpandItem>, opened: Set<Int>, onToggle: (Int) -> Uni
 /** 上下两头圆角各是多少的连续圆角，单位像素。 */
 private data class RowShape(val top: Float, val bottom: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        Outline.Generic(Path().apply { addContinuousRoundRect(Rect(Offset.Zero, size), top, bottom) })
+        continuousOutline(size, top, top, bottom, bottom)
 }

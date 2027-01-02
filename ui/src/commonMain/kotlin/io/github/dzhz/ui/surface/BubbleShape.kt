@@ -1,11 +1,8 @@
 package io.github.dzhz.ui.surface
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -24,6 +21,6 @@ internal data class BubbleShape(val corner: Dp, val tail: BubbleTail, val tip: D
         val te = r(if (rtl) BubbleTail.TopStart else BubbleTail.TopEnd)
         val be = r(if (rtl) BubbleTail.BottomStart else BubbleTail.BottomEnd)
         val bs = r(if (rtl) BubbleTail.BottomEnd else BubbleTail.BottomStart)
-        Outline.Generic(Path().apply { addContinuousRoundRect(Rect(Offset.Zero, size), ts, te, be, bs) })
+        continuousOutline(size, ts, te, be, bs)
     }
 }
