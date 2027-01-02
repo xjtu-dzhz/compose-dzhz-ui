@@ -170,11 +170,13 @@ internal val RESIZE_HANDLE_TOUCH = 44.dp
  */
 internal val RESIZE_GRIP_MIN_ARC = 12.dp
 
-/** 括线本身的粗细。 */
-internal val RESIZE_GRIP_STROKE = 4.dp
+/** 括线本身的粗细；抓着改大小时加粗到 [RESIZE_GRIP_HELD_STROKE]。 */
+internal val RESIZE_GRIP_STROKE = 2.5.dp
+internal val RESIZE_GRIP_HELD_STROKE = 4.dp
 
-/** 把手那段弧张开的角度（居中在圆角 45° 处）。 */
-internal const val RESIZE_GRIP_SWEEP = 62f
+/** 把手那段弧张开的角度（居中在圆角 45° 处）；抓着改大小时张开到 [RESIZE_GRIP_HELD_SWEEP]。 */
+internal const val RESIZE_GRIP_SWEEP = 48f
+internal const val RESIZE_GRIP_HELD_SWEEP = 76f
 
 /** 左上角移除按钮的热区边长：视觉只有 18dp，热区放大到 32dp，点偏一点也点得到。 */
 internal val REMOVE_TOUCH = 32.dp

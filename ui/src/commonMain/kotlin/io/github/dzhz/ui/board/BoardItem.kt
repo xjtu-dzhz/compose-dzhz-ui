@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -462,7 +463,7 @@ internal fun BoardItem(
         // 编辑态的两枚记号常驻组合，显隐只在绘制阶段读：进出编辑态时不给每张卡插拔子树和过渡，
         // 几十张卡同一帧切换也只是改一个动画目标
         TileRemoveBadge(tile.id, face.title, editing, chromeProgress, onRemoveTile)
-        TileResizeGrip(face, radius, chromeProgress)
+        TileResizeGrip(face, radius, resizing, chromeProgress)
     }
 }
 
@@ -534,7 +535,9 @@ private fun BoxScope.TileRemoveBadge(
 
 /** 编辑态右下角缩放把手的视觉：只画记号，手势在手势层。 */
 @Composable
-private fun BoxScope.TileResizeGrip(face: CardFace, radius: Dp, chromeProgress: () -> Float) {
+private fun BoxScope.TileResizeGrip(face: CardFace, radius: Dp, held: Boolean, chromeProgress: () -> Float) {
+    // 抓住时变粗变长，松手弹回
+    val grab = animateFloatAsState(if (held) 1f else 0f, springOver(0.55f, 0.28f))
     // 右下角：缩放把手的视觉，只画记号、手势在手势层。标的是这一格的右下角，
     // 括线画在卡片外面、探进卡片间的缝里（这一层不裁剪）
     val gripColor = face.colors.label(LocalIsDarkTheme.current)
@@ -556,7 +559,8 @@ private fun BoxScope.TileResizeGrip(face: CardFace, radius: Dp, chromeProgress: 
         // 从角外贴回轮廓线，到头弹一下
         val t = stage(chromeProgress(), 0.35f, 1f)
         if (t <= 0f) return@Canvas
-        if (t >= 1f) {
+        val grabbed = grab.value
+        if (t >= 1f && grabbed == 0f) {
             val pad = RESIZE_GRIP_STROKE.toPx()
             drawImage(gripRest, topLeft = Offset(-pad, -pad))
             return@Canvas
@@ -566,7 +570,7 @@ private fun BoxScope.TileResizeGrip(face: CardFace, radius: Dp, chromeProgress: 
         val fly = 5.dp.toPx() * (1f - p)
         val cx = size.width - arc + fly
         val cy = size.height - arc + fly
-        val sweep = RESIZE_GRIP_SWEEP * p
+        val sweep = lerp(RESIZE_GRIP_SWEEP, RESIZE_GRIP_HELD_SWEEP, grabbed) * p
         drawArc(
             color = gripColor,
             startAngle = 45f - sweep / 2f,
@@ -575,7 +579,7 @@ private fun BoxScope.TileResizeGrip(face: CardFace, radius: Dp, chromeProgress: 
             topLeft = Offset(cx - arc, cy - arc),
             size = Size(arc * 2, arc * 2),
             alpha = (t * 2f).coerceAtMost(1f),
-            style = Stroke(width = RESIZE_GRIP_STROKE.toPx() * (0.4f + 0.6f * p.coerceAtMost(1f)), cap = StrokeCap.Round),
+            style = Stroke(width = lerp(RESIZE_GRIP_STROKE.toPx(), RESIZE_GRIP_HELD_STROKE.toPx(), grabbed) * (0.4f + 0.6f * p.coerceAtMost(1f)), cap = StrokeCap.Round),
         )
     }
 }

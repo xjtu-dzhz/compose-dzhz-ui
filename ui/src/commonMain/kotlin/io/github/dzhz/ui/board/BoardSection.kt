@@ -15,15 +15,8 @@ import io.github.dzhz.ui.controls.Icon
 import io.github.dzhz.ui.controls.Text
 import io.github.dzhz.ui.controls.keyPress
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -42,10 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -69,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.github.dzhz.ui.LocalUiWords
 import io.github.dzhz.ui.controls.Glyphs
+import io.github.dzhz.ui.controls.SoftIcons
 import io.github.dzhz.ui.motion.rememberRevealProgress
 import io.github.dzhz.ui.page.LocalEnterAnimations
 import io.github.dzhz.ui.surface.ContinuousRoundedShape
@@ -457,7 +449,6 @@ private fun GroupHeader(
     val chip = ink.copy(alpha = if (dark) 0.12f else 0.06f)
 
     val words = LocalUiWords.current.board
-    var titleFocused by remember { mutableStateOf(false) }
     // 高度固定（GROUP_HEADER_ROW）：组的总高因此是数据的纯函数，组排序的让位几何不依赖回读
     Row(
         Modifier.fillMaxWidth().height(GROUP_HEADER_ROW).padding(horizontal = 4.dp),
@@ -468,7 +459,6 @@ private fun GroupHeader(
             // 无名组这一行常规态高度为 0，看得见时一定在编辑态里
             GroupTitleField(
                 group.title, ink, muted, chip, onRename,
-                onFocusChange = { titleFocused = it },
                 modifier = Modifier.weight(1f),
             ) {
                 Box {
@@ -476,16 +466,9 @@ private fun GroupHeader(
                     addTileMenu()
                 }
             }
-            // 删除不常驻：空组，或正在改这一组的名字时才出现
-            AnimatedVisibility(
-                visible = group.tiles.isEmpty() || titleFocused,
-                enter = expandHorizontally(tween(200, easing = FastOutSlowInEasing)) + fadeIn(),
-                exit = shrinkHorizontally(tween(140)) + fadeOut(tween(100)),
-            ) {
-                Box(Modifier.padding(start = 8.dp)) {
-                    GroupIconButton(Glyphs.Close, words.removeGroup, muted, chip, true, onDeleteGroup)
-                }
-            }
+            // 点了先确认，所以一直放着，不用先点进组名
+            Spacer(Modifier.width(8.dp))
+            GroupIconButton(SoftIcons.Trash.outline, words.removeGroup, muted, chip, true, onDeleteGroup)
         } else {
             Text(
                 group.title,
