@@ -179,7 +179,7 @@ fun InsightChipFlow(content: @Composable FlowRowScope.() -> Unit) {
 @Composable
 fun InsightContextLine(lead: String, emphasis: String = "", tail: String = "", filters: (@Composable ColumnScope.() -> Unit)? = null) {
     var editing by rememberSaveable { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 buildAnnotatedString {
@@ -195,7 +195,8 @@ fun InsightContextLine(lead: String, emphasis: String = "", tail: String = "", f
                 TextLink(LocalUiWords.current.let { if (editing) it.finish else it.adjust }, { editing = !editing }, expanded = editing)
             }
         }
-        if (filters != null) ExpandBody(editing) { Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = filters) }
+        // 间距算在展开的那一段里，跟着一起收；留在外面的话，收完那一刻会突然少掉一截
+        if (filters != null) ExpandBody(editing) { Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = filters) }
     }
 }
 
