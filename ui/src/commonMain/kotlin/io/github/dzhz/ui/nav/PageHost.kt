@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -15,6 +16,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
@@ -75,9 +77,29 @@ fun PageHost(
 ) {
     val expand = rememberExpandTransitions(screenCornerPx)
     val nested = LocalHasExpandOverlay.current
+    val returnPrep = if (!nested) remember { ReturnPreparation() } else null
     if (!nested) {
         DisposableEffect(Unit) {
-            onDispose { ExpandOrigins.updateViewportSize(Size.Zero) }
+            onDispose {
+                returnPrep?.reset()
+                ExpandOrigins.updateViewportSize(Size.Zero)
+            }
+        }
+        LaunchedEffect(backStack, returnPrep) {
+            snapshotFlow {
+                val covered = ExpandOrigins.coveredFromOrigin.value
+                val idle = ExpandOrigins.contentTransition.value == null
+                covered to idle
+            }.collect { (covered, idle) ->
+                val top = backStack.lastOrNull() as? PageRoute
+                val origin = top?.let { ExpandOrigins.originOf(it::class) }
+                returnPrep?.onDetailState(
+                    coveredFromOrigin = covered,
+                    settling = !idle,
+                    origin = origin,
+                    hasHomeBackdrop = origin != null && !origin.gone,
+                )
+            }
         }
     }
     val topRoute = backStack.lastOrNull() as? PageRoute
@@ -95,6 +117,7 @@ fun PageHost(
         lastStack.second[0] = curSize
         val cancelled = ExpandOrigins.cancelPendingIfPopped()
         if (!cancelled && prevTop != null && curSize == prevSize - 1 && backStack.none { it === prevTop }) {
+            returnPrep?.consumeForReturn()
             ExpandOrigins.onPop(prevTop)
         }
     }

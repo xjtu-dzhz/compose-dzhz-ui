@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +78,7 @@ import io.github.dzhz.ui.lists.Legend
 import io.github.dzhz.ui.lists.LegendItem
 import io.github.dzhz.ui.lists.ListRow
 import io.github.dzhz.ui.lists.SwitchPreference
+import io.github.dzhz.ui.motion.LocalReducedEffects
 import io.github.dzhz.ui.media.ChartPoint
 import io.github.dzhz.ui.media.RingChart
 import io.github.dzhz.ui.media.RingPart
@@ -214,6 +217,14 @@ internal fun TodayPage(look: ShowLook, side: PaddingValues, bottom: Dp, onEditin
     BannerHost(banner)
 }
 
+internal val LocalDetailStaged = staticCompositionLocalOf { false }
+
+/** 详情页首帧分阶段构建独立开关：首帧先画摘要，重图表/列表延后至后续 1-2 帧。 */
+@Composable
+fun WithDetailStaged(enabled: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDetailStaged provides enabled, content = content)
+}
+
 /** 从卡片放大出来的小页：上面是那一句，下面按内容各不相同。 */
 @OptIn(ExperimentalOpeningCardScrollApi::class)
 @Composable
@@ -222,9 +233,23 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
     var showing by rememberSaveable(key) { mutableIntStateOf(-1) }
     val tint = face.colors.tint(LocalIsDarkTheme.current)
     val bar = rememberGlassTopAppBarScrollBehavior()
+    val staged = LocalDetailStaged.current && !LocalReducedEffects.current
+    var bodyReady by remember(key, staged) { mutableStateOf(!staged) }
     PageScaffold(face.title, onBack = onBack, scrollBehavior = bar) { padding ->
         val list = rememberReportedLazyListState()
         val edge = rememberOverscrollEffect()
+        if (staged && !bodyReady) {
+            LaunchedEffect(key, list) {
+                repeat(2) {
+                    if (list.isScrollInProgress) {
+                        bodyReady = true
+                        return@LaunchedEffect
+                    }
+                    withFrameNanos { }
+                }
+                bodyReady = true
+            }
+        }
         val body = Modifier.fillMaxSize()
         // 摘要和封面列表可以起滑，图表和滑杆仍用原有的手势判定。
         val scroll = if (showing >= 0) body else body.openingCardScroll(ShowRoute.Face(key), list, edge) { index ->
@@ -240,16 +265,30 @@ internal fun FacePage(key: String, onBack: () -> Unit) {
                 if (key == "weather") WeatherSummary(face, tint)
                 else FaceSummary(face, tint)
             }
-            when (key) {
-                "bill" -> item { Spending() }
-                "steps", "weather" -> item { Week(key == "steps", tint) }
-                "light" -> item { Lights() }
-                "movie" -> items(face.lines.size) { i ->
-                    CoverCard(face.lines[i].text, { showing = i }, Modifier.fillMaxWidth().height(120.dp))
+            if (!bodyReady) {
+                val placeholderHeight = when (key) {
+                    "bill" -> 320.dp
+                    "steps", "weather" -> 240.dp
+                    "light" -> 220.dp
+                    "movie" -> (120.dp * face.lines.size.coerceAtLeast(1))
+                    "book" -> 360.dp
+                    else -> if (face.lines.isNotEmpty()) 160.dp else 0.dp
                 }
-                "book" -> items(3) { i -> CoverCard(listOf(tr("海边的夏天", "Summer by the Sea"), tr("山里来信", "Letters from the Hills"), tr("末班车", "The Last Train"))[i], {}, Modifier.fillMaxWidth().height(120.dp)) }
-                else -> if (face.lines.isNotEmpty()) item {
-                    SolidCard(Modifier.fillMaxWidth()) { for (line in face.lines) ListRow(line.text, trailing = { Text(line.detail.orEmpty(), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }) }
+                if (placeholderHeight > 0.dp) {
+                    item { Spacer(Modifier.fillMaxWidth().height(placeholderHeight)) }
+                }
+            } else {
+                when (key) {
+                    "bill" -> item { Spending() }
+                    "steps", "weather" -> item { Week(key == "steps", tint) }
+                    "light" -> item { Lights() }
+                    "movie" -> items(face.lines.size) { i ->
+                        CoverCard(face.lines[i].text, { showing = i }, Modifier.fillMaxWidth().height(120.dp))
+                    }
+                    "book" -> items(3) { i -> CoverCard(listOf(tr("海边的夏天", "Summer by the Sea"), tr("山里来信", "Letters from the Hills"), tr("末班车", "The Last Train"))[i], {}, Modifier.fillMaxWidth().height(120.dp)) }
+                    else -> if (face.lines.isNotEmpty()) item {
+                        SolidCard(Modifier.fillMaxWidth()) { for (line in face.lines) ListRow(line.text, trailing = { Text(line.detail.orEmpty(), color = DzhzTheme.colors.muted, style = DzhzTheme.type.small) }) }
+                    }
                 }
             }
         }

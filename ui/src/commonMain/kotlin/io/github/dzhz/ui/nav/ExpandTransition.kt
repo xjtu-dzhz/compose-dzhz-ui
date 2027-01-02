@@ -339,6 +339,7 @@ object ExpandOrigins {
         internal var pending by mutableStateOf<Origin?>(null)
         internal var pendingRouteId: String? = null
         internal var viewportSize: Size = Size.Zero
+        internal var lastFrameNanos: Long = Long.MIN_VALUE
         internal var nextEpoch = 0L
         internal val transparentCounts = mutableStateMapOf<KClass<out PageRoute>, Int>()
         internal val hostTopProviders = mutableListOf<() -> String?>()
@@ -597,6 +598,14 @@ object ExpandOrigins {
      * 否则把这个类型的旧起点清掉，免得从搜索进同一页时从上次那一格飞出来。
      * 上一次转场还挂着就当场收掉（不在绘制阶段，不必等下一帧换手），不和新转场交错。
      */
+    /** 可独立开关的首帧时钟种子（Cfix），默认关闭以便 A/B 对照。 */
+    var seedFirstFrameEnabled: Boolean = false
+
+    /** 记录与 withFrameNanos 同域的最近帧时间戳，供预种 CardMotion 首步推进。 */
+    internal fun noteFrameNanos(nowNanos: Long) {
+        if (nowNanos > 0L) scope.lastFrameNanos = nowNanos
+    }
+
     /** 同步记录导航宿主视口尺寸，供 [onPush] 预种转场叠加层。 */
     internal fun updateViewportSize(size: Size) {
         scope.viewportSize = if (size.width > 0f && size.height > 0f) size else Size.Zero
@@ -689,9 +698,12 @@ object ExpandOrigins {
             val full = scope.viewportSize
             if (!a.second.round && a.second.snapshot != null && full.width > 0f && full.height > 0f) {
                 scope.pendingRouteId = route.id
+                val motion = CardMotion(pressed(a.second)).also {
+                    if (seedFirstFrameEnabled && scope.lastFrameNanos > 0L) it.seedFirstFrame(scope.lastFrameNanos)
+                }
                 contentState.value = ContentTransition(
                     a.second, 0f, full, popping = false,
-                    CardMotion(pressed(a.second)), ++scope.nextEpoch,
+                    motion, ++scope.nextEpoch,
                 )
             } else {
                 scope.pendingRouteId = null
@@ -734,6 +746,7 @@ object ExpandOrigins {
         byType.clear()
         coveredFromOriginState.value = false
         scope.viewportSize = Size.Zero
+        scope.lastFrameNanos = Long.MIN_VALUE
         scope.transparentCounts.clear()
     }
 

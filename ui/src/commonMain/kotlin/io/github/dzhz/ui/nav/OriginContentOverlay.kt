@@ -66,6 +66,7 @@ fun OriginContentOverlay(
             while (true) {
                 // 在帧回调里推进。只取时间戳再等协程恢复，绘制可能已经用上一帧的窗口画完了。
                 live = androidx.compose.runtime.withFrameNanos { now ->
+                    ExpandOrigins.noteFrameNanos(now)
                     if (ExpandOrigins.cancelPendingIfPopped()) return@withFrameNanos null
                     val active = ExpandOrigins.contentTransition.value?.takeIf { it.motion === transition.motion }
                         ?: return@withFrameNanos null

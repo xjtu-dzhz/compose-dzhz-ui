@@ -247,6 +247,7 @@ private class InstantPressNode(
     private var press: PressInteraction.Press? = null
     private var permit: PreparationBudget.Ticket? = null
     private var finish: ((Boolean) -> Unit)? = null
+    private var frameClockJob: Job? = null
 
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         if (pass != PointerEventPass.Final) return
@@ -267,6 +268,14 @@ private class InstantPressNode(
                 permit = ticket
                 if (budget == null || ticket != null) {
                     finish = targetPreview.start(targetKey)
+                }
+            }
+            if (ExpandOrigins.seedFirstFrameEnabled && isAttached) {
+                frameClockJob?.cancel()
+                frameClockJob = coroutineScope.launch {
+                    while (activeId != null) {
+                        ExpandOrigins.noteFrameNanos(withFrameNanos { it })
+                    }
                 }
             }
             return
@@ -298,9 +307,15 @@ private class InstantPressNode(
 
     override fun onCancelPointerInput() = end(released = false)
 
-    override fun onDetach() = end(released = false)
+    override fun onDetach() {
+        frameClockJob?.cancel()
+        frameClockJob = null
+        end(released = false)
+    }
 
     fun end(released: Boolean) {
+        frameClockJob?.cancel()
+        frameClockJob = null
         if (activeId == null) return
         activeId = null
         val interaction = press

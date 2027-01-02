@@ -25,8 +25,10 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import io.github.dzhz.ui.demo.app.ShowApp
+import io.github.dzhz.ui.demo.app.WithDetailStaged
 import io.github.dzhz.ui.demo.app.WithWeatherPress
 import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.nav.ExpandOrigins
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
 import io.github.dzhz.ui.platform.OhosGlassStartup
 import io.github.dzhz.ui.platform.OhosWindowEnvironment
@@ -120,6 +122,7 @@ fun mainController(
     env: napi_env, windowId: Int, hasVibrator: Boolean, play: napi_value, onFirstDraw: napi_value,
 ): napi_value {
     initMainHandler(env)
+    ExpandOrigins.seedFirstFrameEnabled = OPEN_FIRST_FRAME_SEED
     firstDraws.remove(windowId)?.close()
     val ready = WindowCallback(env, onFirstDraw).also { firstDraws[windowId] = it }
     val drawn = CompletableDeferred<Unit>()
@@ -183,7 +186,9 @@ fun mainController(
                         if (!drawn.isCompleted && size.width > 0f && size.height > 0f) drawn.complete(Unit)
                     }) {
                         WithWeatherPress(mode = WEATHER_PRESS_MODE) {
-                            ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                            WithDetailStaged(enabled = DETAIL_STAGED_ENABLED) {
+                                ShowApp(english = Locale.current.language != "zh", dynamicColor = true)
+                            }
                         }
                     }
                 }

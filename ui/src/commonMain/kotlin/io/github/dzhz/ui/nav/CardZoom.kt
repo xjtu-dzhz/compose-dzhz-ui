@@ -93,7 +93,13 @@ class CardMotion(start: Rect) {
     private var target = start
     private var launchTime = 0f
     private var lastNanos = Long.MIN_VALUE
+    private var firstFrameSeedNanos = Long.MIN_VALUE
     private var slowFrame = false
+
+    /** 仅在首步尚未锁存时注入同域 withFrameNanos 时间戳，避免打开首帧空等一帧。 */
+    internal fun seedFirstFrame(lastFrameNanos: Long) {
+        if (lastFrameNanos > 0L) firstFrameSeedNanos = lastFrameNanos
+    }
 
     // 这一程出发时离目标多远（带方向）：算弧线抬多高、哪一侧算冲过头
     private var spanX = 0f
@@ -216,7 +222,16 @@ class CardMotion(start: Rect) {
                 vh *= rate
             }
             if (!first || next == Mode.Held) launchTime = LAUNCH_SECONDS
-            if (first) lastNanos = nowNanos
+            if (first) {
+                val seed = firstFrameSeedNanos
+                firstFrameSeedNanos = Long.MIN_VALUE
+                val delta = if (next != Mode.Held && seed != Long.MIN_VALUE) nowNanos - seed else 0L
+                lastNanos = if (delta in 1L..SEED_MAX_STALE_NANOS) {
+                    nowNanos - delta.coerceAtMost(MAX_FIRST_SEED_NANOS)
+                } else {
+                    nowNanos
+                }
+            }
         }
         // 返回途中原卡片挪了（页面在滚）：已经收回几成，就跟着挪几成。快落地时整块跟着走，
         // 弹簧只管剩下那点距离，不是等目标跑了再慢半拍去追
@@ -368,6 +383,8 @@ class CardMotion(start: Rect) {
 
         private const val STEP_SECONDS = 0.004f
         private const val MAX_FRAME_SECONDS = 0.034f
+        private const val SEED_MAX_STALE_NANOS = 50_000_000L
+        private const val MAX_FIRST_SEED_NANOS = 17_000_000L
         // 持续低帧率时仍限制每次积分的工作量，不追补应用挂起期间的全部时间。
         private const val SLOW_FRAME_SECONDS = 0.120f
     }

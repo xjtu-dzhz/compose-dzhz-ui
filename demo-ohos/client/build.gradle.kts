@@ -34,12 +34,24 @@ val xcompFrameRateEnabled = when (val raw = providers.gradleProperty("xcompFrame
     "on", "true" -> true
     else -> error("Invalid -PxcompFrameRate=$raw. Expected one of: off, false, on, true")
 }
+val openFirstFrameSeedEnabled = when (val raw = providers.gradleProperty("openFirstFrameSeed").orElse("off").get()) {
+    "off", "false" -> false
+    "on", "true" -> true
+    else -> error("Invalid -PopenFirstFrameSeed=$raw. Expected one of: off, false, on, true")
+}
+val detailStagedEnabled = when (val raw = providers.gradleProperty("detailStaged").orElse("off").get()) {
+    "off", "false" -> false
+    "on", "true" -> true
+    else -> error("Invalid -PdetailStaged=$raw. Expected one of: off, false, on, true")
+}
 val generatedTrialConfigDir = layout.buildDirectory.dir("generated/trialConfig/kotlin")
 val generateTrialConfig = tasks.register("generateTrialConfig") {
     inputs.property("weatherPressMode", weatherPressMode)
     inputs.property("boardPreDrawMode", boardPreDrawMode)
     inputs.property("coldLaunchHoldMs", coldLaunchHoldMs)
     inputs.property("xcompFrameRateEnabled", xcompFrameRateEnabled)
+    inputs.property("openFirstFrameSeedEnabled", openFirstFrameSeedEnabled)
+    inputs.property("detailStagedEnabled", detailStagedEnabled)
     outputs.dir(generatedTrialConfigDir)
     doLast {
         val dir = generatedTrialConfigDir.get().asFile.resolve("io/github/dzhz/ui/demo")
@@ -52,6 +64,8 @@ val generateTrialConfig = tasks.register("generateTrialConfig") {
             |internal const val BOARD_PRE_DRAW_MODE: String = "$boardPreDrawMode"
             |internal const val COLD_LAUNCH_HOLD_MS: Int = $coldLaunchHoldMs
             |internal const val XCOMP_FRAME_RATE_ENABLED: Boolean = $xcompFrameRateEnabled
+            |internal const val OPEN_FIRST_FRAME_SEED: Boolean = $openFirstFrameSeedEnabled
+            |internal const val DETAIL_STAGED_ENABLED: Boolean = $detailStagedEnabled
             |""".trimMargin() + "\n",
         )
     }

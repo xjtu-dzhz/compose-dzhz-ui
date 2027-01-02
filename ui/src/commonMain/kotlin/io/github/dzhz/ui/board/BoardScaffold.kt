@@ -488,7 +488,7 @@ private fun GroupItem(env: BoardEnv, index: Int, group: BoardGroup, first: Boole
                     ?: (it.positionInRoot().y - board.session.pageOrigin.y)
                 board.groupTops[group.id] = top
                 // 进到视口下方一屏以内就记下（只增不减），这一组才组合真内容
-                if (top < staging.nearLimitPx && group.id !in staging.nearGroups) staging.nearGroups += group.id
+                if (top < staging.nearLimitPx() && group.id !in staging.nearGroups) staging.nearGroups += group.id
             },
     ) {
         Spacer(Modifier.height(gap))
@@ -549,7 +549,7 @@ private class GroupStaging(
     val composed: MutableIntState,
     /** 进过视口附近（下方一屏以内）的组；首屏以外的组只在这里面才组合真内容。 */
     val nearGroups: SnapshotStateSet<String>,
-    val nearLimitPx: Float,
+    val nearLimitPx: () -> Float,
     val windowHeight: Int,
     val columnWidth: () -> Float,
 )
@@ -604,15 +604,22 @@ private fun rememberGroupStaging(
     val bands = rememberBoardScrollBands(scroll, window.height)
     val columnWidth = rememberBoardColumnWidth(board.session, estimatedBoardWidth, metrics)
     val predictor = remember { BoardScrollPredictor() }
-    val nearLimitPx = remember { androidx.compose.runtime.mutableFloatStateOf(window.height * 2f) }
+    val nearLimitPx = remember(window.height) { androidx.compose.runtime.mutableFloatStateOf(window.height * 2f) }
+    val readNearLimit = remember(nearLimitPx) { { nearLimitPx.floatValue } }
     val clockStart = remember { kotlin.time.TimeSource.Monotonic.markNow() }
     LaunchedEffect(scroll, window.height) {
-        snapshotFlow { scroll.value }.collect { offset ->
-            predictor.update(offset, clockStart.elapsedNow().inWholeNanoseconds, window.height)
+        predictor.reset()
+        nearLimitPx.floatValue = predictor.lookahead(window.height).belowPx
+        snapshotFlow { scroll.value to scroll.isScrollInProgress }.collect { (offset, inProgress) ->
+            if (!inProgress) {
+                predictor.reset()
+            } else {
+                predictor.update(offset, clockStart.elapsedNow().inWholeNanoseconds, window.height)
+            }
             nearLimitPx.floatValue = predictor.lookahead(window.height).belowPx
         }
     }
-    return GroupStaging(bands, firstGroups, composed, near, nearLimitPx.floatValue, window.height, columnWidth)
+    return GroupStaging(bands, firstGroups, composed, near, readNearLimit, window.height, columnWidth)
 }
 
 /**

@@ -36,8 +36,10 @@ class BoardScrollPredictionTest {
         assertEquals(0f, predictor.velocityPxPerSec)
 
         predictor.update(100, 48_000_000L, 800)
+        assertTrue(predictor.lookahead(800).belowPx > 1600f)
         predictor.reset()
         assertEquals(ScrollDirection.Idle, predictor.direction)
+        assertEquals(0f, predictor.velocityPxPerSec)
         val idle = predictor.lookahead(800)
         assertEquals(1600f, idle.belowPx)
         assertEquals(400f, idle.abovePx)
