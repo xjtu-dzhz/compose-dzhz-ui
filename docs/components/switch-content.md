@@ -27,7 +27,13 @@ AppDrillContent(path, depthOf = { it.size }) { here -> Folder(here) }
 
 `depthOf` 给出层级，根是 0。变深时新的一层从右侧推入，变浅时退回，同级淡入淡出。推入时新的一层盖在上一层上面，所以每一层要自己铺底色。
 
-退回按钮和返回手势由应用处理，改 `targetState` 即可。
+退回按钮由应用处理，改 `targetState` 即可。返回手势和返回键传 `onBack`，在根上传 `null`，交给外面的页面：
+
+```kotlin
+AppDrillContent(path, depthOf = { it.size }, onBack = if (path.isEmpty()) null else { { path = path.dropLast(1) } }) { here -> Folder(here) }
+```
+
+拉着返回手势时这一层跟着缩小，松手才退回，放弃就弹回去。
 
 ## 选哪个
 
@@ -52,3 +58,4 @@ AppDrillContent(path, depthOf = { it.size }) { here -> Folder(here) }
 | `targetState` | 现在在哪一层 | 必填 |
 | `depthOf` | 层级，根是 0 | 必填 |
 | `contentKey` | 相同就不演转场 | 状态本身 |
+| `onBack` | 退回上一层，在根上传 `null`；给了就接返回手势 | `null` |

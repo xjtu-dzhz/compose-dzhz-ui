@@ -11,13 +11,16 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import io.github.dzhz.ui.motion.AppPageMotion
 import io.github.dzhz.ui.platform.FollowingBackHandler
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -50,17 +53,27 @@ private suspend fun PageLevel.settle() {
 /**
  * 下一级的页面：从右侧整屏滑进来，返回手势拉着时跟着手指走。退场滑完才离开组合，
  * 所以 [content] 要能画出关掉之前的那一页。
+ *
+ * [onBack] 可以不关（先问要不要放弃、正在提交）：页面滑回去盖满。
  */
 @Composable
 fun PageLevelContent(level: PageLevel, onBack: () -> Unit, content: @Composable () -> Unit) {
     val present by remember(level) { derivedStateOf { level.open || level.cover > 0f } }
     if (!present) return
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val scope = rememberCoroutineScope()
     FollowingBackHandler(
         enabled = level.open,
         onProgress = { level.slide.snapTo(1f - it) },
         onCancel = { level.settle() },
-        onBack = onBack,
+        onBack = {
+            onBack()
+            scope.launch {
+                // 关没关要等重组过才知道；关了的由 rememberPageLevel 收尾
+                withFrameNanos { }
+                if (level.open) level.settle()
+            }
+        },
     )
     Box(Modifier.fillMaxSize().graphicsLayer { translationX = (if (rtl) -1f else 1f) * (1f - level.cover) * size.width }) { content() }
 }

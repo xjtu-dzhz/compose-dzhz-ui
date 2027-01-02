@@ -26,6 +26,8 @@ Box(Modifier.fillMaxSize()) {
 
 When closing, the content stays until it has slid away. Do not clear its data at the moment `open` becomes false; keep track of which item was opened separately and leave it in place.
 
+`onBack` may leave the level open, for example to ask whether to discard changes. If `open` stays true, the page slides back into place.
+
 ## When not to use it
 
 Pages that make sense on their own, open from several places, or grow out of a card belong in a [page host](/en/components/page-host).

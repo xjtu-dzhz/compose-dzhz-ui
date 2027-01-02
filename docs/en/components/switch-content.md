@@ -27,7 +27,13 @@ AppDrillContent(path, depthOf = { it.size }) { here -> Folder(here) }
 
 `depthOf` returns the level, with 0 as the root. Going deeper pushes the new level in from the right, going up slides back, and staying on the same level fades. A new level covers the old one, so each level needs its own background.
 
-Back buttons and gestures are up to you. Just change `targetState`.
+Back buttons are up to you. Just change `targetState`. For the back gesture and the back key, pass `onBack`, and pass `null` at the root so the page outside handles them:
+
+```kotlin
+AppDrillContent(path, depthOf = { it.size }, onBack = if (path.isEmpty()) null else { { path = path.dropLast(1) } }) { here -> Folder(here) }
+```
+
+The level shrinks while the gesture is held, goes back on release and springs back if the gesture is cancelled.
 
 ## Which one to use
 
@@ -52,3 +58,4 @@ Back buttons and gestures are up to you. Just change `targetState`.
 | `targetState` | The current level | required |
 | `depthOf` | Level number, 0 at the root | required |
 | `contentKey` | States with equal keys do not animate | the state itself |
+| `onBack` | Goes up one level; `null` at the root. Handles the back gesture when given | `null` |

@@ -72,6 +72,7 @@ private fun <S> AnimatedContentTransitionScope<S>.switchTransform(indexOf: ((S) 
  * 退回时反过来。和页面推入是同一套节奏。
  *
  * @param depthOf 状态的层级（根是 0）：更深 = 推入，更浅 = 退回，同级 = 淡入淡出。
+ * @param onBack 退回上一层，在根上传 null。给了就接返回手势：拉着时这一层带阻尼地缩一截，松手再退回，见 [SharedAnimatedContent]。
  */
 @Composable
 fun <S> AppDrillContent(
@@ -80,16 +81,18 @@ fun <S> AppDrillContent(
     modifier: Modifier = Modifier,
     contentKey: (S) -> Any? = { it },
     label: String = "appDrill",
+    onBack: (() -> Unit)? = null,
     content: @Composable (S) -> Unit,
 ) {
     val seeThrough = drillSeeThrough()
     val profile = LocalInputProfile.current
-    AnimatedContent(
+    SharedAnimatedContent(
         targetState = targetState,
         modifier = modifier,
         contentKey = contentKey,
         transitionSpec = { drillTransform(depthOf(initialState), depthOf(targetState), seeThrough, profile) },
         label = label,
+        onBack = onBack,
     ) { content(it) }
 }
 
