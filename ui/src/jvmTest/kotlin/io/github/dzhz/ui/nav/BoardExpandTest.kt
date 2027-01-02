@@ -374,6 +374,68 @@ class BoardExpandTest {
         assertEquals(before + 1, detailClicks)
     }
 
+    /** 两张卡打开同一类页面。收起到第几帧再点都一样：点得开就必须看得见，不能停在栈顶却是空屏。 */
+    private fun reopeningOnEveryFrame(next: Offset, shown: Color) {
+        val left = TestPage.Detail("left")
+        val right = TestPage.Detail("right")
+        fun face(page: TestPage) = CardFace(page.id, SoftIcons.Add.outline, page.id, colors = CardColors.of(Color.Blue), onClick = {
+            ExpandOrigins.onPush(page, aboveRoot = true)
+            stack.add(page)
+        })
+        val tiles = listOf(left, right).mapIndexed { i, page -> BoardTile("tile$i", page.id, i * 2f, 0f, 2f, 2f) }
+        val layout = BoardLayout(listOf(BoardGroup("main", tiles = tiles)))
+        InputScene.run(InputProfile.Touch, {
+            PageHost(stack, {}) { expand ->
+                rootPage<TestPage.Main>(stack) {
+                    BoardScaffold(rememberBoard(layout, {}), listOf(left, right).associate { it.id to face(it) }, BoardLook())
+                }
+                page<TestPage.Detail>(expand(TestPage.Detail::class)) {
+                    Box(Modifier.fillMaxSize().background(if (it == left) Color.Green else Color.Red))
+                }
+            }
+        }) {
+            advance(900)
+            var reopened = 0
+            for (wait in 10..34) {
+                tap(LeftTile)
+                advance(900)
+                assertEquals(2, stack.size)
+                stack.removeAt(stack.lastIndex)
+                repeat(wait) { frame() }
+                tap(next)
+                advance(900)
+                // 太早，上一张还看得见，这一下本来就不接
+                if (stack.size == 1) continue
+                reopened++
+                assertEquals(shown, centerColor(), "返回后第 $wait 帧重新打开，页面没有画出来")
+                stack.removeAt(stack.lastIndex)
+                advance(900)
+            }
+            assertTrue(reopened >= 10, "只重新打开了 $reopened 次")
+        }
+    }
+
+    private fun InputScene.centerColor(): Color {
+        val pixels = framePixels()
+        val i = (400 * 400 + 200) * 4
+        return Color(pixels[i + 2].toInt() and 255, pixels[i + 1].toInt() and 255, pixels[i].toInt() and 255)
+    }
+
+    @Test fun theSamePageReopensOnEveryFrameOfItsReturn() = reopeningOnEveryFrame(LeftTile, Color.Green)
+
+    @Test fun anotherPageOfTheSameTypeOpensOnEveryFrameOfTheReturn() = reopeningOnEveryFrame(RightTile, Color.Red)
+
+    /** 压栈时没登记到这个窗口（别的窗口还在前台），留下的是上一次的起点：照样要画出来。 */
+    @Test fun aPagePushedWithoutRegisteringIsStillShown() = board(2f, 2f) {
+        tap(LeftTile)
+        advance(1000)
+        stack.removeAt(stack.lastIndex)
+        advance(1000)
+        stack.add(TestPage.Library)
+        advance(1000)
+        assertEquals(Color.Green, centerColor())
+    }
+
     @Test fun aTapEarlyInTheReturnDoesNotOpenAnotherCard() = returningFromLeft { opens ->
         val returning = returnUntil { it.window.right < 290f }
         assertTrue(!returning.landed)
