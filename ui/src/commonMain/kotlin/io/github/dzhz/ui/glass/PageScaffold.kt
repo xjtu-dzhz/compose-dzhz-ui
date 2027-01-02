@@ -24,7 +24,7 @@ import io.github.dzhz.ui.feedback.LocalPageRefresh
 import io.github.dzhz.ui.feedback.PageRefresh
 import io.github.dzhz.ui.feedback.RefreshActionButton
 import io.github.dzhz.ui.input.LocalInputProfile
-import io.github.dzhz.ui.page.AppPageScaffold
+import io.github.dzhz.ui.page.AppPageScaffoldContent
 
 /** 顶栏那几个槽里判断「这一页是玻璃吗」用的（正文拿 `page.glass`，槽里读这个）。 */
 val LocalPageGlassPresent = staticCompositionLocalOf { false }
@@ -173,20 +173,20 @@ fun PageScaffold(
         titleModifier = titleModifier,
         refresh = refresh,
     )
-    AppPageScaffold(
+    AppPageScaffoldContent(
         modifier = modifier,
         contentWindowInsets = contentWindowInsets,
         // 底部让位在这里加，页面里不用再加
-        snackbarHost = { Box(Modifier.tabContentBottomPadding()) { snackbarHost?.invoke() } },
-        topBar = {
-            if (showTopBar) {
+        snackbarHost = snackbarHost?.let { host -> { Box(Modifier.tabContentBottomPadding()) { host() } } },
+        topBar = if (showTopBar) {
+            {
                 CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
                     ShellTopBar(spec, glass)
                 }
             }
-        },
-        bottomBar = { bottomBar?.invoke() },
-        floatingActionButton = { floatingActionButton?.invoke() },
+        } else null,
+        bottomBar = bottomBar,
+        floatingActionButton = floatingActionButton,
         recedeBody = false,
     ) { padding ->
         val top = padding.glassTop(glass)

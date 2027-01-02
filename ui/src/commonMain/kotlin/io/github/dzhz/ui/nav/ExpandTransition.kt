@@ -890,6 +890,19 @@ fun expandFromOrigin(type: KClass<out PageRoute>, screenCornerPx: Float, transpa
                 // 各乘一遍再叠，贴片边界就是一圈矩形断层，打开、返回二级页时底栏阴影被截成方块。
                 alpha = 1f - 0.1f * cover
             } else {
+                // 不透明详情页已铺满全屏且完全不透明时提前剔除底页模糊绘制，保留透明详情与返回路径。
+                val fullyOccluded = !keepBehind && active != null && active.origin === origin &&
+                    !active.popping && !active.held && !active.ending &&
+                    active.grown >= 0.995f &&
+                    CardZoom.pageAlpha(active.grown, false) >= 1f &&
+                    abs(active.window.left) < 0.5f && abs(active.window.top) < 0.5f &&
+                    abs(active.window.right - active.full.width) < 0.5f &&
+                    abs(active.window.bottom - active.full.height) < 0.5f
+                if (fullyOccluded) {
+                    renderEffect = null
+                    alpha = 0f
+                    return@navGraphicsTransition
+                }
                 // 底页保留原来的模糊、缩放和压暗。被完全遮住时无需计算模糊。
                 if (d < 1f || keepBehind) blurBehind(Recede.behind(d.coerceAtMost(1f)))
             }
@@ -1040,8 +1053,8 @@ internal class CardLayers {
     private var clipShape: RoundRectIn? = null
 
     fun transform(scale: Float, offset: Offset): RenderEffect? {
-        // 首次收起从全屏原位开始。完全重合时无需创建滤镜和离屏缓冲，亚像素位移仍须保留。
-        if (scale == 1f && offset == Offset.Zero) return null
+        // 首次收起或尾段与全屏原位对齐（误差 < 0.25px）时跳过全屏 Offscreen 滤镜拷贝。
+        if (abs(scale - 1f) < 1e-4f && abs(offset.x) < 0.25f && abs(offset.y) < 0.25f) return null
         if (sampleScale != scale || sampleOffset != offset) {
             sampleEffect = cardPageTransform(scale, offset)
             sampleScale = scale
