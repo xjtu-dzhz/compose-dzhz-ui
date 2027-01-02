@@ -474,12 +474,15 @@ private fun MorphSheetLayer(
             .fillMaxSize()
             .drawBehind {
                 val f = motion.frame ?: return@drawBehind
-                val alpha = sheetBackgroundAlpha(f.progress)
-                if (alpha <= 0f) return@drawBehind
+                val color = panelColor(
+                    appearance?.containerColor ?: Color.Unspecified, backgroundColor,
+                    cover = sheetBackgroundAlpha(f.progress), blend = headerFillAlpha(f.progress),
+                )
+                if (color.alpha <= 0f) return@drawBehind
                 val smooth = f.smoothness
                 drawPath(
                     morphCornerPath(f.sheet, f.sheetTopRadius, f.sheetBottomRadius, smooth),
-                    backgroundColor.copy(alpha = backgroundColor.alpha * alpha),
+                    color,
                 )
             }
             .drawWithContent {
@@ -1273,10 +1276,10 @@ internal fun morphCornerPath(rect: Rect, topRadius: Float, bottomRadius: Float, 
 
 // ── 各层的淡入淡出，都按尺寸进度算：收起时原路倒放 ──
 
-/** 白底：一开始就铺上（元素的底大多半透明，白底在它下面很快铺满）。 */
+/** 弹层的底：一开始就铺上，在元素下面很快铺满，中途不透出页面。元素背后是透明的不按它，见 [panelColor]。 */
 private fun sheetBackgroundAlpha(progress: Float): Float = smooth(progress / 0.04f)
 
-/** 色块的底盖满元素的底的进度。 */
+/** 色块的底盖满元素的底、弹层的底换成自己的颜色用掉的进度。 */
 private const val HeaderFillEnd = 0.28f
 
 private fun headerFillAlpha(progress: Float): Float = smooth(progress / HeaderFillEnd)

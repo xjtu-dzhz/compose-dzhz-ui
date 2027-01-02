@@ -31,7 +31,7 @@ ElementSheet(open, onDismissRequest = { open = false }, onDismissed = {}, anchor
 
 - `morphSource` 放在 `clip`、`background` 前面，把整个元素包进去。
 - `cornerRadius` 要和屏幕上看到的圆角一致；用 `ContinuousRoundedShape` 这类平滑圆角时加 `smoothCorners = true`。
-- `containerColor` 是元素所在那块底的颜色。
+- `containerColor` 是元素所在那块底的颜色，面板从它过渡到自己的底色。元素没有自己的底、直接放在玻璃或图片上时给 `Color.Transparent`，面板的底会淡入淡出。
 
 ## 按压效果
 

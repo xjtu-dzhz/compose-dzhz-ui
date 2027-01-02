@@ -31,7 +31,7 @@ ElementSheet(open, onDismissRequest = { open = false }, onDismissed = {}, anchor
 
 - Put `morphSource` before `clip` and `background` so it covers the whole element.
 - `cornerRadius` must match the corners on screen. Add `smoothCorners = true` for smooth shapes such as `ContinuousRoundedShape`.
-- `containerColor` is the color of the surface the element sits on.
+- `containerColor` is the color of the surface the element sits on; the sheet blends from it to its own color. For an element with no background of its own, placed directly on glass or a picture, pass `Color.Transparent` and the sheet background fades in and out.
 
 ## Press feedback
 
