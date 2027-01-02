@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.popup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.zIndex
+import io.github.dzhz.ui.page.LocalPageLeaving
 import io.github.dzhz.ui.platform.BackHandler
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
@@ -302,6 +303,9 @@ internal fun OverlayLayer(
     content: @Composable BoxScope.() -> Unit,
 ): Boolean {
     val host = rememberOverlayHost() ?: return false
+    // 浮层画在窗口根部，不跟着页面退场：页面一出栈就拿走，和它一起淡掉。已经在收的照常收完
+    val leaving = LocalPageLeaving.current.value
+    if (remember(leaving) { leaving && interactive }) return true
     val privacy = LocalOverlayPrivacy.current
     val entry = remember(host, privacy) { OverlayEntry(privacy) }
     // 内容在宿主那里组合：把调用处的 CompositionLocal 整份带过去

@@ -27,6 +27,10 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import io.github.dzhz.ui.input.InputProfile
 import io.github.dzhz.ui.input.InputScene
 import io.github.dzhz.ui.motion.LocalReducedEffects
+import io.github.dzhz.ui.overlay.OverlayHost
+import io.github.dzhz.ui.overlay.OverlayHostState
+import io.github.dzhz.ui.overlay.RoundDialog
+import io.github.dzhz.ui.overlay.rememberOverlayHost
 import io.github.dzhz.ui.page.LocalPageVisible
 import io.github.dzhz.ui.page.PageSignal
 import io.github.dzhz.ui.platform.LocalWindowCornerRadiusPx
@@ -329,6 +333,35 @@ class PageHostTest {
             }
         } finally {
             dispatcher.dispose()
+        }
+    }
+
+    /** 弹窗里点「退出」：弹窗和页面一起走，不等页面演完退场才开始淡。 */
+    @Test fun dialogLeavesTogetherWithItsPage() {
+        lateinit var host: OverlayHostState
+        var present = false
+        InputScene.run(InputProfile.Touch, {
+            OverlayHost {
+                host = checkNotNull(rememberOverlayHost())
+                PageHost(stack, { stack.removeAt(stack.lastIndex) }) { expand ->
+                    rootPage<TestPage.Main>(stack) { Box(Modifier.fillMaxSize()) }
+                    page<TestPage.Library>(expand(TestPage.Library::class)) {
+                        DisposableEffect(Unit) { present = true; onDispose { present = false } }
+                        RoundDialog(show = true, {}, "暂停") { Box(Modifier.size(80.dp)) }
+                    }
+                }
+            }
+        }) {
+            advance(200)
+            open(TestPage.Library)
+            advance(1500)
+            assertTrue(host.blocking)
+            stack.removeAt(stack.lastIndex)
+            repeat(4) { frame() }
+            assertTrue(present, "页面还在退场")
+            assertEquals(false, host.blocking, "弹窗还完整地开着")
+            advance(1500)
+            assertEquals(false, host.hasVisibleOverlayLayer)
         }
     }
 

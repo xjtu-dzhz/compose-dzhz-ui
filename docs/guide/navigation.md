@@ -76,6 +76,8 @@ BackHandler(enabled = selecting) { selecting = false }
 | `LocalPageSettling` | 正在进场或退场 |
 | `LocalEnterAnimations` | 里面的控件可以各自播入场动画 |
 
+页面返回时，它开着的对话框、面板和菜单会同时收起，不用先关再返回。
+
 它们的值是 `PageSignal`，用 `.value` 读，会随变化更新；只想看一眼用 `.peek()`。
 
 轮询、计时、常驻动画放进 `VisiblePageEffect`，页面看不见或应用退到后台就停，回来时重新开始：

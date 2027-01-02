@@ -34,6 +34,9 @@ val LocalEnterAnimations = staticCompositionLocalOf { PageSignal.True }
  */
 val LocalPageSettling = staticCompositionLocalOf { PageSignal.False }
 
+/** 这一页已经出栈，正在演退场。开着的浮层这时就收，见 [io.github.dzhz.ui.overlay.OverlayLayer]。 */
+internal val LocalPageLeaving = staticCompositionLocalOf { PageSignal.False }
+
 /** 当前导航宿主（含外层）正在转场，被覆盖的底页也要推迟非必要的重活。 */
 internal val LocalPageTransitionRunning = staticCompositionLocalOf { PageSignal.False }
 

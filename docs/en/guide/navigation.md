@@ -76,6 +76,8 @@ BackHandler(enabled = selecting) { selecting = false }
 | `LocalPageSettling` | The page is entering or leaving |
 | `LocalEnterAnimations` | Controls inside may play their own entrance |
 
+When a page is popped, its open dialogs, sheets and menus close along with it, so there is no need to dismiss them first.
+
 Each holds a `PageSignal`. Read `.value` to follow changes, or `.peek()` to look once.
 
 Put polling, timers and endless animations in `VisiblePageEffect`. It stops when the page is hidden or the app goes to the background, and starts again on return:
