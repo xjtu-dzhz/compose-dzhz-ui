@@ -291,6 +291,8 @@ fun GlassPageTopAppBar(
      * 钉死小标题想让字号和「大标题收起后」一致时传 `GlassTopAppBarDefaults.titleOnlyCollapsedSize`。
      */
     titleSize: TextUnit? = null,
+    /** 无搜索栏等共享元素槽位的标准详情页可传 false 跳过 LookaheadScope 双遍测量。 */
+    sharedTransition: Boolean = true,
 ) {
     val dark = LocalIsDarkTheme.current
     val backdrop = pageBackdrop.liveSource()
@@ -307,7 +309,7 @@ fun GlassPageTopAppBar(
     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
     val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
     val resolvedTitleColor = titleColor.takeOrElse { DzhzTheme.colors.ink }
-    val backgroundAlpha by scrollBehavior.backgroundAlphaState()
+    val backgroundAlphaState = scrollBehavior.backgroundAlphaState()
     val subtitleColor = DzhzTheme.colors.muted
     // 顶栏底色：玻璃页传进来的 color 是 Transparent（表面自己铺模糊 + 叠色），经典风格是不透明底色。
     val scrimColor = if (color == Color.Unspecified || color.alpha == 0f) {
@@ -352,6 +354,7 @@ fun GlassPageTopAppBar(
                 navigationIcon = navigationIcon,
                 actions = actions,
                 bottomContent = bottomContent,
+                sharedTransition = sharedTransition,
             )
         }
         return
@@ -359,7 +362,7 @@ fun GlassPageTopAppBar(
     GlassPageBar(
         pinned = pinned,
         backdrop = backdrop,
-        backgroundAlpha = { backgroundAlpha },
+        backgroundAlpha = { backgroundAlphaState.value },
         colors = GlassTopAppBarDefaults.colors(
             backgroundColor = scrimColor,
             titleColor = resolvedTitleColor,
@@ -373,6 +376,7 @@ fun GlassPageTopAppBar(
         navigationIcon = navigationIcon,
         actions = actions,
         bottomContent = bottomContent,
+        sharedTransition = sharedTransition,
     )
 }
 
@@ -393,6 +397,7 @@ private fun GlassPageBar(
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
     backgroundAlpha: () -> Float = { 1f },
+    sharedTransition: Boolean = true,
 ) {
     // bottomContent（分段控件、分类胶囊）放进玻璃表面里：底色从标题一直铺到它下沿再淡出，
     // 它采的是顶栏那层背景（和顶栏圆钮同一个源），和标题是一整块。放在表面外面的话，
@@ -412,6 +417,7 @@ private fun GlassPageBar(
             backdrop = backdrop,
             bottomContent = bottomContent,
             backgroundAlpha = backgroundAlpha,
+            sharedTransition = sharedTransition,
         )
     } else {
         LargeTopAppBar(
@@ -427,6 +433,7 @@ private fun GlassPageBar(
             backdrop = backdrop,
             bottomContent = bottomContent,
             backgroundAlpha = backgroundAlpha,
+            sharedTransition = sharedTransition,
         )
     }
 }

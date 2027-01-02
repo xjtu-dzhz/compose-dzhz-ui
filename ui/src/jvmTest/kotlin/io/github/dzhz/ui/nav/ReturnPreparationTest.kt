@@ -32,6 +32,7 @@ class ReturnPreparationTest {
         assertTrue(prep.markReady(rev))
         assertFalse(prep.markReady(rev - 1))
         assertTrue(prep.consumeForReturn())
+        assertFalse(prep.consumeForReturn())
         assertEquals(ReturnPreparation.State.Idle, prep.state)
     }
 

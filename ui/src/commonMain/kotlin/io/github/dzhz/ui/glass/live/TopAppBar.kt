@@ -51,8 +51,10 @@ fun TopAppBar(
     bottomContent: (@Composable () -> Unit)? = null,
     /** 背景（模糊 + 叠色）的不透明度，绘制阶段读；正文没压到顶栏下面时给 0。 */
     backgroundAlpha: () -> Float = { 1f },
+    /** 无搜索栏等共享元素槽位的页面可关闭以跳过 LookaheadScope 双遍测量。 */
+    sharedTransition: Boolean = true,
 ) {
-    GlassTopAppBarSurface(modifier.fillMaxWidth(), backdrop, backgroundAlpha = backgroundAlpha) {
+    GlassTopAppBarSurface(modifier.fillMaxWidth(), backdrop, backgroundAlpha = backgroundAlpha, sharedTransition = sharedTransition) {
         CompositionLocalProvider(LocalGlassDarkTheme provides dark) {
             Column {
                 AppBarLayout(title, navigationIcon, actions, colors, windowInsets,
@@ -92,6 +94,8 @@ fun LargeTopAppBar(
     bottomContent: (@Composable () -> Unit)? = null,
     /** 见 [TopAppBar] 同名参数。 */
     backgroundAlpha: () -> Float = { 1f },
+    /** 见 [TopAppBar] 同名参数。 */
+    sharedTransition: Boolean = true,
 ) {
     require(expandedHeight.value.isFinite() && collapsedHeight.value.isFinite() &&
         collapsedHeight > 0.dp && expandedHeight > collapsedHeight) {
@@ -116,6 +120,7 @@ fun LargeTopAppBar(
     GlassTopAppBarSurface(modifier.fillMaxWidth(), backdrop,
         referenceBlurRadius = with(density) { GlassCollapsingAppBarDefaults.referenceBlurRadiusPx.toDp() },
         backgroundAlpha = backgroundAlpha,
+        sharedTransition = sharedTransition,
         topExtension = {
             with(density) {
                 val range = (expandedHeight.roundToPx() - collapsedHeight.roundToPx()).coerceAtLeast(0)

@@ -195,4 +195,34 @@ class GlassPreDrawPlanTest {
         tracker.onLeaveComposition()
         assertEquals(1, settledCount)
     }
+
+    @Test
+    fun minimal8AddsAlphaFadeAndChartCurveAndCompletesInEightSteps() {
+        val patches = computeBoardPreDrawPatches("minimal8", 1280, 2832, Rect(56f, 1100f, 632f, 1650f), 96f)
+        assertEquals(
+            listOf(
+                BoardPreDrawPatchKind.Body,
+                BoardPreDrawPatchKind.RectEdge,
+                BoardPreDrawPatchKind.RRectEdge,
+                BoardPreDrawPatchKind.RRectFlat,
+                BoardPreDrawPatchKind.BlurBehind,
+                BoardPreDrawPatchKind.PageTransform,
+                BoardPreDrawPatchKind.AlphaFadeLayer,
+                BoardPreDrawPatchKind.ChartCurve,
+            ),
+            patches.map { it.kind },
+        )
+        var settledCount = 0
+        val tracker = PreDrawSettleTracker { settledCount++ }
+        val plan = BoardPreDrawPlan(9, 3.0f, "minimal8", overrunLimitNs = 2_000_000L)
+        repeat(8) { expected ->
+            assertEquals(expected, assertNotNull(plan.beginStep(9, 3.0f)))
+            plan.finishStep(finished = true, submitNs = 25_000_000L, bypassOverrun = true)
+        }
+        assertFalse(plan.hasMore())
+        assertEquals("completed", plan.stopReason)
+        tracker.onBatchEnded(stopped = false, hasMore = plan.hasMore(), contextClosed = false, underCover = true)
+        tracker.onLeaveComposition()
+        assertEquals(1, settledCount)
+    }
 }

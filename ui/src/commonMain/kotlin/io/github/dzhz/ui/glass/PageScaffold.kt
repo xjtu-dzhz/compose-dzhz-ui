@@ -82,6 +82,7 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: PageGlass?) {
         // 交了才上滑收。**与有没有返回键无关**：自己画导航按钮的页没有 onBack，也可以钉住。
         pinned = spec.pinned,
         titleSize = spec.titleSize,
+        sharedTransition = spec.actions != null || spec.bottomContent != null || spec.navigationIcon != null,
         navigationIcon = {
             val custom = spec.navigationIcon
             if (custom != null) {
@@ -153,8 +154,7 @@ fun PageScaffold(
     val glass = rememberPageGlass().takeIf { showTopBar }
     // 页面没交折叠行为也备一份：钉住的顶栏不折叠，但起不起雾（玻璃底、往下延伸的那截渐隐）
     // 要看正文有没有压到栏下面。没有这一份，雾就一直满着，盖住不滚动的正文顶部
-    val ownBehavior = rememberGlassTopAppBarScrollBehavior()
-    val behavior = scrollBehavior ?: ownBehavior
+    val behavior = scrollBehavior ?: rememberGlassTopAppBarScrollBehavior()
     val pointer = LocalInputProfile.current.isPointer
     val refresh = remember(pointer) { if (pointer) PageRefresh() else null }
     // 顶栏那几个槽（尤其是 bottomContent）要在正文的 `page ->` 作用域外面求值，

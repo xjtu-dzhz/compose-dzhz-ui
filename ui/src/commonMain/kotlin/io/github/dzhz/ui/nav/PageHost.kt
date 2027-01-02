@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -30,6 +31,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.preferredFrameRate
+import io.github.dzhz.ui.glass.base.LocalPreparationBudget
+import io.github.dzhz.ui.glass.base.PreparationBudget
 import io.github.dzhz.ui.page.LocalEnterAnimations
 import io.github.dzhz.ui.page.LocalPageSettling
 import io.github.dzhz.ui.page.LocalPageTransitionRunning
@@ -78,6 +81,7 @@ fun PageHost(
     val expand = rememberExpandTransitions(screenCornerPx)
     val nested = LocalHasExpandOverlay.current
     val returnPrep = if (!nested) remember { ReturnPreparation() } else null
+    val budget = if (!nested) LocalPreparationBudget.current else null
     if (!nested) {
         DisposableEffect(Unit) {
             onDispose {
@@ -85,7 +89,7 @@ fun PageHost(
                 ExpandOrigins.updateViewportSize(Size.Zero)
             }
         }
-        LaunchedEffect(backStack, returnPrep) {
+        LaunchedEffect(backStack, returnPrep, budget) {
             snapshotFlow {
                 val covered = ExpandOrigins.coveredFromOrigin.value
                 val idle = ExpandOrigins.contentTransition.value == null
@@ -99,6 +103,22 @@ fun PageHost(
                     origin = origin,
                     hasHomeBackdrop = origin != null && !origin.gone,
                 )
+                if (returnPrep != null && returnPrep.state == ReturnPreparation.State.SettledReady && !returnPrep.prepareReady) {
+                    val rev = returnPrep.revision
+                    withFrameNanos { }
+                    val permit = if (budget != null) budget.request(PreparationBudget.Part.Return) else null
+                    try {
+                        if (budget == null || permit != null) {
+                            val currentTop = backStack.lastOrNull() as? PageRoute
+                            val currentOrigin = currentTop?.let { ExpandOrigins.originOf(it::class) }
+                            if (currentOrigin != null && !currentOrigin.gone && ExpandOrigins.contentTransition.value == null) {
+                                returnPrep.markReady(rev)
+                            }
+                        }
+                    } finally {
+                        permit?.release()
+                    }
+                }
             }
         }
     }

@@ -22,7 +22,8 @@ val boardPreDrawMode = when (val raw = providers.gradleProperty("boardPreDraw").
     "single", "true" -> "single"
     "minimal4" -> "minimal4"
     "minimal6" -> "minimal6"
-    else -> error("Invalid -PboardPreDraw=$raw. Expected one of: off, false, true, single, minimal4, minimal6")
+    "minimal8" -> "minimal8"
+    else -> error("Invalid -PboardPreDraw=$raw. Expected one of: off, false, true, single, minimal4, minimal6, minimal8")
 }
 val coldLaunchHoldMs = providers.gradleProperty("coldLaunchHoldMs").orElse("0").get().toIntOrNull()?.also {
     require(it in setOf(0, 250, 400, 600)) {

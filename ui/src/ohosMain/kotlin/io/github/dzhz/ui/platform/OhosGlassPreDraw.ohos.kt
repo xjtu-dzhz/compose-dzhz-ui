@@ -17,8 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -75,6 +80,7 @@ import platform.egl.eglGetCurrentSurface
  * - `single`：64×48 单裁片预绘（正文区域轻缩放）。
  * - `minimal4`：64×48 四项最小指令集（正文、抗锯齿矩形、非对称圆角、纯色垫底）。
  * - `minimal6`：在 `minimal4` 基础上补齐 `BlurBehind` 与 `PageTransform` 两条滤镜管线。
+ * - `minimal8`：在 `minimal6` 基础上补齐详情页 `AlphaFadeLayer`（圆角半透明离屏层）与 `ChartCurve`（曲线渐变填充与描边）。
  *
  * 鸿蒙 CPF 仅在帧绘制回调内持有绑定的 EGL 上下文，因此预绘严格在 `drawWithContent` 同步执行
  * （每帧最多提交 1 个裁片，不调用 `eglMakeCurrent` 或 `glFinish`）。
@@ -92,6 +98,7 @@ fun WithOhosGlassPreDraw(
         "single", "true" -> "single"
         "minimal4" -> "minimal4"
         "minimal6" -> "minimal6"
+        "minimal8" -> "minimal8"
         else -> error("Unknown boardPreDraw mode: $mode")
     }
     if (normalized == "off") {
@@ -345,11 +352,14 @@ private fun submitPatch(
             when (patch.kind) {
                 BoardPreDrawPatchKind.Body,
                 BoardPreDrawPatchKind.BlurBehind,
-                BoardPreDrawPatchKind.PageTransform -> Unit
+                BoardPreDrawPatchKind.PageTransform,
+                BoardPreDrawPatchKind.ChartCurve -> Unit
                 BoardPreDrawPatchKind.RectEdge -> {
                     canvas.clipRect(Rect.makeXYWH(0.25f, 0.25f, widthPx - 0.5f, heightPx - 0.5f), true)
                 }
-                BoardPreDrawPatchKind.RRectEdge, BoardPreDrawPatchKind.RRectFlat -> {
+                BoardPreDrawPatchKind.RRectEdge,
+                BoardPreDrawPatchKind.RRectFlat,
+                BoardPreDrawPatchKind.AlphaFadeLayer -> {
                     val k = patch.cornerPx
                     val u = 26.25f - 0.2928932f * k
                     canvas.clipRRect(
@@ -406,6 +416,53 @@ private fun submitPatch(
                                 canvas.restore()
                             }
                         }
+                    }
+                }
+                BoardPreDrawPatchKind.AlphaFadeLayer -> {
+                    Paint().use { paint ->
+                        paint.alpha = 128
+                        canvas.saveLayer(Rect.makeWH(widthPx, heightPx), paint)
+                        try {
+                            canvas.translate(-source.size.width * patch.offsetXRatio, -source.size.height * patch.offsetYRatio)
+                            CanvasDrawScope().draw(
+                                Density(density), LayoutDirection.Ltr, canvas.asComposeCanvas(),
+                                Size(widthPx, heightPx),
+                            ) {
+                                scale(patch.scale, patch.scale, pivot = Offset.Zero) { drawLayer(source) }
+                            }
+                        } finally {
+                            canvas.restore()
+                        }
+                    }
+                }
+                BoardPreDrawPatchKind.ChartCurve -> {
+                    val accent = Color(0xFF2F6BFF)
+                    CanvasDrawScope().draw(
+                        Density(density), LayoutDirection.Ltr, canvas.asComposeCanvas(),
+                        Size(widthPx, heightPx),
+                    ) {
+                        val line = Path().apply {
+                            moveTo(4f, heightPx * 0.72f)
+                            cubicTo(widthPx * 0.25f, heightPx * 0.72f, widthPx * 0.28f, heightPx * 0.28f, widthPx * 0.5f, heightPx * 0.34f)
+                            cubicTo(widthPx * 0.72f, heightPx * 0.40f, widthPx * 0.78f, heightPx * 0.62f, widthPx - 4f, heightPx * 0.22f)
+                        }
+                        val area = Path().apply {
+                            addPath(line)
+                            lineTo(widthPx - 4f, heightPx)
+                            lineTo(4f, heightPx)
+                            close()
+                        }
+                        drawPath(
+                            area,
+                            Brush.verticalGradient(
+                                listOf(accent.copy(alpha = 0.26f), accent.copy(alpha = 0f)),
+                                startY = 4f,
+                                endY = heightPx,
+                            ),
+                        )
+                        drawPath(line, accent, style = Stroke(width = 3f * density, cap = StrokeCap.Round))
+                        drawCircle(accent, radius = 4.5f * density, center = Offset(widthPx - 4f, heightPx * 0.22f))
+                        drawCircle(Color.White, radius = 1.8f * density, center = Offset(widthPx - 4f, heightPx * 0.22f))
                     }
                 }
                 else -> {

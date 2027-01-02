@@ -23,6 +23,10 @@ internal enum class BoardPreDrawPatchKind {
     BlurBehind,
     /** 整页矩阵采样路径：覆盖 cardPageTransform 对应的 LINEAR 矩阵滤波管线。 */
     PageTransform,
+    /** 圆角半透明离屏合成层：覆盖展开首帧卡片替身与详情页淡入淡出着色器。 */
+    AlphaFadeLayer,
+    /** 曲线渐变填充与圆头描边：覆盖 TouchChart 首次渲染着色器。 */
+    ChartCurve,
 }
 
 internal data class BoardPreDrawPatch(
@@ -49,7 +53,7 @@ internal fun computeBoardPreDrawPatches(
     if (mode == "off" || sourceWidth <= 0 || sourceHeight <= 0) return emptyList()
     val body = BoardPreDrawPatch(BoardPreDrawPatchKind.Body, 0.22f, 0.49f, 0f)
     if (mode == "single") return listOf(body)
-    require(mode == "minimal4" || mode == "minimal6") { "Unknown boardPreDraw mode: $mode" }
+    require(mode == "minimal4" || mode == "minimal6" || mode == "minimal8") { "Unknown boardPreDraw mode: $mode" }
 
     val maxX = ((sourceWidth - BOARD_PRE_DRAW_WIDTH).coerceAtLeast(0)).toFloat() / sourceWidth
     val maxY = ((sourceHeight - BOARD_PRE_DRAW_HEIGHT).coerceAtLeast(0)).toFloat() / sourceHeight
@@ -76,9 +80,14 @@ internal fun computeBoardPreDrawPatches(
         BoardPreDrawPatch(BoardPreDrawPatchKind.RRectFlat, edgeX, edgeY, k),
     )
     if (mode == "minimal4") return base4
-    return base4 + listOf(
+    val base6 = base4 + listOf(
         BoardPreDrawPatch(BoardPreDrawPatchKind.BlurBehind, 0.22f, 0.49f, 0f),
         BoardPreDrawPatch(BoardPreDrawPatchKind.PageTransform, 0.22f, 0.49f, 0f),
+    )
+    if (mode == "minimal6") return base6
+    return base6 + listOf(
+        BoardPreDrawPatch(BoardPreDrawPatchKind.AlphaFadeLayer, 0.22f, 0.49f, k),
+        BoardPreDrawPatch(BoardPreDrawPatchKind.ChartCurve, 0f, 0f, 0f),
     )
 }
 
@@ -100,6 +109,7 @@ internal class BoardPreDrawPlan(
         "single" -> 1
         "minimal4" -> 4
         "minimal6" -> 6
+        "minimal8" -> 8
         else -> 0
     }
     var stopReason: String? = if (mode == "off") "off" else null
