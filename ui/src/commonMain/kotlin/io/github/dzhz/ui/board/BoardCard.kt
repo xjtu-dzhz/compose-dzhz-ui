@@ -54,8 +54,8 @@ import kotlin.math.roundToInt
  * 组件的材质与内容：尺寸决定排版，材质由 [BoardLook] 决定。
  *
  * 排版这一套是从「小组件」那种排法来的逐档设计：
- * 1×1 是「图标 + 名称」，横条是「图标 + 小号名称 + 主要数据 + 一行说明」，竖条是
- * 「小号名称 + 大字数据 + 说明」，大方块再压一枚水印图标、字号也大一档。各档共用同一条
+ * 1×1 是「名称 + 图标」，横条是「小号名称 + 主要数据 + 一行说明」，竖条是
+ * 「小号名称 + 大字数据 + 说明」，大方块字号再大一档；图标都在角上（见 [CardMark]）。各档共用同一条
  * 「大字 / 一句话」判定（见 [FIGURE_MAX_CHARS] 与 [CardFace.sentence]），所以同一个功能在任何
  * 尺寸下强调的都是同一件事。
  *
@@ -87,7 +87,7 @@ internal fun BoardCard(
     /** 实时尺寸用于切换卡面形态；只在跨越形态阈值时重组。 */
     liveSpan: (() -> Offset)? = null,
     /**
-     * 转场里用：文字内容固定按这个尺寸（px）排在左上，不随外框变。外框逐帧变大时只有材质和右下角水印
+     * 转场里用：文字内容固定按这个尺寸（px）排在左上，不随外框变。外框逐帧变大时只有材质和角上的图标
      * 跟着延出去，内容不重排、不重组——内容区里有按可用宽高取舍的排版，尺寸一变就整张重建。
      */
     contentSize: IntSize? = null,
@@ -95,20 +95,21 @@ internal fun BoardCard(
     val colors = DzhzTheme.colors
     val dark = LocalIsDarkTheme.current
     val tintColor = face.colors.tint(dark)
-    val ground = if (!dark && !look.liquid && face.scene == null && LocalSkinTone.current == null) {
-        remember(colors.page, tintColor) { lightCardGround(colors.page, tintColor) }
+    val ground = if (!look.liquid && face.scene == null && LocalSkinTone.current == null) {
+        remember(colors.page, tintColor, dark) { cardGround(cardFill(dark).compositeOver(colors.page), tintColor, dark) }
     } else null
+    val toward = if (dark) Color.White else Color.Black
     val ink = remember(colors.ink, ground) {
-        if (ground == null) colors.ink else readableCardText(colors.ink, ground, fillAlpha = DetailFillAlpha)
+        if (ground == null) colors.ink else readableCardText(colors.ink, ground, fillAlpha = DetailFillAlpha, toward = toward)
     }
     val muted = remember(colors.muted, ink, ground) {
         if (ground == null) colors.muted
-        else readableCardText(colors.muted, ink.copy(alpha = DetailFillAlpha).compositeOver(ground))
+        else readableCardText(colors.muted, ink.copy(alpha = DetailFillAlpha).compositeOver(ground), toward = toward)
     }
     // 画面有自己的底色，分类色压上去看不清：小标题改用次要字色
     val label = if (face.scene != null) LocalSkinTone.current?.summaryOnScene ?: muted else face.colors.label(dark)
     val iconColor = remember(label, ground) {
-        if (ground == null) label else readableCardText(label, ground, fillAlpha = EntryBadgeAlpha)
+        if (ground == null) label else readableCardText(label, ground, fillAlpha = EntryBadgeAlpha, toward = toward)
     }
     val liquid = look.liquid
     val glassFrame = rememberTileGlassFrame(look, cornerRadius)
@@ -128,18 +129,25 @@ internal fun BoardCard(
         CardTone.NORMAL, CardTone.MUTED -> ink
     }
     val statColor = remember(statInk, ink, ground) {
-        if (ground == null || statInk == ink) statInk else readableCardText(statInk, ground)
+        if (ground == null || statInk == ink) statInk else readableCardText(statInk, ground, toward = toward)
     }
-    val input = TileFaceInput(stat, lines, onLine, figure, statColor, ink, muted, iconColor, statVeil = face.statVeil.takeIf { stat != null })
+    val input = TileFaceInput(
+        stat, lines, onLine, figure, statColor, ink, muted, iconColor, statVeil = face.statVeil.takeIf { stat != null },
+        makesRoomForMark = face.scene == null && LocalAppSkin.current?.tiles == null,
+    )
+    // 形态按**实时**格数选：拖动把手缩放时逐帧判断，不等松手才重排。
+    val shape by remember(w, h, liveSpan) {
+        derivedStateOf { tileShapeOf(liveSpan?.invoke() ?: Offset(w, h)) }
+    }
 
     Box(modifier.then(glassFrame.material)) {
         // 玻璃单独一层：位置一变它要重画，卡面的文字图标不跟着重录
         val backing = glassFrame.backing
         if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
-        // 同色渐变 + 右下角水印。裁切形状跟底下材质一致：玻璃按普通圆角画，套 squircle 角上会漏出一条
+        // 同色渐变 + 角上的图标。裁切形状跟底下材质一致：玻璃按普通圆角画，套 squircle 角上会漏出一条
         val scene = face.scene
         val tone = LocalSkinTone.current
-        // 主题给这张卡画了画面：底色、地面、主体铺满整张，替掉渐变和水印图标
+        // 主题给这张卡画了画面：底色、地面、主体铺满整张，替掉渐变和角上的图标
         val crowded = lines.isNotEmpty()
         if (scene != null && tone != null) Spacer(
             Modifier
@@ -153,7 +161,7 @@ internal fun BoardCard(
                         solid = !liquid,
                     )
                 },
-        ) else CardTintOverlay(
+        ) else CardTintLayer(
             icon = face.icon,
             color = tintColor,
             dark = dark,
@@ -161,11 +169,9 @@ internal fun BoardCard(
             cornerRadius = cornerRadius,
             useSquircle = !liquid,
             modifier = Modifier.matchParentSize(),
+            art = face.art,
+            mark = markOf(shape, lines),
         )
-        // 形态按**实时**格数选：拖动把手缩放时逐帧判断，不等松手才重排。
-        val shape by remember(w, h, liveSpan) {
-            derivedStateOf { tileShapeOf(liveSpan?.invoke() ?: Offset(w, h)) }
-        }
         // 字让开画面：横卡往左收，竖的、方的往上收。逐帧按实际大小算，拖着改尺寸时一起动
         val yieldToScene = if (scene == null || tone == null) Modifier else Modifier.layout { measurable, constraints ->
             val room = sceneLayout(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), density, crowded, scene.bleed, fontScale, scene.propSize)
@@ -203,13 +209,13 @@ private fun rememberTileGlassFrame(
 ): TileGlassFrame {
     val ink = DzhzTheme.colors.ink
     val dark = LocalIsDarkTheme.current
-    val fill = (if (dark) Color.White.copy(alpha = 0.08f) else LightCardFill)
+    val fill = cardFill(dark)
         // 实色卡片压在头图上时铺成不透明的：颜色和下面的卡一样，头图不从里面透出来
         .let { if (LocalHeadOverlap.current != null) it.compositeOver(DzhzTheme.colors.page) else it }
     val hairline = cardHairline(ink, dark)
     val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
     // 液态玻璃的白要比毛玻璃更薄：折射与高光是主角，填浓了就只剩一张白卡。
-    // 只给采样档用；不采样那一档不铺白（铺白像蒙了一层白），颜色由 CardTintOverlay 叠。
+    // 只给采样档用；不采样那一档不铺白（铺白像蒙了一层白），颜色由 CardTintLayer 叠。
     val liquidFill = wallpaperGlassFill(dark)
     val softLight = rememberWallpaperGlassLight(dark)
     // 玻璃都不开离屏层，画在卡面背后单独的一层（[backing]）：卡片一动只重画那一层，不连带卡面文字重录。
@@ -244,6 +250,15 @@ private fun rememberTileGlassFrame(
         else -> null
     }
     return TileGlassFrame(material, backing)
+}
+
+/** 明细右端还写着说明、铺到右下角时图标挪到右上角；右上角也排着字的形态只留淡淡的一枚。 */
+private fun markOf(shape: CardShape, lines: List<CardLine>): CardMark = when {
+    lines.isEmpty() || shape == CardShape.Large && lines.onlyText() -> CardMark.Corner
+    shape == CardShape.Large || shape == CardShape.Tower || shape == CardShape.Board -> CardMark.Top
+    shape == CardShape.WideXL || shape == CardShape.Panorama -> CardMark.Quiet
+    shape == CardShape.Tall && lines.fitTall() -> CardMark.Quiet
+    else -> CardMark.Corner
 }
 
 /**

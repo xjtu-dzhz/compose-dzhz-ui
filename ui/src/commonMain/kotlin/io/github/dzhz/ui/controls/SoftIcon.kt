@@ -158,7 +158,7 @@ internal class IconMotion(
     companion object { val Still = IconMotion() }
 }
 
-private const val LineWidth = 1.9f
+internal const val LineWidth = 1.9f
 
 /** 只有线的图标选中时粗多少。 */
 private const val Bolder = 0.7f

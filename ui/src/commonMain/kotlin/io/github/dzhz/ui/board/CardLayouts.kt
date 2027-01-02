@@ -112,9 +112,11 @@ internal class TileFaceInput(
     val iconColor: Color,
     /** [stat] 要不要遮，和它成对：淡出的旧层用的也是这里的新 [stat]，不能去看那一层自己的 [CardFace.statVeil]。 */
     val statVeil: CardVeil? = null,
+    /** 字要不要给角上的双层图标让开。主题自己画的图标和画面不用。 */
+    val makesRoomForMark: Boolean = false,
 )
 
-// 宽卡数字先按常规字号试排，主题卡不够宽时才用小号。只复用样式，宽度仍按当前字体和屏幕测量。
+// 宽卡数字先按常规字号试排，不够宽时才用小号。只复用样式，宽度仍按当前字体和屏幕测量。
 private object WideFigures {
     val regular = Editorial.figure.copy(fontSize = 19.sp, lineHeight = 23.sp)
     val smaller by lazy { listOf(17, 15, 14).map { regular.copy(fontSize = it.sp) } }
@@ -135,7 +137,14 @@ internal fun TileFaceInput.FaceOfShape(shape: CardShape, face: CardFace, w: Floa
     }
 }
 
-/** 1×1：左上角名称，图标由右下角水印承担；系统字号 1.5x 时最多两行不裁切。 */
+/** 横向的卡片右边给角上的图标留出它那么宽，宽度按整张卡的大小算，和画图标的一致。 */
+private fun Modifier.roomForMark(makesRoom: Boolean): Modifier = if (!makesRoom) this else layout { measurable, constraints ->
+    val mark = cardMarkSize(constraints.maxWidth.toDp(), constraints.maxHeight.toDp()).roundToPx()
+    val placeable = measurable.measure(Constraints.fixed((constraints.maxWidth - mark).coerceAtLeast(0), constraints.maxHeight))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+}
+
+/** 1×1：左上角名称，图标在右下角；系统字号 1.5x 时最多两行不裁切。 */
 @Composable
 private fun TileFaceInput.IconFace(face: CardFace) {
     Box(
@@ -159,15 +168,14 @@ private fun TileFaceInput.IconFace(face: CardFace) {
 @Composable
 private fun TileFaceInput.WideFace(face: CardFace) {
     BoxWithConstraints(
-        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxSize().roomForMark(makesRoomForMark).padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         val fontScale = LocalDensity.current.fontScale
         val labelHeight = CardType.line(13f, fontScale)
         val detailHeight = with(LocalDensity.current) { CompactTypography.lineHeight.toDp() }
         val hasStat = !face.stat.isNullOrBlank()
         val statText = face.stat?.takeIf { hasStat } ?: lines.firstOrNull()?.text ?: face.heroText
-        // 去掉左侧小图标后可用宽度更宽，长一点的数据也不容易过早退回正文；
-        // 主题的画面占掉一截宽度时先缩一两号，还放不下才退回正文
+        // 右边让给图标或主题的画面，宽度不够时先缩一两号，还放不下才退回正文
         // 标题、长句和明细肯定按正文排，不必先按大字把同一句再排一遍。
         val fit = if (figure) {
             val measurer = rememberTextMeasurer()
@@ -176,7 +184,7 @@ private fun TileFaceInput.WideFace(face: CardFace) {
             fun fits(style: TextStyle) = measurer.measure(text, style, maxLines = 1).size.width <= widthLimit
             when {
                 fits(WideFigures.regular) -> WideFigures.regular
-                face.scene != null -> WideFigures.smaller.firstOrNull { fits(it) }
+                face.scene != null || makesRoomForMark -> WideFigures.smaller.firstOrNull { fits(it) }
                 else -> null
             }
         } else null
@@ -224,10 +232,10 @@ private fun TileFaceInput.WideFace(face: CardFace) {
     }
 }
 
-/** 竖条（1×2 起）：去掉重复小图标，名称用主题色置顶、数据放大，剩下的高度列明细。 */
+/** 竖条（1×2 起）：名称用主题色置顶、数据放大，剩下的高度列明细。 */
 @Composable
 private fun TileFaceInput.TallFace(face: CardFace) {
-    if (!figure && (lines.isEmpty() || lines.any { it.text.length > TALL_LINE_MAX_CHARS })) {
+    if (!figure && (lines.isEmpty() || !lines.fitTall())) {
         CardEntry(face, iconColor, ink, muted, count = lines.size)
     } else {
         Column(Modifier.fillMaxSize().padding(10.dp)) {
@@ -260,7 +268,7 @@ private fun TileFaceInput.TallFace(face: CardFace) {
                     CardDetail(face, face.statDetail, 10.5.sp, 14.sp, muted, maxLines = if (figure && lines.isEmpty()) 2 else 1)
                 }
             }
-            if (lines.isNotEmpty() && lines.none { it.text.length > TALL_LINE_MAX_CHARS }) {
+            if (lines.isNotEmpty() && lines.fitTall()) {
                 Spacer(Modifier.height(6.dp))
                 TileLines(lines, ink, muted, onLine, compact = true, modifier = Modifier.weight(1f))
             }
@@ -275,8 +283,8 @@ private fun TileFaceInput.LargeFace(face: CardFace) {
         CardCentered(face, iconColor, ink, muted)
     } else {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(14.dp)) {
-                TileHeader(face, iconColor, ink)
+            Column(Modifier.fillMaxSize().padding(LARGE_PADDING)) {
+                TileHeader(face, markOnTop = lines.isNotEmpty() && !lines.onlyText())
                 if (stat != null) {
                     Spacer(Modifier.height(7.dp))
                     Veiled(statVeil, statColor) {
@@ -300,14 +308,17 @@ private fun TileFaceInput.LargeFace(face: CardFace) {
                 }
                 if (lines.isNotEmpty()) {
                     Spacer(Modifier.height(if (stat != null) 8.dp else 6.dp))
-                    TileLines(lines, ink, muted, onLine, compact = false, brief = true, modifier = Modifier.weight(1f))
+                    TileLines(
+                        lines, ink, muted, onLine, compact = false, brief = true, modifier = Modifier.weight(1f),
+                        aroundMark = makesRoomForMark && lines.onlyText(),
+                    )
                 }
             }
         }
     }
 }
 
-/** 长横条（3×1 起）：去掉重复小图标，把宽度更充分留给标题、大字数据与明细 */
+/** 长横条（3×1 起）：标题、大字数据在左，明细在右 */
 @Composable
 private fun TileFaceInput.WideXLFace(face: CardFace) {
     if (!figure && lines.isNotEmpty()) Row(
@@ -329,7 +340,7 @@ private fun TileFaceInput.WideXLFace(face: CardFace) {
         Spacer(Modifier.width(10.dp))
         TileLines(lines, ink, muted, onLine, compact = false, modifier = Modifier.weight(1f).fillMaxHeight())
     } else BoxWithConstraints(
-        Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 8.dp),
+        Modifier.fillMaxSize().roomForMark(makesRoomForMark && lines.isEmpty()).padding(horizontal = 13.dp, vertical = 8.dp),
     ) {
         val fontScale = LocalDensity.current.fontScale
         val labelHeight = CardType.line(13f, fontScale)
@@ -373,9 +384,9 @@ private fun TileFaceInput.PanoramaFace(face: CardFace) {
     if (stat == null && lines.isEmpty()) {
         CardCentered(face, iconColor, ink, muted)
     } else {
-        Row(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(Modifier.fillMaxSize().roomForMark(makesRoomForMark && lines.isEmpty()).padding(16.dp)) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                TileHeader(face, iconColor, ink)
+                TileHeader(face, markOnTop = false)
                 Spacer(Modifier.weight(1f))
                 TileHero(face, stat, figure, statColor, muted, figureSize = 30, bodySize = 14f, bodyLines = 3, detailLines = 2, statVeil)
             }
@@ -394,7 +405,7 @@ private fun TileFaceInput.TowerFace(face: CardFace) {
         CardCentered(face, iconColor, ink, muted)
     } else {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            TileHeader(face, iconColor, ink)
+            TileHeader(face, markOnTop = lines.isNotEmpty())
             Spacer(Modifier.height(12.dp))
             TileHero(face, stat, figure, statColor, muted, figureSize = 32, bodySize = 14f, bodyLines = 3, detailLines = 2, statVeil)
             if (lines.isNotEmpty()) {
@@ -414,7 +425,7 @@ private fun TileFaceInput.BoardFace(face: CardFace, w: Float) {
         // 按落定的格数分栏（拖动缩放时不逐帧重组）
         val wideBoard = w >= 3.5f
         Column(Modifier.fillMaxSize().padding(18.dp)) {
-            TileHeader(face, iconColor, ink)
+            TileHeader(face, markOnTop = lines.isNotEmpty())
             Spacer(Modifier.height(14.dp))
             TileHero(face, stat, figure, statColor, muted, figureSize = 40, bodySize = 15f, bodyLines = 3, detailLines = 2, statVeil)
             if (lines.isNotEmpty()) {
@@ -446,6 +457,8 @@ private fun TileLines(
     /** 窄卡（2×2）：有 [CardLine.badge] 的只显示它，把宽度让给标题。 */
     brief: Boolean = false,
     modifier: Modifier = Modifier,
+    /** 右下角有图标：和它齐平的那几行收窄。 */
+    aroundMark: Boolean = false,
 ) {
     // 行高按字号算：13sp 的行在 1.25x 下要 16.25dp，写死 16dp 会被切掉。
     // 行高随字号一起长，FitRows 也就自然少放几行，不会摆出半截。
@@ -454,7 +467,7 @@ private fun TileLines(
         paddingDp = if (compact) 3f else 5f,
         fontScale = LocalDensity.current.fontScale,
     )
-    FitRows(rowHeight, modifier) {
+    FitRows(rowHeight, modifier, aroundMark) {
         for (i in 0 until minOf(lines.size, MAX_TILE_LINE_ROWS)) {
             TileLineRow(lines[i], rowHeight, ink, muted, onLine, compact, brief)
         }
@@ -541,25 +554,40 @@ private const val MAX_TILE_LINE_ROWS = 24
 /**
  * 一列等高的行：按可用高度能放几行就摆几行，放不下的整行不摆（不画半截）。
  * 行都组合，只在测量时按高度取舍——不用 BoxWithConstraints，免得每张卡一个子组合。
+ * [aroundMark]：这一列在大方块（[LARGE_PADDING] 的留白）里，伸到角上图标旁边的行给它让出宽度。
  */
 @Composable
-private fun FitRows(rowHeight: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun FitRows(rowHeight: Dp, modifier: Modifier = Modifier, aroundMark: Boolean = false, content: @Composable () -> Unit) {
     Layout(content, modifier.fillMaxWidth()) { measurables, constraints ->
         val h = rowHeight.roundToPx()
         val fit = if (constraints.hasBoundedHeight && h > 0) constraints.maxHeight / h else measurables.size
         val count = minOf(fit, measurables.size)
-        val row = Constraints.fixed(constraints.maxWidth, h)
-        val placeables = Array(count) { i -> measurables[i].measure(row) }
+        val mark = if (aroundMark) {
+            val card = constraints.maxWidth.toDp() + LARGE_PADDING * 2
+            (cardMarkSize(card, card) - LARGE_PADDING).roundToPx()
+        } else 0
+        val placeables = Array(count) { i ->
+            val beside = (i + 1) * h > constraints.maxHeight - mark
+            measurables[i].measure(Constraints.fixed((constraints.maxWidth - if (beside) mark else 0).coerceAtLeast(0), h))
+        }
         layout(constraints.maxWidth, (count * h).coerceIn(constraints.minHeight, constraints.maxHeight)) {
             placeables.forEachIndexed { i, p -> p.place(0, i * h) }
         }
     }
 }
 
-/** 大卡的抬头：主题色短竖条 + 名称（图标已在右下角放大铺底，不再重复画小图标）。 */
+/** 大卡的抬头：名称；图标在右上角时（见 [CardMark.Top]）给它让开。 */
 @Composable
-private fun TileHeader(face: CardFace, iconColor: Color, ink: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun TileFaceInput.TileHeader(face: CardFace, markOnTop: Boolean) {
+    Row(
+        if (!markOnTop || !makesRoomForMark) Modifier else Modifier.layout { measurable, constraints ->
+            // 按卡片的宽算，不会比图标实际占的少
+            val card = constraints.maxWidth.toDp() + LARGE_PADDING * 2
+            val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth - (topMarkSize(card, card) - 8.dp).roundToPx()))
+            layout(constraints.maxWidth, placeable.height) { placeable.place(0, 0) }
+        },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             face.title,
             fontSize = 13.5.sp,
@@ -594,17 +622,13 @@ private fun TileHero(
     Column(modifier) {
         if (stat != null) {
             Veiled(statVeil, statColor) {
-                Text(
+                if (figure) FittingFigure(stat, figureSize, statColor) else Text(
                     stat,
-                    style = if (figure) {
-                        Editorial.figure.copy(fontSize = figureSize.sp, lineHeight = (figureSize * 1.2f).sp)
-                    } else {
-                        DzhzTheme.type.small.copy(fontSize = bodySize.sp, lineHeight = (bodySize * 1.35f).sp)
-                    },
-                    fontWeight = if (figure) null else FontWeight.Medium,
+                    style = DzhzTheme.type.small.copy(fontSize = bodySize.sp, lineHeight = (bodySize * 1.35f).sp),
+                    fontWeight = FontWeight.Medium,
                     color = statColor,
                     modifier = Modifier.cardTextBacking(statColor),
-                    maxLines = if (figure || face.isTitled) 1 else bodyLines,
+                    maxLines = if (face.isTitled) 1 else bodyLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -615,6 +639,21 @@ private fun TileHero(
         }
     }
 }
+
+/** 大号数字：一行放不下时逐档缩小，数字被截断就看错了。行高不变，下面的说明不挪。 */
+@Composable
+private fun FittingFigure(text: String, size: Int, color: Color) = BoxWithConstraints {
+    val measurer = rememberTextMeasurer()
+    val style = Editorial.figure.copy(lineHeight = (size * 1.2f).sp)
+    val limit = constraints.maxWidth
+    val fitted = remember(text, size, style, limit, measurer) {
+        val steps = FigureSteps.map { style.copy(fontSize = (size * it).sp) }
+        steps.firstOrNull { measurer.measure(text, it, maxLines = 1, softWrap = false).size.width <= limit } ?: steps.last()
+    }
+    Text(text, style = fitted, color = color, modifier = Modifier.cardTextBacking(color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+private val FigureSteps = listOf(1f, 0.9f, 0.8f, 0.7f, 0.6f)
 
 /** 大字是一条标题：只占一行，说明一定要露出来。 */
 private val CardFace.isTitled: Boolean get() = !statDetailEnd.isNullOrBlank()
@@ -710,8 +749,7 @@ private fun TileLinesRich(
 internal enum class CardShape { Icon, Wide, WideXL, Tall, Large, Panorama, Tower, Board }
 
 /**
- * 没有状态的功能：左上主题色短竖条 + 名称 + 说明，
- * 视觉主体交给右下角的放大裁切图标与辐射晕染，不再重复绘制小图标。
+ * 没有状态的功能：左上名称 + 说明，图标在右下角。
  */
 @Composable
 private fun CardCentered(
@@ -749,7 +787,7 @@ private fun CardCentered(
 }
 
 /**
- * 一格宽的竖条当入口用：左上名称 + 徽章/说明，右下角由放大裁切图标与辐射晕染承接视觉。
+ * 一格宽的竖条当入口用：左上名称 + 徽章/说明，图标在右下角。
  */
 @Composable
 private fun CardEntry(face: CardFace, iconColor: Color, ink: Color, muted: Color, count: Int) {
@@ -796,6 +834,15 @@ private fun CardEntry(face: CardFace, iconColor: Color, ink: Color, muted: Color
 
 /** 一格宽的竖条里一行明细最多放这么多字，再长就只剩省略号，竖条改当入口（见 [CardEntry]）。 */
 private const val TALL_LINE_MAX_CHARS = 6
+
+/** 大方块四周的留白。 */
+private val LARGE_PADDING = 14.dp
+
+/** 明细只有正文，右端没有说明和短标记。 */
+internal fun List<CardLine>.onlyText() = all { it.detail.isNullOrBlank() && it.badge.isNullOrBlank() }
+
+/** 明细短到一格宽的竖条里排得下。 */
+internal fun List<CardLine>.fitTall() = none { it.text.length > TALL_LINE_MAX_CHARS }
 
 /** 状态不超过这么多字才当大号数字排（¥128.50、12 周、3 门），再长就是一句话。 */
 internal const val FIGURE_MAX_CHARS = 8

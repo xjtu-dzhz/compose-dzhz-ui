@@ -26,12 +26,12 @@ val default = BoardLayout(
 val faces = mapOf(
     "weather" to CardFace(
         "weather", SoftIcons.Sun.duo, "Weather",
-        colors = CardColors.of(Color(0xFFE8912D)), onClick = { openWeather() },
+        colors = CardColors.of(Color(0xFFE8912D)), onClick = { openWeather() }, art = SoftIcons.Sun,
         stat = "23°", statDetail = "Sunny", lines = listOf(CardLine("Tomorrow", detail = "19° / 26°")),
     ),
     "bill" to CardFace(
         "bill", SoftIcons.Wallet.duo, "Spending",
-        colors = CardColors.of(Color(0xFF1F9D6B)), onClick = { openBill() }, stat = "$182",
+        colors = CardColors.of(Color(0xFF1F9D6B)), onClick = { openBill() }, stat = "$182", art = SoftIcons.Wallet,
     ),
 )
 
@@ -82,7 +82,7 @@ If some cards exist only on certain platforms or accounts, pass the available ke
 
 ## Adding and removing
 
-In edit mode each group header has a plus button. Tapping it sets `board.editing.addTo` to that group. You supply the menu:
+In edit mode each group header has a plus button and a delete button. Deleting a group asks for confirmation first. Tapping plus sets `board.editing.addTo` to that group. You supply the menu:
 
 ```kotlin
 BoardScaffold(
@@ -148,4 +148,5 @@ If the page background is a picture, use `rememberBoardLook` instead of `BoardLo
 | `lines` / `onLink` | Details listed on larger cards. Lines with a `link` can be tapped | empty / `null` |
 | `statVeil` / `detailVeil` | Set these when the status or note holds a balance or similar content. It is covered according to the [privacy veil](./privacy-veil) switch. Use `CardLine.veil` for lines. Tapping covered text reveals the whole card and does not open it | `null` |
 | `tone` | `NORMAL`, `ACCENT`, `ALERT` or `MUTED` | `NORMAL` |
+| `art` | The `SoftIcon` behind `icon`, such as `SoftIcons.Sun`. With it, the front layer of the stacked corner icon is solid. Without it, both layers use `icon` | `null` |
 | `sentence` | The status is a sentence and should never be set as a figure | `false` |
