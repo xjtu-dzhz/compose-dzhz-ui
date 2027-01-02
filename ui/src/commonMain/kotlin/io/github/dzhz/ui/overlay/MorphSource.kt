@@ -114,7 +114,7 @@ class MorphAppearance internal constructor(
 
     /**
      * 元素所在那块底的颜色（例如列表行所在卡片的颜色），接手方的面板从它过渡到自己的底色。
-     * 元素自己没有底、背后是玻璃或图片时给 [Color.Transparent]，面板的底随尺寸淡入淡出；
+     * 元素自己没有底、背后是玻璃、图片或半透明的底时给 [Color.Transparent]，面板的底随尺寸淡入淡出；
      * [Color.Unspecified] 时面板直接用自己的底色。见 [panelColor]。
      */
     var containerColor by mutableStateOf(Color.Unspecified)
