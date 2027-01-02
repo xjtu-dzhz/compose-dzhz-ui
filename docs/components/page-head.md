@@ -96,4 +96,5 @@ BoardScaffold(
 | `note` | 第二行说明；给了它，这一行会高一些 | `null` |
 | `urgent` | 左边画一道暖色 | `false` |
 | `more` / `onMore` | 右端「还有几件」，点它做什么 | `0` / 空 |
+| `moreText` | 换掉右端「还有几件」的说法，如「2 件逾期」；`more` 大于 0 时才显示 | `null` |
 | `onClick` | 点这一行 | `null` |
