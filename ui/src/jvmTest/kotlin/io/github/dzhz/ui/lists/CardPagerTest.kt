@@ -41,6 +41,13 @@ class CardPagerTest {
         assertEquals(3, state.currentPage)
     }
 
+    /** 在圆点上一下划到位就松手，也要翻过去。 */
+    @Test
+    fun quickSwipeOnTheDotsCounts() = scene {
+        flick(Offset(175f, 222f), Offset(175f + 17f * 2, 222f), PointerType.Touch)
+        assertEquals(2, state.currentPage)
+    }
+
     private fun InputScene.tap(at: Offset) {
         touchDown(at); touchUp(at); advance(800)
     }
