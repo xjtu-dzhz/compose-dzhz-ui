@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.github.dzhz.ui.controls.SoftIcons
@@ -42,15 +43,17 @@ class BoardGlassTest {
     private fun scene(
         refraction: Boolean,
         dark: Boolean = false,
+        title: String = "A",
         stat: String? = null,
         accent: Color? = null,
+        tone: CardTone = if (accent == null) CardTone.NORMAL else CardTone.ACCENT,
         background: DrawScope.() -> Unit,
         check: (frame: () -> Bitmap) -> Unit,
     ) {
         val clock = StandardTestDispatcher()
         val face = CardFace(
-            "a", SoftIcons.Add.outline, "A", colors = CardColors.of(accent ?: Color(0xFF1976D2)),
-            tone = if (accent == null) CardTone.NORMAL else CardTone.ACCENT, stat = stat, onClick = {},
+            "a", SoftIcons.Add.outline, title, colors = CardColors.of(accent ?: Color(0xFF1976D2)),
+            tone = tone, stat = stat, onClick = {},
         )
         val scene = ImageComposeScene(400, 300, Density(1f), coroutineContext = clock) {
             DzhzTheme(dark = dark) {
@@ -149,6 +152,34 @@ class BoardGlassTest {
                     assertTrue(contrast(ink, outside) < 4.5f, "文字之外的壁纸也被盖住了 $outside")
                 }
             }
+        }
+    }
+
+    /** 告警红、强调色在浅色主题里不能垫出一块黑，深色主题里不能垫出一块白。 */
+    @Test fun coloredFiguresKeepTheBackingOfTheirTheme() {
+        for (dark in listOf(false, true)) for (tone in listOf(CardTone.ALERT, CardTone.ACCENT)) for (refraction in listOf(false, true)) {
+            scene(refraction, dark, stat = "H   H", accent = Color(0xFF16A34A), tone = tone, background = {
+                drawRect(if (dark) Color(0xFF303840) else Color(0xFFDFEFFF))
+            }) { frame ->
+                repeat(40) { frame().close() }
+                frame().use {
+                    val behind = Color(it.getColor(165, 113)).luminance()
+                    val outside = Color(it.getColor(240, 113)).luminance()
+                    assertTrue(abs(behind - outside) < 0.08f, "dark=$dark $tone 折射=$refraction 字后 $behind 旁边 $outside")
+                }
+            }
+        }
+    }
+
+    /** 数字的垫底不出自己那一行：壁纸再亮，上一行名称的下半截也不能被盖灰。 */
+    @Test fun backingLeavesTheLineAboveAlone() = scene(false, dark = true, title = "HHHH", stat = "88", background = { drawRect(Color.White) }) { frame ->
+        repeat(40) { frame().close() }
+        frame().use { image ->
+            // H 的竖笔上下一样亮；逐行取最亮的像素，只看有笔画的行
+            val rows = (74..91).map { y -> (132..170).maxOf { x -> Color(image.getColor(x, y)).luminance() } }
+            val strokes = rows.filter { it > 0.4f }
+            assertTrue(strokes.size >= 8, "没找到名称的笔画 $rows")
+            assertTrue(strokes.first() - strokes.last() < 0.12f, "名称的下半截被盖灰了 $rows")
         }
     }
 

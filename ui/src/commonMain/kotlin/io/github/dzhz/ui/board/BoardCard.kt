@@ -128,8 +128,10 @@ internal fun BoardCard(
         CardTone.ACCENT -> face.colors.tint(dark)
         CardTone.NORMAL, CardTone.MUTED -> ink
     }
-    val statColor = remember(statInk, ink, ground) {
-        if (ground == null || statInk == ink) statInk else readableCardText(statInk, ground, toward = toward)
+    // 玻璃后面是壁纸，没有固定的底色：按主题这一侧的中间亮度调。否则浅色下的红字配黑底对比更高，会垫出一块黑
+    val statGround = ground ?: if (look.liquid && face.scene == null && statInk.alpha == 1f) glassTextGround(dark) else null
+    val statColor = remember(statInk, ink, statGround) {
+        if (statGround == null || statInk == ink) statInk else readableCardText(statInk, statGround, toward = toward)
     }
     val input = TileFaceInput(
         stat, lines, onLine, figure, statColor, ink, muted, iconColor, statVeil = face.statVeil.takeIf { stat != null },
